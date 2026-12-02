@@ -1,0 +1,34 @@
+# 考察ノート
+
+Poetic パターン([../README.md](../README.md))について、疑問から出発して考えたことをトピックごとにまとめたもの。各ノートの末尾に、未検証の点や README にまだ反映していない点を書いている。
+
+## 構造と画面
+
+| ノート | 問い |
+|---|---|
+| [screen-transitions.md](screen-transitions.md) | DOM をどこまで HTML に書けるか。大規模な画面遷移(SPA / MPA)はどうするか |
+| [first-render-cost.md](first-render-cost.md) | 起動は速いのに、設定ダイアログの初回描画が重いのはなぜか(Poem の事例) |
+
+## 描画と状態
+
+| ノート | 問い |
+|---|---|
+| [vdom-and-rebuilding.md](vdom-and-rebuilding.md) | 作り直しが重いから VDOM が生まれたのではないか |
+| [reactivity.md](reactivity.md) | `apply()` は必ず呼び忘れる。リアクティブにしない理由は |
+| [apply-and-render.md](apply-and-render.md) | `apply` と `render` は同じものか |
+
+## 位置づけ
+
+| ノート | 問い |
+|---|---|
+| [why-frameworks-won.md](why-frameworks-won.md) | Pure DOM はなぜ淘汰されたのか。続けてバグが生まれない根拠はあるか |
+| [declarative-ui.md](declarative-ui.md) | 「宣言的でない UI」とは何か(README 9 章に反映済み) |
+| [functional.md](functional.md) | Poetic は関数型なのか |
+| [install-vs-component.md](install-vs-component.md) | install とは何か。コンポーネントとどう違うか |
+
+## 横断する結論
+
+- 守るべき不変条件は「**JS は構造を書き起こさない**」「**表示は状態だけで決まる(冪等で、履歴に依存しない)**」の 2 つ。
+- 「`apply()` を呼ぶ」という約束は、`createState` のような**仕組み**に置き換えるべき([reactivity.md](reactivity.md))。
+- 規律に頼る部分は、**テストと lint で検査できる性質**に変える([why-frameworks-won.md](why-frameworks-won.md))。
+- 「HTML に最初から書く」は、描画のコストを消すのではなく、**初めて表示されるときまで先送りする**([first-render-cost.md](first-render-cost.md))。
