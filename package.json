@@ -1,0 +1,10 @@
+{
+  "name": "poetic",
+  "private": true,
+  "type": "module",
+  "description": "Poetic パターン(フレームワークなしの DOM プログラミング)の説明とサンプル",
+  "scripts": {
+    "test": "node --test",
+    "serve": "python3 -m http.server 4310 --bind 127.0.0.1"
+  }
+}

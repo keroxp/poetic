@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>01 サイドバー — Poetic</title>
+  <link rel="stylesheet" href="../shared.css">
+  <style>
+    /* 既定値。JS が --sidebar-width を書かなければこれが使われる。 */
+    :root { --sidebar-width: 240px; }
+    body {
+      --left-size: var(--sidebar-width);
+      display: grid;
+      grid-template-columns: var(--left-size) 1fr;
+      grid-template-rows: auto 1fr auto;
+      height: 100vh;
+    }
+    /* 状態から見た目への変換は、すべてここで行う。JS は display や width を直接書かない。 */
+    [data-sidebar-open="false"] body { --left-size: 0px; }
+    [data-sidebar-open="false"] .sidebar { display: none; }
+    /* 同じ属性を、離れた場所の要素も参照できる。 */
+    [data-sidebar-open="false"] .main-title::before { content: "（サイドバーは閉じています） "; color: var(--muted); }
+    [data-resizing] body { cursor: col-resize; user-select: none; }
+
+    .sample-header, .dom-view { grid-column: 1 / -1; }
+    /* つまみをスクロール領域の外に置く。overflow: auto の要素の端はスクロールバーがクリックを奪うため。 */
+    .sidebar { position: relative; border-right: 1px solid var(--border); min-height: 0; }
+    .sidebar-body { height: 100%; overflow: auto; padding: 12px; }
+    .sidebar ul { margin: 0; padding-left: 18px; }
+    .resizer { position: absolute; z-index: 1; top: 0; right: -4px; width: 7px; height: 100%; cursor: col-resize; }
+    .resizer:hover, [data-resizing] .resizer { background: var(--accent-soft); }
+    main { padding: 12px 16px; overflow: auto; }
+    .main-title { font-size: 15px; margin: 0 0 8px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <header class="sample-header">
+    <h1>01 サイドバー：状態 → apply() → data-* と CSS 変数</h1>
+    <p>開閉と幅をクロージャに持ち、apply() だけが DOM に書く。見た目は CSS が決める。<a href="../../index.html">一覧へ</a></p>
+  </header>
+
+  <aside class="sidebar" aria-label="サイドバー">
+    <div class="sidebar-body">
+      <ul>
+        <li>メモ 1</li>
+        <li>メモ 2</li>
+        <li>メモ 3</li>
+      </ul>
+    </div>
+    <div class="resizer" role="separator" aria-orientation="vertical" aria-label="サイドバーの幅" tabindex="0"
+         title="ドラッグで幅を変更（ダブルクリックで元に戻す、←→キーでも変更）" data-resizer></div>
+  </aside>
+
+  <main>
+    <h2 class="main-title">本文</h2>
+    <div class="actions">
+      <button type="button" data-toggle-sidebar aria-pressed="true" title="サイドバーを開閉（⌘B / Ctrl+B）">サイドバー</button>
+      <button type="button" data-reset>保存した状態を消す</button>
+    </div>
+    <p>境界をドラッグすると幅が変わります。ドラッグ中は描画フレームごとに1回だけ反映し、保存は離したときに1回だけ行います。</p>
+    <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
+  </main>
+
+  <pre class="dom-view" data-dom-view></pre>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

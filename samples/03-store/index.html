@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>03 共有ストアと属性の観測 — Poetic</title>
+  <link rel="stylesheet" href="../shared.css">
+  <style>
+    body { display: grid; grid-template-rows: auto auto 1fr auto auto; height: 100vh; }
+    .toolbar { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+    .workspace { display: grid; grid-template-columns: 1fr 1fr var(--panel-size, 0px); min-height: 0; }
+    [data-stats-open="true"] .workspace { --panel-size: 220px; }
+    [data-stats-open="false"] .stats { display: none; }
+    .editor { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
+    .editor h2 { font-size: 13px; margin: 0; padding: 6px 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+    /* 操作対象のエディタ。JS は data-active を書くだけ。 */
+    .editor[data-active="true"] h2 { color: var(--accent); background: var(--accent-soft); }
+    textarea { flex: 1; resize: none; border: 0; padding: 12px; font: inherit; color: inherit; background: transparent; }
+    textarea:focus { outline: none; }
+    .stats { padding: 8px 12px; overflow: auto; font-size: 13px; }
+    .stats h2 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
+    .stats ol { margin: 0; padding-left: 20px; }
+    .stats-note { color: var(--muted); }
+    .status { display: flex; gap: 16px; padding: 4px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="sample-header">
+    <h1>03 共有ストアと属性の観測：モジュール間の伝達</h1>
+    <p>モジュール同士は直接呼び合わず、共有ストアの subscribe と、&lt;html&gt; の data-* 属性の観測でつながる。<a href="../../index.html">一覧へ</a></p>
+  </header>
+  <div class="toolbar">
+    <button type="button" data-toggle-stats aria-pressed="false">頻出語パネル</button>
+  </div>
+  <div class="workspace">
+    <section class="editor" data-editor="a">
+      <h2>エディタ A</h2>
+      <textarea aria-label="エディタ A">春はあけぼの。やうやう白くなりゆく山ぎは、すこしあかりて、紫だちたる雲のほそくたなびきたる。</textarea>
+    </section>
+    <section class="editor" data-editor="b">
+      <h2>エディタ B</h2>
+      <textarea aria-label="エディタ B">夏は夜。月のころはさらなり。やみもなほ、蛍の多く飛びちがひたる。</textarea>
+    </section>
+    <aside class="stats" aria-label="頻出語">
+      <h2>頻出する文字（操作対象のエディタ）</h2>
+      <ol data-stats-list></ol>
+      <p class="stats-note">計算した回数: <output data-stats-count>0</output>（閉じている間は計算しない）</p>
+    </aside>
+  </div>
+  <footer class="status" aria-live="polite">
+    <span>操作対象: <output data-status-name>—</output></span>
+    <span>文字数: <output data-status-length>0</output></span>
+  </footer>
+  <pre class="dom-view" data-dom-view></pre>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

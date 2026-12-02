@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>04 分割ペイン — Poetic</title>
+  <link rel="stylesheet" href="../shared.css">
+  <style>
+    body { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+    .toolbar output { color: var(--muted); font-size: 13px; }
+    .root { display: flex; min-height: 0; min-width: 0; }
+    .split { display: flex; min-width: 0; min-height: 0; }
+    .split[data-direction="row"] { flex-direction: row; }
+    .split[data-direction="column"] { flex-direction: column; }
+    .divider { flex: 0 0 5px; background: var(--border); }
+    .split[data-direction="row"] > .divider { cursor: col-resize; }
+    .split[data-direction="column"] > .divider { cursor: row-resize; }
+    .divider:hover, .divider[data-dragging] { background: var(--accent); }
+    .pane { display: flex; flex-direction: column; min-width: 80px; min-height: 60px; }
+    .pane-header { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+    .pane-header span { flex: 1; }
+    .pane-header button { padding: 1px 6px; font-size: 12px; }
+    .pane[data-active="true"] .pane-header { color: var(--accent); background: var(--accent-soft); }
+    textarea { flex: 1; resize: none; border: 0; padding: 8px; font: inherit; color: inherit; background: transparent; }
+    textarea:focus { outline: none; }
+  </style>
+</head>
+<body>
+  <header class="sample-header">
+    <h1>04 分割ペイン：箱は作り直し、状態を持つ要素は移動する</h1>
+    <p>分割の木を変えるたびに箱と境界線は作り直すが、ペイン(textarea を含む)は同じ要素を付け替える。入力中の文字・カーソル・スクロール位置が残る。<a href="../../index.html">一覧へ</a></p>
+  </header>
+  <div class="toolbar">
+    <button type="button" data-split="row">右に分割</button>
+    <button type="button" data-split="column">下に分割</button>
+    <button type="button" data-close>操作対象を閉じる</button>
+    <output data-counts></output>
+  </div>
+  <div class="root" data-root></div>
+  <pre class="dom-view" data-tree-view></pre>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
