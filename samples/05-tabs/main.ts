@@ -1,7 +1,8 @@
-import { $, persisted } from "../../lib/poetic.js";
-import * as model from "./tabs-model.js";
+import { $, $$, persisted, type StorageLike } from "../../lib/poetic.ts";
+import * as model from "./tabs-model.ts";
+import type { TabsState } from "./tabs-model.ts";
 
-const documents = new Map([
+const documents = new Map<string, { title: string; text: string }>([
   ["spring", { title: "春", text: "春はあけぼの。やうやう白くなりゆく山ぎは、すこしあかりて、紫だちたる雲のほそくたなびきたる。" }],
   ["summer", { title: "夏", text: "夏は夜。月のころはさらなり。やみもなほ、蛍の多く飛びちがひたる。" }],
   ["autumn", { title: "秋", text: "秋は夕暮れ。夕日のさして山の端いと近うなりたるに、烏の寝どころへ行くとて、三つ四つ、二つ三つなど飛びいそぐさへあはれなり。" }],
@@ -13,16 +14,17 @@ const documents = new Map([
  * 状態は1つの値 state だけで、変更は必ず update(model.xxx(state, ...)) を通る。
  * 「状態を変えたら render() を呼ぶ」という約束を、update() の1か所に閉じ込めている。
  */
-export function installTabs({ storage = localStorage } = {}) {
-  const saved = persisted(storage, "poetic-05-tabs", null);
+export function installTabs({ storage = localStorage as StorageLike } = {}) {
+  // 保存された値の形は保証されないので unknown として読み、restore で検証する。
+  const saved = persisted<unknown>(storage, "poetic-05-tabs", null);
   let state = model.restore(saved.read());
-  let dragging;   // ドラッグ中のタブ ID(一時的な状態。保存しない)
+  let dragging: string | undefined;   // ドラッグ中のタブ ID(一時的な状態。保存しない)
 
   const docList = $("[data-docs]");
   const tabBar = $("[data-tab-bar]");
   const content = $("[data-content]");
 
-  function update(next) {
+  function update(next: TabsState) {
     if (next === state) return;   // 純粋関数が同じ値を返したら、何も変わっていない
     state = next;
     saved.write(state);
@@ -31,7 +33,7 @@ export function installTabs({ storage = localStorage } = {}) {
 
   function render() {
     // 文書一覧: 選択中の文書の印だけを更新する(行は起動時に1回作るだけ)。
-    for (const button of docList.querySelectorAll("[data-doc]")) {
+    for (const button of $$("[data-doc]", docList)) {
       button.setAttribute("aria-current", String(button.dataset.doc === state.active));
     }
     // タブバー: 丸ごと作り直す。状態はすべて state にあるので、捨てても失われない。
@@ -43,7 +45,7 @@ export function installTabs({ storage = localStorage } = {}) {
     content.textContent = doc?.text ?? "左の一覧から文書を開いてください。";
   }
 
-  function tab(id) {
+  function tab(id: string) {
     const element = document.createElement("div");
     element.className = "tab";
     element.setAttribute("role", "tab");
@@ -69,8 +71,10 @@ export function installTabs({ storage = localStorage } = {}) {
     // ドラッグ中の印は、作り直さずに属性を付け外しする。
     element.addEventListener("dragstart", event => {
       dragging = id;
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", id);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", id);
+      }
       requestAnimationFrame(() => { element.dataset.dragging = ""; });
     });
     element.addEventListener("dragover", event => {
@@ -92,17 +96,17 @@ export function installTabs({ storage = localStorage } = {}) {
     return element;
   }
 
-  const isAfter = (element, event) => {
+  const isAfter = (element: HTMLElement, event: MouseEvent) => {
     const rect = element.getBoundingClientRect();
     return event.clientX > rect.left + rect.width / 2;
   };
   function clearDropMarks() {
-    for (const element of tabBar.children) delete element.dataset.drop;
+    for (const element of tabBar.children as HTMLCollectionOf<HTMLElement>) delete element.dataset.drop;
   }
   function endDrag() {
     dragging = undefined;
     clearDropMarks();
-    for (const element of tabBar.children) delete element.dataset.dragging;
+    for (const element of tabBar.children as HTMLCollectionOf<HTMLElement>) delete element.dataset.dragging;
   }
 
   // 文書一覧は静的なので、起動時に1回だけ作る。

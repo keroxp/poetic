@@ -26,7 +26,7 @@
 2. **今ある要素に意味を書く**:`data-*`、CSS 変数、`aria-*`
 3. **構造を作り直す**:`replaceChildren`、フォーカスの復元
 
-さらに、サンプル 01 の `apply(persist = true)` は**保存まで**している([samples/01-sidebar/main.js](../samples/01-sidebar/main.js) の `saved.write(layout)`)。ドラッグ中は `apply(false)` と呼び分けており、呼ぶ側が「今は保存すべきか」を覚えていなければならない。これは `apply()` の呼び忘れと同じ種類の、静かなバグの種である。
+さらに、サンプル 01 の `apply(persist = true)` は**保存まで**している([samples/01-sidebar/main.ts](../samples/01-sidebar/main.ts) の `saved.write(layout)`)。ドラッグ中は `apply(false)` と呼び分けており、呼ぶ側が「今は保存すべきか」を覚えていなければならない。これは `apply()` の呼び忘れと同じ種類の、静かなバグの種である。
 
 ---
 

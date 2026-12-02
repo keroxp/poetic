@@ -1,4 +1,10 @@
-import { $, describeRoot, perFrame, persisted } from "../../lib/poetic.js";
+import { $, describeRoot, perFrame, persisted, type StorageLike } from "../../lib/poetic.ts";
+
+/** 保存する状態。未設定の項目は既定値(開いている、CSS の既定の幅)になる。 */
+interface Layout {
+  open?: boolean;
+  width?: number;
+}
 
 /**
  * サイドバーの開閉と幅。
@@ -7,11 +13,11 @@ import { $, describeRoot, perFrame, persisted } from "../../lib/poetic.js";
  * - 入口: クリック・キー・ドラッグ・外部 API。どれも「layout を書き換えて apply()」。
  * 依存(root, storage)は引数で受け取り、テストで差し替えられるようにする。
  */
-export function installSidebar({ root = document.documentElement, storage = localStorage } = {}) {
-  const saved = persisted(storage, "poetic-01-sidebar", {});
+export function installSidebar({ root = document.documentElement, storage = localStorage as StorageLike } = {}) {
+  const saved = persisted<Layout>(storage, "poetic-01-sidebar", {});
   const layout = saved.read();          // 例: { open: false, width: 300 }
   const min = 160, max = 480;
-  const clamp = width => Math.min(max, Math.max(min, Math.round(width)));
+  const clamp = (width: number) => Math.min(max, Math.max(min, Math.round(width)));
   const isOpen = () => layout.open ?? true;
 
   const toggleButton = $("[data-toggle-sidebar]");
@@ -65,7 +71,7 @@ export function installSidebar({ root = document.documentElement, storage = loca
   resizer.addEventListener("pointercancel", release);
   resizer.addEventListener("dblclick", () => { delete layout.width; apply(); });
   resizer.addEventListener("keydown", event => {
-    const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
+    const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[event.key];
     if (!step) return;
     event.preventDefault();
     layout.width = clamp(sidebar.getBoundingClientRect().width + step);
@@ -77,8 +83,8 @@ export function installSidebar({ root = document.documentElement, storage = loca
   // 外部向けの API。ほかのモジュールは layout に直接触れず、これを通して操作する。
   return {
     isOpen,
-    setOpen(open) { layout.open = open; apply(); },
-    reset() { for (const key of Object.keys(layout)) delete layout[key]; apply(); },
+    setOpen(open: boolean) { layout.open = open; apply(); },
+    reset() { for (const key of Object.keys(layout) as (keyof Layout)[]) delete layout[key]; apply(); },
   };
 }
 

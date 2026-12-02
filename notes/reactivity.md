@@ -10,7 +10,7 @@
 
 ## 1. 現状
 
-サンプルには `layout.open = …; apply();` のような組が 10 か所以上ある([samples/01-sidebar/main.js](../samples/01-sidebar/main.js) など)。README の落とし穴の表の 1 行目が「`apply()` の呼び忘れ」であること自体が、約束では防げていない証拠である。
+サンプルには `layout.open = …; apply();` のような組が 10 か所以上ある([samples/01-sidebar/main.ts](../samples/01-sidebar/main.ts) など)。README の落とし穴の表の 1 行目が「`apply()` の呼び忘れ」であること自体が、約束では防げていない証拠である。
 
 ---
 
@@ -41,7 +41,7 @@ Poetic の利点の多くは、ここから来ている。
 サンプル 05 の `update(next)` を、もう一歩進めた形。
 
 ```js
-// lib/poetic.js に足す案
+// lib/poetic.ts に足す案
 export function createState(initial, render) {
   let state = initial;
   let scheduled = false;
