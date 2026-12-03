@@ -7,7 +7,7 @@ import * as model from "./settings-model.ts";
  * 設定ダイアログ。パネルの DOM は最初からあり(active)、プレビューだけは開いている間だけある(present)。
  * 配色と文字の大きさはチャネルに書き、ページの本文が CSS で読む。
  */
-export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css, wire, connect }) => {
+export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css, connect }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const dialog = useRef("dialog");
@@ -24,7 +24,12 @@ export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css,
           <button type="button" role="tab" aria-selected={view.bind.isShortcuts} onClick={actions.showShortcuts}>ショートカット</button>
         </nav>
         <GeneralPanel active={view.bind.generalActive} />
-        <AppearancePanel active={view.bind.appearanceActive} />
+        <AppearancePanel
+          active={view.bind.appearanceActive}
+          settings={state}
+          setMode={actions.setMode}
+          setFontSize={actions.setFontSize}
+        />
         <FontPreview present={view.bind.appearanceActive} />
         <ShortcutsPanel active={view.bind.shortcutsActive} />
         <footer><button type="button" onClick={actions.close}>閉じる</button></footer>
@@ -43,12 +48,6 @@ export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css,
     dialog:not([data-tab="shortcuts"]) > .shortcuts-panel { display: none; }
     footer { display: flex; justify-content: flex-end; margin-top: 16px; }
   `;
-
-  wire(({ use, provide }) => {
-    const current = use(state);
-    const live = use(actions);
-    provide(AppearancePanel, { settings: { get: current.get, setMode: live.setMode, setFontSize: live.setFontSize } });
-  });
 
   connect(({ use, signal }) => {
     const box = use(dialog);

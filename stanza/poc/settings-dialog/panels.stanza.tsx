@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { Stanza, type StanzaTools, type StateView } from "poetic/stanza";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
@@ -30,14 +30,14 @@ export const GeneralPanel = Stanza(({ useState, html, css, connect }) => {
   });
 });
 
-export interface SettingsApi {
-  get(): model.SettingsState;
+interface AppearanceNeeds {
+  settings: StateView<model.SettingsState>;
   setMode(mode: model.Mode): void;
   setFontSize(size: number): void;
 }
 
-/** 見た目のパネル。値は親(Settings)の状態にあり、useNeeds で受け取った API で変える。 */
-export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaTools<{ settings: SettingsApi }>) => {
+/** 見た目のパネル。値は親(Settings)の状態にあり、置き場所で渡された状態とアクションで読み書きする。 */
+export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaTools<AppearanceNeeds>) => {
   const deps = useNeeds();
   const light = useRef("input");
   const dark = useRef("input");
@@ -61,7 +61,7 @@ export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }:
   `;
 
   connect(({ use, signal }) => {
-    const { settings } = use(deps);
+    const { settings, setMode, setFontSize } = use(deps);
     const lightRadio = use(light);
     const darkRadio = use(dark);
     const slider = use(size);
@@ -71,9 +71,9 @@ export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }:
     darkRadio.checked = current.mode === "dark";
     slider.value = String(current.fontSize);
     for (const radio of [lightRadio, darkRadio]) {
-      radio.addEventListener("change", () => settings.setMode(radio.value as model.Mode), { signal });
+      radio.addEventListener("change", () => setMode(radio.value as model.Mode), { signal });
     }
-    slider.addEventListener("input", () => settings.setFontSize(Number(slider.value)), { signal });
+    slider.addEventListener("input", () => setFontSize(Number(slider.value)), { signal });
   });
 });
 
@@ -149,20 +149,16 @@ export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, con
 /**
  * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
  */
-export const ShortcutsPanel = Stanza(({ useState, useEach, html, css, wire }) => {
+export const ShortcutsPanel = Stanza(({ useState, useEach, html, css }) => {
   const [state, actions] = useState(model.initialShortcuts, model.shortcutActions);
   const rows = useEach(state, st => st.shortcuts, s => s.id);
 
   html(
     <section class="panel shortcuts-panel" aria-label="ショートカット">
       <h2>ショートカット</h2>
-      <ul class="shortcuts">{rows.map(() => <ShortcutRow />)}</ul>
+      <ul class="shortcuts">{rows.map(() => <ShortcutRow setCombo={actions.setCombo} />)}</ul>
     </section>
   );
 
   css`.shortcuts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }`;
-
-  wire(({ use, provide }) => {
-    provide(ShortcutRow, { setCombo: use(actions).setCombo });
-  });
 });

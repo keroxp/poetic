@@ -164,8 +164,19 @@ export interface Lease<T> {
   release(): void;
 }
 
-/** 依存として渡せる値:API そのものか、その API を持つ配置済みのスタンザ。 */
-export type Provided<T> = { [K in keyof T]: T[K] | StanzaValue<T[K]> };
+/**
+ * 置き場所の JSX で、子の依存(useNeeds)に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
+ * - 関数 → 親のアクション(actions.x。.with(…) で引数を束縛してもよい)
+ * - 読むだけの状態(StateView)→ 親の状態のハンドル
+ * - 文字列・数値・真偽値 → そのまま
+ * - それ以外(API)→ その API を expose する、同じ親に置いたスタンザ
+ */
+export type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
+type SourceOf<T> =
+  [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
+  : [T] extends [StateView<infer S extends object>] ? StateHandle<S>
+  : [T] extends [string | number | boolean | null | undefined] ? T
+  : { readonly [DEF]: Def } & Live<T>;
 
 export interface Use {
   <L>(handle: Live<L>): L;
@@ -180,12 +191,6 @@ export interface ConnectTools {
    */
   unsafeElement(handle: ElementHandle): HTMLElement;
   borrow<S extends Shape, K extends keyof S & string>(channel: ChannelValue<S>, key: K): Lease<ValueOf<S[K]>>;
-}
-
-export interface WireTools {
-  use: Use;
-  signal: AbortSignal;
-  provide<N>(child: StanzaValue<any, N>, deps: Provided<N>): void;
 }
 
 declare const NEEDS: unique symbol;
@@ -210,7 +215,6 @@ interface CommonTools {
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
-  wire(fn: (tools: WireTools) => void): void;
   connect(fn: (tools: ConnectTools) => void): void;
 }
 
@@ -225,14 +229,17 @@ export interface StanzaTools<N = {}> extends CommonTools {
 export type PageTools = CommonTools;
 
 export interface PlaceProps {
-  /** 状態が true の間だけ動かす(PoC 2 で実装する) */
+  /** 状態が true の間だけ、子と子孫の connect / expose を動かす */
   active?: Binding<boolean>;
-  /** 状態が true の間だけ DOM ごと置く(PoC 2 で実装する) */
+  /** 状態が true の間だけ DOM ごと置く */
   present?: Binding<boolean>;
 }
 
-/** 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。 */
-export type StanzaValue<A, N = {}> = ((props: PlaceProps) => JSX.Element) & Live<A> & { readonly [DEF]: Def; readonly [NEEDS]?: N };
+/**
+ * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
+ * 置き場所の属性は、active / present と、子が useNeeds で受け取る依存(N)。
+ */
+export type StanzaValue<A, N = {}> = ((props: PlaceProps & NeedsProps<N>) => JSX.Element) & Live<A> & { readonly [DEF]: Def; readonly [NEEDS]?: N };
 export type Api<S> = S extends Live<infer A> ? A : never;
 export type PageValue = { readonly [DEF]: Def };
 
@@ -257,7 +264,6 @@ export interface Def {
   item: boolean;
   tree?: JSX.Element;
   css: string[];
-  wires: ((tools: WireTools) => void)[];
   connects: ((tools: ConnectTools) => void)[];
   expose?: (tools: { use: Use }) => unknown;
   sealed: boolean;
@@ -370,7 +376,6 @@ function createTools(def: Def) {
       guard("css");
       def.css.push(String.raw(strings, ...values));   // 生の文字列を使う(CSS のエスケープ "\2014" を保つ)
     },
-    wire(fn: (tools: WireTools) => void) { guard("wire"); def.wires.push(fn); },
     connect(fn: (tools: ConnectTools) => void) { guard("connect"); def.connects.push(fn); },
     expose(fn: (tools: { use: Use }) => unknown) {
       guard("expose");
@@ -394,7 +399,7 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
     throw new Error(`${kind === "stanza" ? "Stanza" : "Page"} に ID が付いていません。スタンザのファイルは Vite のプラグインを通して読み込みます`);
   }
   const def: Def = {
-    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], wires: [], connects: [], sealed: false,
+    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], connects: [], sealed: false,
   };
   const tools = createTools(def);
   if (kind === "page") {

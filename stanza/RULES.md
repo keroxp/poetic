@@ -76,7 +76,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 
 - **`use` で始まる道具は、後から参照する値(ハンドル)を宣言する**:`useState`、`useRef`、`useEach`、`useDerive`、`useItem`、`useNeeds`。宣言(`useXX`)は、`connect` と `expose` の中で `use(xx)` すると実体になる。
   - **React のフックではない。**定義関数の最上位で `const` に代入する宣言で、モジュールを読み込んだときに 1 回だけ動く。条件の中、関数の中、`connect` の中で呼ぶとビルドエラーになる。
-- **接頭辞のない動詞の道具は、その場で登録する**:`write`、`html`、`css`、`wire`、`connect`。
+- **接頭辞のない動詞の道具は、その場で登録する**:`write`、`html`、`css`、`connect`。
 - `expose` は API を公開する出口。
 
 ### 4.2 一覧
@@ -85,18 +85,17 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 |---|---|---|
 | `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章) |
-| `useNeeds` | `const deps = useNeeds()` | 親から受け取る依存を宣言する(8 章) |
+| `useNeeds` | `const deps = useNeeds()` | 置き場所の属性で受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章) |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章) |
 | `useItem` | `const item = useItem<Shortcut>()` | 一覧の行に置かれたスタンザが、その行の項目を受け取る(8 章) |
 | `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
 | `css` | `` css`…`) `` | CSS を登録する。自分の領域にだけ効く(6 章)。関数はビルド時にだけ呼ばれる |
-| `wire` | `wire(({ provide }) => { … })` | 子のスタンザに依存を渡す(8 章) |
 | `connect` | `connect(({ use, signal, borrow, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 | `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
 
-書く順序:ハンドル(`useItem` → `useState` → `useDerive` → `useRef` → `useEach` → `useNeeds`)→ `write` → `html` → `css` → `wire` → `connect` → `return expose`。
+書く順序:ハンドル(`useItem` → `useState` → `useDerive` → `useRef` → `useEach` → `useNeeds`)→ `write` → `html` → `css` → `connect` → `return expose`。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
@@ -115,7 +114,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `deps` | — | 親から渡された値 |
 | 置いた子のスタンザ | `<Child />` | 子が `expose` した API |
 
-`use` は `connect`、`wire`、`expose` の引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
+`use` は `connect` と `expose` の引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
 
 ---
 
@@ -141,7 +140,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、`active` / `present` に使える。`connect` で `textContent` を書かない。
-- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザは 1 つの親に 1 回だけ置ける。子に属性や子要素は渡せない(`active` / `present` だけは付けられる。8 章)。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザは 1 つの親に 1 回だけ置ける。子に渡せる属性は `active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素は渡せない(8 章)。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 - **同じファイルの中では、置かれる側のスタンザを先に定義する。**`html` は定義のときに評価されるので、後ろで定義した `const` を置くと初期化前の参照で落ちる。
 
@@ -220,14 +219,9 @@ lease.release();                            // 返すと、write が確定した
 
 ---
 
-## 8. connect と wire
+## 8. connect と子のスタンザ
 
-| | `connect` | `wire` |
-|---|---|---|
-| 相手 | 自分の DOM とブラウザの API | 子のスタンザ |
-| 道具 | `use`、`signal`、`borrow`、`unsafeElement` | `use`、`signal`、`provide` |
-| 書くもの | 連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存 | 子への依存の受け渡し |
-| 触ってはいけないもの | 子のスタンザの DOM | DOM そのもの |
+`connect` の相手は、自分の DOM とブラウザの API。道具は `use`、`signal`、`borrow`、`unsafeElement`。書くのは、連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存。子のスタンザの DOM には触らない。子への依存は、置き場所の属性で渡す(下の「依存」)。
 
 - `connect` のリスナーや購読には、必ず `{ signal }` を付ける(取っ手の `addEventListener` は、`signal` がないと例外)。
 
@@ -250,9 +244,9 @@ lease.release();                            // 返すと、write が確定した
 - **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
 - **単発のクリックやキーは `connect` ではなく、アクションと `onClick` で書く。**ただし、依存(`useNeeds`)で受け取った API を呼ぶ操作はアクションで書けないので、`connect` のリスナーで書く。
 - 子の DOM に触りたくなったら、子が `expose` した API を呼ぶ。
-- 動く順序:`wire` → 子 → 自分の最初の描画 → `connect` → `expose`。
+- 動く順序:子(依存される側が先)→ 自分の最初の描画 → `connect` → `expose`。
 
-### 依存:`useNeeds` と `provide`
+### 依存:`useNeeds` と置き場所の属性
 
 ```tsx
 import type { Api, StanzaTools } from "poetic/stanza";
@@ -268,15 +262,24 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 });
 ```
 
-親は `wire` の中で渡す。兄弟のスタンザを渡すときは、スタンザそのものを渡す(依存される側が先に動き、その API が渡る)。
+親は、子を置くところで属性として渡す。属性の型は、子の `useNeeds` の型から決まる。
 
 ```tsx
-wire(({ provide }) => {
-  provide(Header, { sidebar: Sidebar });
-});
+<Header sidebar={Sidebar} />
+<AppearancePanel settings={state} setMode={actions.setMode} />
+{rows.map(() => <ShortcutRow setCombo={actions.setCombo} />)}
 ```
 
-`useNeeds` を宣言したのに親が `provide` しなければ、起動時に例外になる。
+| 子の型 | 渡すもの | 子が受け取るもの |
+|---|---|---|
+| 関数 | 自分のアクション(`actions.x`、`actions.x.with(row.bind.id)`) | そのアクションを呼ぶ関数 |
+| `StateView<S>` | 自分の状態(`state`) | 読むだけの状態(`get`、`subscribe`) |
+| `Api<typeof X>` | 同じ親に置いたスタンザ(`X`) | その API。止まっている間は `undefined`。依存される側が先に動く |
+| 文字列、数、真偽値、`null` | その値 | その値 |
+
+- 渡せるのはこの 4 つだけ。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
+- 他のスタンザのハンドルや、自分自身は渡せない(ビルドエラー)。
+- `useNeeds` を宣言したのに属性がない、宣言していないのに属性がある、はどちらもビルドエラー。
 
 ---
 
@@ -294,7 +297,7 @@ wire(({ provide }) => {
 - `active` が false の間も、DOM の束縛と `onClick` などの操作は動く。止まるのは `connect` と `expose` だけ(未決)。
 - **一覧の行に置くスタンザ**は `useItem<T>()` で行の項目を受け取り、`item.bind.x` で束縛する。ビルドは項目の値で各行を描く。項目の型 `T` は親の項目と揃える(型では確かめられない)。
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `useState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
-  - 親は `wire` の `provide(X, { … })` で全部の行に同じ依存を渡す。どの行かは、行の側が `use(item).get()` で知る。
+  - 親は `rows.map(() => <X onPick={actions.pick} />)` と置き場所で依存を渡す。全部の行に同じ依存が渡る。どの行かは、行の側が `use(item).get()` で知る(または `actions.pick.with(row.bind.id)` で行ごとの引数を付ける)。
 
 ## 9. ページ
 
@@ -303,7 +306,7 @@ wire(({ provide }) => {
 import { Page } from "poetic/stanza";
 import { Header, Sidebar } from "./app.stanza.tsx";
 
-export default Page(({ html, css, wire }) => {
+export default Page(({ html, css }) => {
   html(
     <html lang="ja">
       <head>
@@ -311,13 +314,12 @@ export default Page(({ html, css, wire }) => {
         <title>…</title>
       </head>
       <body>
-        <Header />
+        <Header sidebar={Sidebar} />
         <Sidebar />
       </body>
     </html>
   );
   css`body { margin: 0; }`;
-  wire(({ provide }) => { provide(Header, { sidebar: Sidebar }); });
 });
 ```
 

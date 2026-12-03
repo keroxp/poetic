@@ -28,8 +28,6 @@ interface Instance {
   attached: Map<Element, Instance>;
   /** 一覧の行に置かれたとき、項目を引く場所 */
   host: { parent: Instance; index: number; key: string } | undefined;
-  /** wire で provide した依存(present や attach で後から子を作るときにも使う) */
-  provided: Map<Def, Record<string, unknown>>;
   /** connect と expose が動いている間の寿命。active が false の間は null */
   activation: AbortController | null;
   api: unknown;
@@ -115,7 +113,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     signal: AbortSignal.any([parentSignal, own.signal]),
     parent: options.parent, enabled: options.active !== false, mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
-    host: options.host, provided: new Map(), activation: null, api: undefined, rendering: false, dirty: false,
+    host: options.host, activation: null, api: undefined, rendering: false, dirty: false,
     stop: () => { deactivate(inst); own.abort(); },
   };
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
@@ -123,21 +121,12 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
-  if (def.needs && !deps) throw new Error(`${def.id} は依存(Needs)を宣言していますが、親が provide していません`);
-  if (def.item && !options.host) throw new Error(`${def.id} は Item() で項目を受け取るので、一覧の行に置きます`);
+  if (def.needs && !deps) throw new Error(`${def.id} は依存(useNeeds)を宣言していますが、置き場所で属性として渡されていません`);
+  if (def.item && !options.host) throw new Error(`${def.id} は useItem() で項目を受け取るので、一覧の行に置きます`);
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
-  // 1. wire:子への依存を集める
-  for (const wire of def.wires) {
-    wire({
-      signal: inst.signal,
-      use: handle => useIn(inst, handle, "wire"),
-      provide(child, values) { inst.provided.set(defOf(child), values as Record<string, unknown>); },
-    });
-  }
-
-  // 2. 子を動かす(依存される側を先に)
+  // 1. 子を動かす(依存される側を先に)
   // 子の根の要素は自分自身が data-stanza を持つので、親の要素から持ち主をたどる。一覧の行の子(data-key)は描画で動かす
   const childEls = ownedStanzas(root).filter(el => !el.hasAttribute("data-key"));
   const pending = new Map<Def, Element>();
@@ -147,29 +136,24 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     if (inst.children.has(childDef)) return inst.children.get(childDef)!;
     if (visiting.has(childDef)) throw new Error(`${def.id}: 子の依存が循環しています(${childDef.id})`);
     visiting.add(childDef);
-    const resolved = resolveDeps(inst, childDef, depDef => {
-      if (!pending.has(depDef)) throw new Error(`${def.id}: ${childDef.id} に渡した ${depDef.id} は、このスタンザに置かれていません`);
-      return startChild(depDef).api;
-    });
     const el = pending.get(childDef)!;
+    const resolved = resolveDeps(inst, el, depDef => {
+      if (!pending.has(depDef)) throw new Error(`${def.id}: ${childDef.id} に渡した ${depDef.id} は、このスタンザに置かれていません`);
+      startChild(depDef);   // 依存される側を先に動かす
+    });
     const condition = el.getAttribute("data-stanza-active");
     const child = start(childDef, el, inst.signal, resolved, { parent: inst, active: condition === null || Boolean(valueAt(inst, el, condition)) });
     inst.children.set(childDef, child);
     visiting.delete(childDef);
     return child;
   };
-  for (const childDef of inst.provided.keys()) {
-    const placedLater = owned(root, "template[data-stanza-present], template[data-each]")
-      .some(t => (t as HTMLTemplateElement).content.firstElementChild?.getAttribute("data-stanza") === childDef.id);
-    if (!pending.has(childDef) && !placedLater) throw new Error(`${def.id}: provide した ${childDef.id} は置かれていません`);
-  }
   for (const childDef of pending.keys()) startChild(childDef);
 
-  // 3. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と present の子もここで動く
+  // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と present の子もここで動く
   update(inst);
   inst.mounted = true;
 
-  // 4, 5. connect と expose(自分か祖先の active が false なら、true になるまで待つ)
+  // 3, 4. connect と expose(自分か祖先の active が false なら、true になるまで待つ)
   if (isEnabled(inst)) activate(inst);
   return inst;
 }
@@ -185,16 +169,33 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => el.parentElement?.closest("[data-stanza]") === root);
 }
 
-/** provide した依存を、子に渡す値にする。依存がスタンザなら、その API(動いていなければ undefined)。 */
-function resolveDeps(inst: Instance, childDef: Def, sibling: (def: Def) => unknown = def => inst.children.get(def)?.api): Record<string, unknown> | undefined {
-  const values = inst.provided.get(childDef);
-  if (!values) return undefined;
-  const resolved: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(values)) {
-    const depDef = typeof value === "function" ? safeDef(value) : undefined;
-    resolved[key] = depDef ? sibling(depDef) : value;
+interface NeedSpec { action?: string; arg?: string; state?: number; stanza?: string; value?: unknown }
+
+/**
+ * 子の根の要素の data-stanza-needs(置き場所の属性)から、子に渡す依存を作る。
+ * アクションは呼べる関数、状態は読むだけの実体、スタンザはその API(読むたびに引くので、止まっている間は undefined)。
+ */
+function resolveDeps(inst: Instance, el: Element, ensure: (def: Def) => void = () => {}): Record<string, unknown> | undefined {
+  const text = el.getAttribute("data-stanza-needs");
+  if (text === null) return undefined;
+  const spec = JSON.parse(text) as Record<string, NeedSpec>;
+  const deps: Record<string, unknown> = {};
+  for (const [name, need] of Object.entries(spec)) {
+    if (need.action !== undefined) {
+      const action = inst.actions.map(a => a[need.action!]).find(Boolean);
+      if (!action) throw new Error(`${inst.def.id}: アクション ${need.action} がありません`);
+      deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
+    } else if (need.state !== undefined) {
+      deps[name] = inst.states[need.state]!.view;
+    } else if (need.stanza !== undefined) {
+      const depDef = defById(need.stanza);
+      ensure(depDef);
+      Object.defineProperty(deps, name, { enumerable: true, get: () => inst.children.get(depDef)?.api });
+    } else {
+      deps[name] = need.value;
+    }
   }
-  return resolved;
+  return Object.freeze(deps);
 }
 
 /** 自分と祖先の active がすべて true か。 */
@@ -256,7 +257,6 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     if (!childDef) throw new TypeError(`${inst.def.id}: use に渡せない値です`);
     const child = inst.children.get(childDef);
     if (!child) {
-      if (stage === "wire") throw new Error(`${inst.def.id}: wire の時点では子はまだ動いていません。依存として渡すなら provide にスタンザをそのまま渡します`);
       throw new Error(`${inst.def.id}: ${childDef.id} はこのスタンザに置かれていません`);
     }
     return child.api as never;
@@ -469,7 +469,7 @@ function reconcile(inst: Instance) {
       const child = inst.attached.get(el);
       if (child) { update(child); continue; }
       const childDef = defById(id);
-      inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, childDef), { parent: inst, host: { parent: inst, index, key } }));
+      inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, host: { parent: inst, index, key } }));
     }
   });
 }
@@ -494,7 +494,7 @@ function lifecycle(inst: Instance) {
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
-      inst.children.set(childDef, start(childDef, el, inst.signal, resolveDeps(inst, childDef), { parent: inst }));
+      inst.children.set(childDef, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst }));
     } else if (!want && current) {
       current.stop();
       next!.remove();

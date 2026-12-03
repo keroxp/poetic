@@ -1,7 +1,7 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import type { ActionRef, Binding, Def, PlaceProps, RefMarker, StanzaValue } from "./define.ts";
+import type { ActionRef, Binding, Def, DEF, PlaceProps, RefMarker, StanzaValue } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -15,7 +15,8 @@ export interface ElementNode {
 export interface PlaceNode {
   readonly kind: "place";
   readonly stanza: StanzaValue<unknown>;
-  readonly props: PlaceProps;
+  /** active / present と、子の依存(useNeeds)に渡す値 */
+  readonly props: PlaceProps & Record<string, unknown>;
 }
 
 /** `rows.map(row => …)` が返す一覧。row は行のマークアップ(根の要素 1 つ)。 */
@@ -39,7 +40,7 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
   if (typeof type === "string") return { kind: "element", tag: type, props: rest, children: flatten(children) };
   if (typeof type === "function") {
     if (children !== undefined) throw new Error("配置したスタンザに子要素は渡せません");
-    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps };
+    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps & Record<string, unknown> };
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }
@@ -66,7 +67,7 @@ type KnownElements = { [K in keyof HTMLElementTagNameMap]: Attributes<K> };
 
 export declare namespace JSX {
   type Element = Child;
-  type ElementType = string | StanzaValue<any, any>;
+  type ElementType = string | (((props: any) => Child) & { readonly [DEF]: Def });
   interface IntrinsicElements extends KnownElements {
     [tag: string]: Attributes<string>;
   }

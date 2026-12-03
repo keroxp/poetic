@@ -815,7 +815,28 @@ PoC 2 を書いた後で、大文字の道具(`State`、`Actions`、`Refs` …)�
 ### まだ決めていないこと
 
 - チャネルの名前を変数名から差し込む(`export const settingsChannel = Channel({ … })` → `"settings"`)。できるが、まだ決めていない。
-- `wire` をやめて、依存を置き場所の JSX の属性で渡す(`<Toolbar sidebar={Sidebar} />`、`<ShortcutRow setCombo={actions.setCombo} />`)。渡せるのは操作、状態(読むだけ)、置いたスタンザ、直列化できる値だけ。子の `useNeeds` の型から、置き場所の props の型を作る。
+
+## `wire` をなくす(依存は置き場所の属性で渡す)
+
+`wire(({ provide }) => provide(Toolbar, { sidebar: Sidebar }))` をやめ、子を置くところで属性として渡す:`<Toolbar sidebar={Sidebar} />`、`<ShortcutRow setCombo={actions.setCombo} />`、`<AppearancePanel settings={state} setMode={actions.setMode} />`。子の側は変わらない(`useNeeds()` と `StanzaTools<{ … }>` の型注釈)。
+
+### 理由
+
+- `wire` は「どこに置くか」と「何を渡すか」を別の場所に書かせていた。置いた子を探して `provide` と見比べないと、依存が分からない。
+- `provide` の中身はほぼ `use(actions).x` か兄弟のスタンザで、配線のための段を 1 つ持つほどの仕事がなかった。
+- 道具が 1 つ減り、動く順序から段が 1 つ消える。
+
+### 決めたこと
+
+- 渡せるのは 4 種類だけ:自分のアクション(`.with(row.bind.x)` も可)、自分の状態(子は読むだけの `StateView` を受け取る)、同じ親に置いたスタンザ(子はその API を受け取る)、文字列・数・真偽値・`null`。クロージャは渡せない。
+- ビルドは依存を `data-stanza-needs` に JSON で書き出し、ランタイムはそこから依存を組み立てる。HTML とランタイムの間で、関数を受け渡さずに済む。
+- 置き場所の属性の型は、子の `useNeeds` の型から作る(関数 → アクション、`StateView<S>` → 状態、`Api<typeof X>` → スタンザ)。
+- 間違いはビルドで止める:`useNeeds` がないのに属性がある、`useNeeds` があるのに属性がない、別のスタンザのハンドル、自分自身、渡せない値。
+- 依存がスタンザなら、依存される側を先に動かす(これまでと同じ)。API は読むたびに引くので、相手が止まっている間は `undefined`。
+
+### 実装して確かめたこと
+
+- 01 の Toolbar、設定ダイアログの AppearancePanel と ShortcutRow(一覧の行)を置き換えた。4 つのページは開発サーバーとビルドした版の両方で動き、見張りの数は 0 だった。
 
 ## A1 を閉じる(チャネルは `:root` に書く)
 

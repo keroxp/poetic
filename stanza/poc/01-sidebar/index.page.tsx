@@ -3,7 +3,7 @@ import { DomView } from "./dom-view.stanza.tsx";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { Sidebar, Toolbar } from "./sidebar.stanza.tsx";
 
-export default Page(({ html, css, wire }) => {
+export default Page(({ html, css }) => {
   html(
     <html lang="ja">
       <head>
@@ -20,7 +20,7 @@ export default Page(({ html, css, wire }) => {
         <Sidebar />
         <main>
           <h2 class="main-title">本文</h2>
-          <Toolbar />
+          <Toolbar sidebar={Sidebar} />
           <p>境界をドラッグすると幅が変わります。ドラッグ中は幅を借りて直接書き、離したときに確定します。</p>
           <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
         </main>
@@ -45,8 +45,4 @@ export default Page(({ html, css, wire }) => {
     main { padding: 12px 16px; overflow: auto; }
     .main-title { font-size: 15px; margin: 0 0 8px; }
   `;
-
-  wire(({ provide }) => {
-    provide(Toolbar, { sidebar: Sidebar });
-  });
 });

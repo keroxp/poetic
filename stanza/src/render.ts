@@ -1,6 +1,6 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
-import { ActionRef, Binding, defOf, RefMarker, type Def, type PageValue } from "./define.ts";
+import { ActionRef, Binding, DEF, defOf, HANDLE, RefMarker, type Def, type HandleInfo, type PageValue } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -122,9 +122,10 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item }, key });
     const def = defOf(root.stanza);
     if (root.props.active || root.props.present) throw new Error(`${owner.id}: 一覧の行のスタンザに active / present は付けられません`);
-    if (!def.item) throw new Error(`${def.id}: 一覧の行に置くスタンザは Item() で項目を受け取ります`);
+    if (!def.item) throw new Error(`${def.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
     visitDef(def, ctx);
-    return renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, row: { index: node.index, item, host: true }, key });
+    const extra = needsAttr(root, owner, def, { index: node.index, item });
+    return renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, row: { index: node.index, item, host: true }, key, extra });
   };
   const template = renderRow(null);
   const items = each.items(owner.states[each.state]!.initial);
@@ -153,12 +154,48 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
     initial = Boolean(valueOf(condition, owner, undefined)!.value);
   }
   visitDef(def, ctx);
-  const extra = active ? new Map([["data-stanza-active", active.path]]) : undefined;
+  const extra = needsAttr(node, owner, def, undefined) ?? new Map<string, string>();
+  if (active) extra.set("data-stanza-active", active.path);
   const html = renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra });
   // active:DOM はいつもある。親が描画のたびに条件を見て、子の振る舞い(connect)を動かしたり止めたりする
   // present:DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
   if (present) return `<template data-stanza-present="${present.path}">${html}</template>${initial ? html : ""}`;
   return html;
+}
+
+/**
+ * 置き場所の属性で渡した依存(子の useNeeds)を、data-stanza-needs に JSON で書き出す。
+ * 渡せるのは名前で指せる値だけ:親のアクション、親の状態(読むだけ)、同じ親に置いたスタンザ、文字列・数値・真偽値。
+ */
+function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined): Map<string, string> | undefined {
+  const { active: _active, present: _present, ...needs } = node.props;
+  const entries = Object.entries(needs);
+  if (!def.needs) {
+    if (entries.length) throw new Error(`${owner.id}: ${def.id} は useNeeds を宣言していないので、属性(${entries.map(([k]) => k).join("、")})は渡せません`);
+    return undefined;
+  }
+  if (!entries.length) throw new Error(`${owner.id}: ${def.id} は useNeeds で依存を受け取ります。<X name={…} /> のように属性で渡します`);
+  const spec: Record<string, unknown> = {};
+  for (const [name, value] of entries) {
+    const info = (value as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
+    if (value instanceof ActionRef) {
+      if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザのアクションを渡しています`);
+      if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
+      spec[name] = value.arg ? { action: value.name, arg: value.arg.path } : { action: value.name };
+    } else if (info?.kind === "state") {
+      if (info.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザの状態を渡しています`);
+      spec[name] = { state: info.index };
+    } else if (typeof value === "function" && DEF in value) {
+      const dep = defOf(value);
+      if (dep === def) throw new Error(`${owner.id}: ${def.id} の ${name} に自分自身を渡しています`);
+      spec[name] = { stanza: dep.id };
+    } else if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+      spec[name] = { value };
+    } else {
+      throw new Error(`${owner.id}: ${def.id} の ${name} に渡せない値です。渡せるのは、アクション、状態、置いたスタンザ、文字列・数値・真偽値です`);
+    }
+  }
+  return new Map([["data-stanza-needs", JSON.stringify(spec)]]);
 }
 
 function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; isRoot?: boolean; placed?: Set<Def>; row?: Row; key?: string; extra?: Map<string, string> }): string {
