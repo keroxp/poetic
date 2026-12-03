@@ -107,7 +107,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 
 | ハンドル | 宣言として(`html` の中など) | 実体として(`use(handle)` の戻り値) |
 |---|---|---|
-| `state` | `state.bind.open`(属性の値に書く) | `get()`、`subscribe(fn, { signal })`。読むだけで、`set` はない |
+| `state` | `state.bind.open`(属性の値に書く) | `get()`、`subscribe(fn, { signal })`。読むだけで、`set` はない。`subscribe` は登録したときには呼ばれないので、今の値が要るなら `get()` で読む |
 | `actions` | `actions.toggle`(`onClick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
 | `button`(`useRef`) | `ref={button}`(タグ名が一致する要素にだけ書ける。違えば型エラー) | 要素の取っ手(生の要素ではない。8 章) |
 | `rows`(`useEach`) | `rows.map(row => …)` | `element(key)`、`ref(key, rename)`、`keyOf(event, rename?)` |
@@ -123,7 +123,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`tabindex`、`aria-*`)。
 - 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
 - **`style` 属性は書けない。**見た目は `css` に、値はチャネルで渡す。
-- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。
+- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
 - **束縛を条件式に使ってはいけない**:`{state.bind.open && <p/>}` は、束縛が値ではなくオブジェクトなので、いつも成り立つ。ビルドエラーになる。見せる/隠すは CSS か `hidden={…}` で書く。
@@ -159,6 +159,7 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 - まず宣言で書けないかを考える(`focus={…}` の束縛など)。`connect` で要素に触るのは、宣言で言えないもの(入力欄に今の値を入れて全選択する、測ってから決める)だけにする。
 - 描き直しの最中に状態が変わったら、終わってからもう一度描く。描き直しと `subscribe` の中で状態を変え続けると例外になる。
 - 1 つのイベントで操作を何度も呼ぶと、その回数だけ描き直す。
+- **例外:ブラウザが描き直しの前の DOM を必要とするとき**は、1 フレーム遅らせてよい。`dragstart` でドラッグ中の印(半透明など)を付けると、ブラウザがドラッグ像を撮る前に描き直されて、像まで半透明になる。この場合は `requestAnimationFrame(() => live.dragStart(id))` と、操作の呼び出しを遅らせる(遅らせるのは操作で、DOM を直接書かない)。
 
 ## 6. CSS(`css`)
 
@@ -214,8 +215,10 @@ lease.release();                            // 返すと、write が確定した
 
 借りられるのは自分が `write` しているチャネルだけ。同じキーを二重に借りると例外になる。`signal` が切れると自動で返る。
 
-- **確定していない値は状態に入れない。**状態はいつも確定した値だけにする(保存や購読に途中の値を流さない)。途中の値をチャネルの欄に流したいときは `borrow` を使い、確定したら操作で状態に入れてから返す。
-- `borrow` が使えるのはチャネルの欄だけ。一覧の行ごとの値(04 のペインの位置など)はチャネルに乗らないので、操作で状態を変える。
+- **チャネルの欄の途中の値は、状態に入れずに `borrow` で書く。**状態を変えると、保存や購読に途中の値が流れる。確定したら操作で状態に入れてから返す。
+- `borrow` が使えるのはチャネルの欄だけ。チャネルに乗らない値は、途中でも操作で状態を変えてよい。一覧の行ごとの値(04 のペインの位置)や、行の見た目のための一時的な印(05 のドラッグ中の `data-dragging` / `data-drop`)がそうである。
+  - 一時的な印は、保存する部分と分けて持つ(`{ tabs, drag }` の `tabs` だけを保存する)。
+  - 印は空の属性の付け外しではなく、値で束縛する(`data-drop="none" | "before" | "after"`)。CSS は値で書く。
 
 ---
 
@@ -239,6 +242,9 @@ lease.release();                            // 返すと、write が確定した
 - `textContent`、`setAttribute`、`classList`、`querySelector`、`parentElement` はない。表示は束縛で書き、別の要素は `ref` を付けて引く。
 - **一覧の行**は `use(rows)` で引く:`element(key)` は行の根、`ref(key, rename)` は行の中の ref。イベントがどの行で起きたかは `keyOf(event)`、どの行のどの ref かは `keyOf(event, rename)`(その ref の中で起きたときだけキーを返す)。
 - **フォームの値はブラウザが持つ。**入力中の値を状態に写さない。始めるときに `value` を入れ、確定のときに読んで操作に渡す。
+  - **入力中の値から計算した表示**(文字数、頻出語)は、`input` のリスナーで `value` を読んで計算し、**結果だけ**を操作で状態に入れてよい。値そのものは状態に入れない。
+  - 数の決まった入力欄(エディタ A と B)は、`useRef("textarea")` を欄の数だけ書く。初めの値はマークアップに書いてよい(`<textarea>{model.texts.a}</textarea>`)。
+  - 一覧の行の入力欄に初めの値を入れるときは、`connect` で `use(rows).ref(key, field).value = …` と入れる。行の項目をテキストとして束縛しない(ユーザーが入力した後は効かない)。
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
 - 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。
 - **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
@@ -280,6 +286,12 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 - 渡せるのはこの 4 つだけ。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
 - 他のスタンザのハンドルや、自分自身は渡せない(ビルドエラー)。
 - `useNeeds` を宣言したのに属性がない、宣言していないのに属性がある、はどちらもビルドエラー。
+
+### 兄弟で状態を共有する
+
+- **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
+- 分けるときは、状態を共通の親(ページでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。兄弟の `expose` を購読させるより、持ち主が 1 つにはっきりする。
+- 子は受け取った状態を自分のマークアップで直接束縛できない(未決)。今は `connect` で `get()` して描き、`subscribe` で自分の状態に写す。
 
 ---
 
@@ -331,7 +343,7 @@ export default Page(({ html, css }) => {
 
 ## 10. 保存(PoC 1 の仮の方針)
 
-localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `set` し、`subscribe` で確定した変更のたびに書く。ドラッグ中の値は `borrow` で書くので状態が変わらず、保存も走らない。保存した値は外部からの入力として、model の関数で検証する。
+localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `restore` のような操作で入れ、`subscribe` で確定した変更のたびに書く。ドラッグ中の値は `borrow` で書くので状態が変わらず、保存も走らない。保存した値は外部からの入力として、model の関数で検証する。
 
 ---
 
