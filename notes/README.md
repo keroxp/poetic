@@ -36,6 +36,12 @@ Poetic パターン([../README.md](../README.md))について、疑問から出�
 | [functional.md](functional.md) | Poetic は関数型なのか |
 | [security.md](security.md) | data-* と CSS 変数に状態を書くと、DevTools で壊されやすくならないか |
 
+## 新しい構文
+
+| ノート | 問い |
+|---|---|
+| [stanza.md](stanza.md) | data-* と CSS 変数による伝達を文法にできないか。HTML・CSS・JS を 1 つの正しい TSX にまとめる単位(stanza)をどう定義するか |
+
 ## 横断する結論
 
 - 守るべき不変条件は「**JS は構造を書き起こさない**」「**表示は状態だけで決まる(冪等で、履歴に依存しない)**」の 2 つ。
@@ -47,3 +53,4 @@ Poetic パターン([../README.md](../README.md))について、疑問から出�
 - クライアントは信頼の境界ではない。守るべきは **DOM を入力として読む箇所の堅牢性**と、**属性と CSS 変数が CSS から読めることによる露出**(秘密を書かない、CSS は許可制、CSP)([security.md](security.md))。
 - 規律に頼る部分は、**テストと lint で検査できる性質**に変える([why-frameworks-won.md](why-frameworks-won.md))。
 - 「HTML に最初から書く」は、描画のコストを消すのではなく、**初めて表示されるときまで先送りする**([first-render-cost.md](first-render-cost.md))。
+- 新しい構文 stanza では、状態を写す**型付きのチャネル**を中心に置き、書き手を 1 人に限る。道具は**大文字なら宣言、小文字なら登録**。子は置けば動き、寿命は `active`、`present`、`attach` で所有者が決める([stanza.md](stanza.md))。

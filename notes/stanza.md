@@ -1,0 +1,481 @@
+# 考察：stanza ― HTML・CSS・JS を 1 つの TSX にまとめる単位
+
+> 問い：Poetic のいちばんの可能性は、状態を data-* と CSS 変数で伝えるところにある。これを文法にまで落とし込めば、ゼロ抽象化でビューの仕組みを定義し直せるのではないか。Vue のように 1 ファイルに HTML・CSS・JS をまとめつつ、TS の言語サービスが効く正しい TSX にできないか。
+
+設計の途中で出た問い:
+
+- `installSidebar()` はただの関数に見える。`install(Sidebar)` なら安心できる。実際の安全性を上げるには、Sidebar の中身はどうなるか
+- ファイルの最上位でいろいろやりすぎて規則がない。どこから書き、どの順で書き、どこを飛ばしてよいのか
+- 名前の規則を決める前に、役割と意味を性質で分類したい
+- 1 ファイルに複数のスタンザを置きたい
+- スタンザの ID を引数に取る意味はあるか
+- index.html の install 用の DOM もスタンザでビルドすればよいのではないか
+- `interactions` は長い。操作以外のことは書かないのか
+- `html` に置いた子は `wire` もしなければならないのか
+- React の `cond && <X />` のような条件マウントはどうなるか
+
+## 結論
+
+- 単位の名前は **stanza**。`export const X = Stanza(({ … }) => { … })` の形で、HTML(`html`)、CSS(`css`)、振る舞い(`connect`)、公開する API(`expose`)を 1 つの定義関数にまとめる。ファイルは正しい TSX のままで、Vite のプラグインが HTML、CSS、クライアントの JS に分ける。
+- 中心は**型付きのチャネル**(`Channel`)。状態を data-* と CSS 変数に写す契約で、名前、値の範囲、既定値を持つ。チャネルに書けるスタンザは 1 つだけ(`write`)。
+- 道具は**大文字なら後から参照する値の宣言**(`State`、`Actions`、`Refs`、`Needs`)、**小文字ならその場での登録**(`write`、`html`、`css`、`connect`、`wire`)。大文字の道具は `new` するとエラーになる。
+- ハンドルには**宣言の顔**(ビルド時、名前で直列化される)と**実体の顔**(ブラウザで `use` した後)がある。
+- 子のスタンザは `html` に**置けば動く**。寿命は `active`(振る舞いだけを止める)、`present`(DOM ごと消す)、`attach`(データの数だけ複製する)で調整する。
+- ページは `Page(…)` で書く。道具はスタンザとほぼ同じで、index.html と `main.ts` の代わりになる。
+
+---
+
+## 1. 出発点
+
+### 1.1 なぜ新しい構文か
+
+- `installSidebar()` を `install(Sidebar)` にしたいのは、「Sidebar という定義があり、それを取り付ける」と読めるからだ。ただ、安心できるだけでは足りない。DOM の構造がどこから来るかを、実際に安全にする必要がある。
+- 設定オブジェクトで機能を定義する案(`defineFeature({ dom, state, events, … })`)は、`Backbone.View.extend({ events: … })` の時代に戻ったように見えるとして退けた。
+- Vue や Svelte の独自形式は、TS の言語サービスの恩恵を受けにくい。JSX は TS が直接扱える。
+- JSX とインライン CSS の組み合わせは、HTML・CSS・JS の連携を JS の中に詰め込んだという点で価値があった。Vue は 3 つを意図的に分けたまま 1 ファイルに置いた。stanza は、正しい TSX の中で 3 つを分けて書き、ビルドで分ける。
+
+### 1.2 ゼロ抽象化の意味
+
+ブラウザで動くのは、ビルドされた静的な HTML、1 つの CSS、そしてチャネルに値を書き込むだけの小さな JS である。仮想 DOM も、描画関数の再実行もない。Poetic の原則(状態はクロージャ、DOM は書き込むだけの写し、見た目は CSS が決める)を、構文と型で強制する。
+
+---
+
+## 2. 全体像
+
+```ts
+// sidebar.channel.ts:契約だけ。状態も DOM も知らない
+import { Channel, bool, px } from "poetic";
+
+export const sidebarChannel = Channel("sidebar", {
+  open:  bool({ default: true }),
+  width: px({ min: 160, max: 480, default: 240 }),
+});
+```
+
+```tsx
+// sidebar.stanza.tsx
+import { Stanza } from "poetic";
+import { sidebarChannel } from "./sidebar.channel.ts";
+import * as model from "./sidebar-model.ts";
+
+export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect, expose }) => {
+  const state   = State(model.initial);
+  const actions = Actions(state, { toggle: model.toggle, resetWidth: model.resetWidth, resize: model.resize });
+  const refs    = Refs({ resizer: HTMLDivElement });
+
+  write(sidebarChannel, state, st => ({ open: st.open, width: st.width }));
+
+  html(<>
+    <aside class="sidebar">…</aside>
+    <div class="resizer" role="separator" tabindex={0} ref={refs.resizer} onDblClick={actions.resetWidth} />
+  </>);
+
+  css`
+    body { grid-template-columns: ${sidebarChannel.var("width")} 1fr; }
+    ${sidebarChannel.is("open", false)} :is(.sidebar, .resizer) { display: none; }
+  `;
+
+  connect(({ use, signal, borrow }) => {
+    const { resizer } = use(refs);
+    const live = use(actions);
+    let lease: ReturnType<typeof borrow> | null = null;
+    let dragWidth: number | null = null;
+
+    resizer.addEventListener("pointerdown", () => { lease = borrow(sidebarChannel, "width"); }, { signal });
+    resizer.addEventListener("pointermove", event => {
+      if (!lease || !resizer.hasPointerCapture(event.pointerId)) return;
+      dragWidth = event.clientX - resizer.getBoundingClientRect().left;
+      lease.set(dragWidth);
+    }, { signal });
+    resizer.addEventListener("pointerup", () => {
+      if (dragWidth !== null) live.resize(dragWidth);
+      lease?.release();
+      lease = null;
+      dragWidth = null;
+    }, { signal });
+  });
+
+  return expose(({ use }) => {
+    const live = { state: use(state), actions: use(actions) };
+    return { toggle: live.actions.toggle, isOpen: () => live.state.get().open };
+  });
+});
+```
+
+```tsx
+// app.page.tsx
+import { Page } from "poetic";
+import { Toolbar } from "./toolbar.stanza.tsx";
+import { Sidebar } from "./sidebar.stanza.tsx";
+import { Settings } from "./settings.stanza.tsx";
+
+export default Page(({ html, css, wire }) => {
+  html(
+    <html lang="ja">
+      <head>
+        <meta charset="utf-8" />
+        <title>Poetic</title>
+      </head>
+      <body>
+        <Toolbar />
+        <Sidebar />
+        <Settings />
+      </body>
+    </html>
+  );
+
+  css`body { display: grid; … }`;
+
+  wire(({ provide }) => {
+    provide(Toolbar, { sidebar: Sidebar });   // Toolbar は Sidebar の API に依存する
+  });
+});
+```
+
+`write` の写しには型が付く。`width` に文字列を返すと型エラーになる。
+
+---
+
+## 3. 役割による分類
+
+名前を決める前に、要素を性質で分けた。
+
+### 3.1 層
+
+| 層 | 意味 | 要素 |
+|---|---|---|
+| 核 | データと判断。純粋で DOM を知らない | `State`、`Actions` |
+| 契約 | 他者が依存する境界 | `Channel`(CSS と他のスタンザに対して)、`Refs`(自分のマークアップに対して)、`expose`(他の JS に対して) |
+| 表現 | 静的な出力。ビルド時に HTML と CSS になる | `html`、`css` |
+| 振る舞い | 命令的な処理。ブラウザでだけ動く | `connect` |
+| 配線 | 子の寿命と依存 | `wire` |
+| 枠 | スタンザの成り立ち | `Stanza`、`Page`、`use` |
+
+`Actions` の名前はビルドした HTML に出る(`data-on="click:<ID>.toggle"`)。ただ、相手は同じファイルから作られる HTML なので、外への契約としては扱わない。
+
+### 3.2 返すものの種類
+
+| 種類 | 要素 |
+|---|---|
+| ハンドルを返す | `State`、`Actions`、`Refs`、`Needs` |
+| 登録するだけ | `write`、`html`、`css`、`connect`、`wire` |
+| 型付きの出口 | `expose` |
+
+### 3.3 実行される場所
+
+| 場所 | 要素 |
+|---|---|
+| ビルド時だけ | `html`、`css`、`state.bind`、`Channel` の `is` / `var` |
+| 両方(宣言はビルド時、実体はブラウザ) | `State`、`Actions`、`Refs`、`Needs` |
+| ブラウザだけ | `connect`、`wire`、`expose` の中身、`use`、`borrow` |
+
+プラグインはこの分類に従って、ブラウザ向けのバンドルからビルド時だけの要素を取り除く。
+
+### 3.4 ハンドルの 2 つの顔
+
+| ハンドル | 宣言の顔(定義関数の中、ビルド時) | 実体の顔(`use` の後、ブラウザ) |
+|---|---|---|
+| `State` | `state.bind.open`(マークアップでの参照) | `get()`、`subscribe()` |
+| `Actions` | `actions.toggle`(マークアップでの名前) | `toggle()`(呼び出し) |
+| `Refs` | `refs.resizer`(マークアップの目印) | `HTMLDivElement` |
+| `Needs` | 依存の型 | 渡された API |
+| 子のスタンザ | `<Child />`(配置) | `use(Child)` で、その子が `expose` した API |
+
+最上位では名前で直列化される参照、`use` の後ではインスタンスの本物の値である。型でも 2 つを分け、宣言の顔には `get` などを持たせない。
+
+---
+
+## 4. 混ざっていた役割をどう解いたか
+
+初めの案には、2 つの役割を兼ねる要素が 4 つあった。
+
+| 要素 | 混ざっていた役割 | 解き方 |
+|---|---|---|
+| `api` | 公開する API と、定義の締めくくり | 締めくくりは**定義関数の return** に移す。API は省略できる `expose` にする。API がなければ return しない(`Stanza<void>`) |
+| `makeChannel` | 契約の形と、状態からの写し方 | 形は別ファイルの `Channel`(状態を持たない契約)。写し方は書き手のスタンザの中の `write` |
+| `channel.default` | 契約の既定値を CSS の中で書いていた | 既定値は形に含める。`var()` のフォールバックとセレクタに自動で反映する(下記) |
+| `channel.draft` | チャネルの機能なのに、振る舞いの中でしか使えない | `connect` の道具 `borrow` にする |
+
+### 4.1 既定値の書き出し
+
+| 参照 | 書き出される CSS |
+|---|---|
+| `sidebarChannel.var("width")` | `var(--sidebar-width, 240px)` |
+| `sidebarChannel.is("open", true)`(既定値と同じ) | `:root:is([data-sidebar-open="true"], :not([data-sidebar-open]))` |
+| `sidebarChannel.is("open", false)`(既定値と違う) | `:root[data-sidebar-open="false"]` |
+
+書き手のスタンザがページにない場合や、まだ一度も書いていない場合でも、CSS は契約どおりに動く。既定値(誰も書いていないときの値、契約の一部)と初期値(書き手が最初に書く値、状態の一部)は別のものである。
+
+### 4.2 書き手は 1 人、借用は一時的
+
+- `write` は 1 つのチャネルにつき 1 か所だけ。ビルド時に重複を検出する。[ownership.md](ownership.md) の「領域ごとに書き手は 1 人」を構文にしたもの。
+- `borrow` は一時的な書き込み権の借用である。借りている間、`write` の写しはそのキーに書かない(ドラッグ中に別の理由で描画が走っても、ドラッグ中の値が上書きされない)。`release()` で返すと、`write` が確定した状態の値で上書きする。
+- 借りられるのは、自分が `write` しているチャネルだけ。二重に借りたら例外にする。`signal` が切れれば自動で返す。
+- チャネルには実体の顔がない。他の JS からチャネルを読む手段は置かない([security.md](security.md) の「DOM を入力として読み戻さない」)。JS どうしは `expose` した API でつなぐ。
+
+---
+
+## 5. 定義の形
+
+### 5.1 コールバック形
+
+```tsx
+export const ThemePanel = Stanza(({ State, html, css }) => { … });
+```
+
+- **1 ファイルに複数のスタンザを置いてよい。**道具は定義関数の引数なので名前が衝突しない。ハンドルはローカル変数なので、別のスタンザからは字句的に見えない。持ち出された場合に備えて、`use` でハンドルの持ち主も確かめる。
+- **同じファイルにあっても特権はない。**つなぎ方は別ファイルの場合と同じ(チャネルの形の共有、`expose` した API、配置)。ファイルはまとめて置く単位で、結びつける単位ではない。
+- 最上位に置いてよいのは、import、契約の値(チャネルの形)、スタンザの定義、純粋な補助関数だけ。
+
+退けた案:
+
+| 案 | 退けた理由 |
+|---|---|
+| 最上位で道具を分割代入する(1 ファイル 1 スタンザ) | 複数置けない。ファイル全体をスコープとして借りているだけ |
+| 最上位で `themePanel.html(…)` と持ち主を前に付ける | ハンドルの混在を防げない。段を交互に書けてしまう |
+| 1 スタンザならトップレベル、複数ならコールバック | 書き方が 2 通りになる |
+| メソッドチェーン | 見通しが悪い |
+
+### 5.2 定義関数は描画関数ではない
+
+- 定義関数は**モジュールを読み込んだときに 1 回だけ**動く(ビルド時に 1 回、ブラウザで 1 回)。React の関数コンポーネントのように描画のたびに動くのではない。
+- インスタンスごとの処理は `connect`、`wire`、`expose` の中の `use` から先だけ。
+- 定義関数の中では DOM、`window`、`localStorage` に触らない。
+- **return した時点で確定する。**それ以降の登録(`setTimeout` の中からの `html(…)` など)は例外にする。
+
+### 5.3 ID は引数に取らない
+
+ID は「モジュールのパス + 代入先の変数名」から、プラグインがビルド時に決めて埋め込む。
+
+```tsx
+export const ThemePanel = Stanza(fn);
+// ↓ プラグインが変換した後
+export const ThemePanel = Stanza("settings.stanza.tsx#ThemePanel", fn);
+```
+
+- ID の使い道は、`data-on` の前置き、ref の目印の前置き、ビルド時のレジストリのキー、エラーメッセージ。どれも人が書く必要はない。
+- 必ず一意で、変数名とずれない。開発中は読める名前、本番は短いハッシュにできる。
+- 代わりに、`Stanza()` は最上位の `const` に直接代入しなければならない。破るとビルドエラー。
+- ID はビルドの中だけで安定している。外に保存しない(localStorage のキー、分析のイベント名、E2E のセレクタ)。外から変わらない名前で参照したいものは契約なので、チャネルか API で表す。
+- スタンザのファイルはプラグインを通さないと動かない。単体テストは今までどおり model のファイルで書く。
+
+### 5.4 クラスにしない
+
+- 道具をクラスにする(`new State(…)`)と、`new` が「その場で実体を作る」と読め、宣言と実体の区別に逆らう。型の名前として使える利点は、同じ名前の関数と型を並べて宣言すれば手に入る。
+- スタンザをクラスにする(`class Sidebar extends Stanza`)と、`this.state` が実体に見えて宣言の顔がなくなり、ビルド時の取り出しも難しくなる。継承による再利用(Backbone の形)と `this` の束縛の落とし穴も戻ってくる。デコレーターは Node の型の除去が扱えない。
+- クラスはランタイムの内部(install したときのインスタンス)で使えばよい。
+
+---
+
+## 6. 名前の規則
+
+- **大文字で始まる道具は、後から参照する値を宣言する**:`Stanza`、`Page`、`Channel`、`State`、`Actions`、`Refs`、`Needs`。
+- **小文字の道具は、その場で登録する**:`write`、`html`、`css`、`connect`、`wire`。段の中の道具(`use`、`signal`、`borrow`、`provide`、`attach`)と、値の範囲を作る関数(`bool`、`px`、`oneOf`)も小文字。
+- 型付きの出口 `expose` は小文字。
+- 大文字の道具には同じ名前の型も宣言する(`State` は値としても型としても使える)。
+- 大文字の道具を `new` で呼ぶと、`new.target` で検出して `TypeError` を投げる。メッセージにはどの道具かを含める(例:`State は new なしで呼びます: State(initial)`)。型の側では、`strict` なら TS7009 で止まる(TypeScript 7.0.2 で確認)。
+- JSX では大文字の名前が部品として扱われる。ハンドルの型は部品の型に当てはまらないので `<State />` は型エラーになり、`<Sidebar />` だけが配置として通る。
+
+`make*`、`define*`、`declare*`、`use*`、名前空間(`$.state`)も検討した。長い、ハンドルと登録を見分けられない、React のフックを連想させる、といった理由で退けた。
+
+---
+
+## 7. 段
+
+### 7.1 段の一覧
+
+| 段 | 種類 | Stanza | Page | 意味 |
+|---|---|---|---|---|
+| `State` / `Actions` / `Refs` | ハンドル | ○ | ○ | 状態、操作、DOM の目印を宣言する |
+| `Needs` | ハンドル | ○ | — | 親から受け取る依存を宣言する |
+| `write` | 登録 | ○ | ○ | 状態をチャネルに写す |
+| `html` / `css` | 登録 | ○ | ○ | 出力を登録する |
+| `wire` | 登録 | ○ | ○ | 子に依存を渡す(`provide`)、データの数だけ子を作る(`attach`) |
+| `connect` | 登録 | ○ | ○ | 自分の DOM に振る舞いを付ける |
+| `expose` | 出口 | ○ | — | API を公開する |
+
+**同じ名前の道具は、Stanza でも Page でも同じ意味で動く。違いは道具の有無だけで表す。**
+
+書く順序:ハンドル → `write` → `html` → `css` → `wire` → `connect` → `return expose`。正しさに関わるのは「ハンドルは使う前に作る」だけで、残りは読みやすさのための慣習である。
+
+### 7.2 connect に書くもの、書かないもの
+
+`connect` は「ブラウザでインスタンスごとに 1 回、`signal` の寿命の中で動く命令的な処理」の受け皿である。宣言的に書けなかった残りすべてを書く。
+
+| 処理 | 書く場所 |
+|---|---|
+| 単発のクリックやキー入力 | `Actions` と `onClick={actions.toggle}`(`data-on` になる) |
+| 表示の切り替え | `write` → CSS |
+| 子の寿命と依存 | `wire` と配置 |
+| 保存 | 状態の購読として配線する([persistence.md](persistence.md))。場所は未決 |
+| DOM の構造を作る | HTML、テンプレート |
+| 連続するジェスチャー、ポインターの捕捉 | `connect` |
+| 状態で表せないブラウザの API(`focus()`、`scrollIntoView()`、`showModal()`) | `connect` |
+| Observer、`matchMedia`、`fetch`、タイマー、グローバルなキー | `connect` |
+
+名前は `interactions` から改めた。中身の半分は操作ではないからである。`connect` は、Custom Elements の `connectedCallback` や Stimulus の `connect()` と同じく「既存の DOM につながった時点でインスタンスごとに動く」ことを表す。`signal` が切れることが切断に当たる。(`behavior` と比べて未決。下の未決を参照)
+
+### 7.3 connect と wire の違い
+
+| | `connect` | `wire` |
+|---|---|---|
+| 相手 | 自分の DOM とブラウザの API | 子のスタンザ |
+| 立場 | 自分の領域の書き手 | 子の寿命と依存の持ち主 |
+| 道具 | `use`、`signal`、`borrow` | `use`、`signal`、`provide`、`attach` |
+| 触ってはいけないもの | 子の DOM | DOM そのもの |
+
+迷ったときの判定:
+
+- `provide` か `attach` を呼ぶなら `wire`
+- `addEventListener`、Observer、DOM の API を呼ぶなら `connect`
+- 子の DOM に触りたくなったら、どちらにも書かず、子が `expose` した API を呼ぶ
+
+---
+
+## 8. 子の扱い
+
+### 8.1 置けば動く
+
+- `<X />` を `html` に置けば、X は親と同じ寿命で動き始める。`install` を別に書く必要はない。同じことを 2 回書かせて一致を検査するより、1 回で済むほうがよい。
+- 動き始める順序は**子が先、親の `connect` が後**。外すときはその逆。
+- 親の中で配置は 1 回なので、子のスタンザの値をそのままハンドルとして使える。`use(Child)` で子の API が手に入る。
+- 配置したスタンザには、今は何も渡せない(実行時の値は直列化できない)。
+
+`install` と `attach` の違いは、以前のノートどおり**寿命と所有者**である([install-vs-component.md](install-vs-component.md))。定義の側は、自分がどう生かされるかを知らない。寿命を決めるのは所有者(親)である。
+
+### 8.2 依存を渡す
+
+```tsx
+// toolbar.stanza.tsx
+import type { Api } from "poetic";
+import type { Sidebar } from "./sidebar.stanza.tsx";   // 型だけを import する
+
+export const Toolbar = Stanza(({ Needs, html, connect }) => {
+  const deps = Needs<{ sidebar: Api<typeof Sidebar> }>();
+  // …
+  connect(({ use }) => { const { sidebar } = use(deps); /* … */ });
+});
+```
+
+- 親は `wire` の中で `provide(Toolbar, { … })` と渡す。`Needs` があるのに `provide` がなければエラーにする(配置の箇所では TS が止められないので、ビルド時か、動き始めるときに確かめる)。
+- 兄弟どうしの依存では、依存の値に**配置したスタンザそのもの**を渡せる(`provide(Toolbar, { sidebar: Sidebar })`)。ランタイムは依存をたどって、依存される側を先に動かす。循環していれば例外にする。
+- 型だけを import するので、実装をバンドルに引き込まず、循環も起きない。
+
+### 8.3 寿命と存在の調整
+
+| 子の種類 | 書き方 | DOM | 振る舞い |
+|---|---|---|---|
+| いつも動く | `<X />` | いつもある | 親と同じ寿命 |
+| 見せるか隠すかだけ | CSS(`Channel.is(…)`)、または `hidden={state.bind.x}` | いつもある | 変わらない |
+| 条件つきで動く | `<X active={state.bind.flag} />` | いつもある | 状態が true の間 |
+| DOM ごと条件つき | `<X present={state.bind.flag} />` | 状態が true の間 | 状態が true の間 |
+| データの数だけある | テンプレート + `attach` | 所有者が複製する | 所有者が状態の差分から決める |
+
+- `active` は、設定ダイアログのパネルのように、DOM は最初からあるが、開いている間だけ購読したいものに使う。動いていない子の `use(Child)` は `undefined` を返す(型は `Api | undefined`。[ownership.md](ownership.md) の「ID で借りる」と同じ考え方)。
+- `present` は React の `cond && <X />` に当たる。ビルドは X の HTML をその位置に `<template>` として書き出し、true になったら複製して差し込む。`present` は `active` を含む。DOM はビルドが作ったテンプレートの複製なので、「JS は構造を書き起こさない」は保たれる。
+- `present` を使うのは、隠しても読み込みが走るもの(`<iframe>`、自動再生の動画)、大きすぎる部分木、存在するだけで効くもの(フォームの `<input>`、`id`、`:has()` の対象)、開くたびに初期状態に戻したいもの、に限る。既定は CSS で隠す。
+- `cond ? <A /> : <B />` は、条件を反転させた 2 つの配置で書く。候補が多ければ `oneOf` のチャネルと CSS で書く。
+
+### 8.4 落とし穴:`Binding` を条件式に使う
+
+```tsx
+html(<>{state.bind.open && <ThemePanel />}</>);   // 黙って無条件になる
+```
+
+`state.bind.open` は値ではなくオブジェクトなので、`&&` の結果はいつも右側になる。TS の型では止められない(`Binding && JSX.Element` の型は `JSX.Element`)。プラグインがビルド時に `html(…)` の中の `&&`、`||`、`? :` を調べ、`Binding` を含んでいればエラーにし、`active` / `present` / `hidden` を案内する。最上位の定数を使った条件は、ビルド時に値が決まるので許す。
+
+---
+
+## 9. Page
+
+| | Stanza | Page |
+|---|---|---|
+| `html` の根 | 何でもよい | `<html>`(TS の型では確かめられないので、ビルド時に確かめる) |
+| 出力 | 親の HTML に展開される | `*.page.tsx` から `*.html` が 1 つできる |
+| `signal` の寿命 | 親が与えた寿命 | アプリの寿命(所有の木の根) |
+| `Needs` / `expose` | ある | ない |
+
+- index.html と `main.ts` は Page に置き換わる。参照はすべて本物の import になり、名前の変更やファイルの移動はエディタの上で型エラーになる。
+- 出力は今と同じ静的な HTML なので、「DOM は最初から HTML に書いてある」という原則は保たれる。変わるのは HTML を書く場所が TSX になることだけ。
+- Page を複数書けば HTML も複数出る(MPA。[screen-transitions.md](screen-transitions.md))。
+- 失うもの:手で開いて編集できる index.html。プラグインを入れた時点で半分は失っている。
+
+---
+
+## 10. ビルド
+
+### 10.1 プラグインの流れ
+
+1. Page とスタンザのモジュールを Node で評価する(Vite の SSR load)。`Stanza()` が呼ばれるたびに、ID をキーとしてレジストリに HTML と CSS が登録される。
+2. Page の `html` から HTML を作る。`<X />` は X の HTML に展開し、`present` の子はテンプレートとして書き出す。`state.bind` は初期値と目印に、`onClick={actions.x}` は `data-on` にする。
+3. CSS を 1 つのファイルに集める。配置されていないスタンザの CSS は出さない。
+4. クライアント向けのバンドルから、定義関数の中の `html(…)` と `` css`…` `` を取り除く(定義関数の第 1 引数の分割代入をたどれば静的に特定できる)。
+5. `<head>` に CSS の `<link>` とスクリプトを差し込む。
+
+### 10.2 ビルド時に確かめること
+
+- `Stanza()` / `Page()` が最上位の `const` に直接代入されているか
+- 1 つのチャネルに `write` しているスタンザが 1 つだけか
+- `data-on` の操作の名前が、そのスタンザの `Actions` に必ずあるか
+- `Needs` を宣言した子に、親が `provide` しているか
+- `html` の中で `Binding` を条件式に使っていないか
+- Page の `html` の根が `<html>` か
+
+---
+
+## まとめ
+
+| 論点 | 決めたこと |
+|---|---|
+| 単位 | `Stanza(fn)`。1 ファイルに複数置ける。ID はプラグインが決める |
+| 定義関数 | 読み込み時に 1 回だけ動く。return で確定する |
+| 名前 | 大文字は宣言(`new` は例外)、小文字は登録 |
+| チャネル | 形は `Channel`(既定値を含む)、写し方は `write`(書き手は 1 人)、一時的な書き込みは `borrow` |
+| ハンドル | 宣言の顔と実体の顔。実体は `use` で取り出す |
+| 振る舞い | `connect`。宣言的に書けない命令的な処理の受け皿 |
+| 子 | 置けば動く。依存は `provide`、寿命は `active` / `present` / `attach` |
+| ページ | `Page(fn)`。index.html と `main.ts` の代わり |
+| クラス | 使わない(ランタイムの内部では使ってよい) |
+
+---
+
+## 未決
+
+### A. 骨格に関わるもの(試作の前に決めたい)
+
+1. **チャネルを書く範囲**:`:root` に書くのか、スタンザの根の要素に書くのか。`attach` で複数できるインスタンスが同じチャネルを `:root` に書くと衝突する。
+2. **データの一覧を描く方法**:振る舞いのない行(02 のメモの行)をデータから描く方法がない。テンプレートとキー付きの差分更新を、束縛の仕組みとしてどう書くか。
+3. **操作への引数と、依存を呼ぶ操作**:`onClick={actions.toggle}` は引数を取れない。値の要る操作(`resize(width)`)や行の ID を伴う操作を、マークアップからどう渡すか。また、Toolbar のボタンが `Needs` で受け取った Sidebar の API を呼ぶ場合、`Actions` で書けるのか。
+4. **スタンザどうしで共有する状態**:アプリ全体のストアをどこで定義し、どう渡すか。`Needs` / `provide` か、契約のモジュールか。
+5. **同じスタンザを置ける回数**:「1 つの親に 1 回」か「1 つのページに 1 回」か。
+
+### B. 段と子の扱い
+
+6. 段の動く順序の正式な規則。`expose` の中身がいつから使えるか。
+7. `attach` に使うテンプレートの書き方(`<Pane.Template />` のような形)。補助の `attachEach` を用意するか。
+8. `present` の細部:初期状態が true のときに中身とテンプレートの両方を出すこと。外したときに入力の値などを捨てることの明示。
+9. 配置したスタンザに静的な引数を渡すか。
+10. 保存をどこで配線するか(`wire` か、保存専用のスタンザか)。
+
+### C. 名前(どれも仮)
+
+11. `connect` か `behavior` か。
+12. `write`、`borrow`、`expose`、`Needs`、`provide`、`active`、`present`、`wire`。
+
+### D. 表現
+
+13. CSS の衝突:`css` はすべて大域。`@scope` を使うか、名前の規則にするか。
+14. `state.bind` で扱える範囲:属性以外(テキスト、`class` の一部、真偽値の属性)。
+15. 値の範囲の種類:`bool`、`px`、`oneOf` のほかに何を用意するか。
+
+### E. ビルドと実装
+
+16. Vite で仮想の HTML を入口にできるか。開発サーバーでの配信と HMR(未検証)。
+17. プラグインの静的な解析の範囲(取り除き、条件式の検出、代入の確認)。
+18. スタンザのテストをどの環境で書くか。
+19. ランタイムの検査(ハンドルの持ち主、二重の借用、確定後の登録)をどこまで本番に残すか。
+
+### F. 既存との関係
+
+20. 今の README とサンプルとの関係:スタンザは Poetic の上に作る別の層か、書き方そのものを置き換えるのか。
+21. `State` の中身:[reactivity.md](reactivity.md) の `createState`(描画をマイクロタスクで予約する)にするか、シグナルにするか。
