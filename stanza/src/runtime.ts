@@ -1,7 +1,9 @@
+/// <reference types="vite/client" />
 // ブラウザでの実体。ビルドした HTML の data-stanza から定義を引き、インスタンスを作る。
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
+// 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { defOf, HANDLE, registry, type Def, type HandleInfo, type Lease, type PageValue, type StateLive } from "./define.ts";
+import { defOf, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateLive } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -9,7 +11,13 @@ interface Instance {
   def: Def;
   root: Element;
   signal: AbortSignal;
-  states: StateLive<object>[];
+  /** 置いた親。active は親から子孫へ伝わる */
+  parent: Instance | undefined;
+  /** 自分の active の条件(なければ true)。動くのは、自分と祖先がすべて true のとき */
+  enabled: boolean;
+  /** 最初の描画を終えたか(focus の束縛は、最初の描画では動かさない) */
+  mounted: boolean;
+  states: StateCell<object>[];
   actions: Record<string, (...args: unknown[]) => void>[];
   deps: Record<string, unknown> | undefined;
   children: Map<Def, Instance>;
@@ -25,7 +33,9 @@ interface Instance {
   /** connect と expose が動いている間の寿命。active が false の間は null */
   activation: AbortController | null;
   api: unknown;
-  scheduled: boolean;
+  /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
+  rendering: boolean;
+  dirty: boolean;
   stop(): void;
 }
 
@@ -33,6 +43,7 @@ interface StartOptions {
   /** false なら、DOM と状態はあるが connect / expose を動かさない */
   active?: boolean;
   host?: Instance["host"];
+  parent?: Instance;
 }
 
 const instances = new WeakMap<Element, Instance>();
@@ -42,21 +53,30 @@ export function boot(page: PageValue) {
   const app = new AbortController();
   const root = document.documentElement;
   if (root.dataset.stanza !== def.id) throw new Error(`この HTML は ${def.id} から作られていません`);
+  if (import.meta.env.DEV) watch(app.signal);
   start(def, root, app.signal, undefined);
   delegate(app.signal);
   return { stop: () => app.abort() };
 }
 
-function createState<S extends object>(initial: S, onChange: () => void): StateLive<S> {
+interface StateCell<S> extends StateLive<S> {
+  /** 前に知らせてから変わったか */
+  changed: boolean;
+  notify(): void;
+}
+
+/** 状態。set するとその場で描き直し(update)、描き終えてから subscribe の関数を呼ぶ。 */
+function createState<S extends object>(initial: S, onChange: () => void): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();
-  return {
+  const cell: StateCell<S> = {
+    changed: false,
     get: () => value,
     set(next) {
       if (Object.is(next, value)) return;
       value = next;
+      cell.changed = true;
       onChange();
-      for (const listener of listeners) listener(value);
     },
     subscribe(listener, options) {
       listeners.add(listener);
@@ -64,7 +84,12 @@ function createState<S extends object>(initial: S, onChange: () => void): StateL
       options?.signal?.addEventListener("abort", off, { once: true });
       return off;
     },
+    notify() {
+      cell.changed = false;
+      for (const listener of [...listeners]) userCode(() => listener(value));
+    },
   };
+  return cell;
 }
 
 /** root の中で、自分(root のスタンザ)が持つ要素だけを集める。入れ子のスタンザの中は含めない。 */
@@ -82,11 +107,12 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   const inst: Instance = {
     def, root, deps,
     signal: AbortSignal.any([parentSignal, own.signal]),
+    parent: options.parent, enabled: options.active !== false, mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
-    host: options.host, provided: new Map(), activation: null, api: undefined, scheduled: false,
-    stop: () => own.abort(),
+    host: options.host, provided: new Map(), activation: null, api: undefined, rendering: false, dirty: false,
+    stop: () => { deactivate(inst); own.abort(); },
   };
-  inst.states = def.states.map(s => createState(s.initial, () => schedule(inst)));
+  inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
@@ -121,7 +147,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     });
     const el = pending.get(childDef)!;
     const condition = el.getAttribute("data-stanza-active");
-    const child = start(childDef, el, inst.signal, resolved, { active: condition === null || Boolean(valueAt(inst, el, condition)) });
+    const child = start(childDef, el, inst.signal, resolved, { parent: inst, active: condition === null || Boolean(valueAt(inst, el, condition)) });
     inst.children.set(childDef, child);
     visiting.delete(childDef);
     return child;
@@ -134,10 +160,11 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   for (const childDef of pending.keys()) startChild(childDef);
 
   // 3. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と present の子もここで動く
-  render(inst);
+  update(inst);
+  inst.mounted = true;
 
-  // 4, 5. connect と expose(active が false なら、true になるまで待つ)
-  if (options.active !== false) activate(inst);
+  // 4, 5. connect と expose(自分か祖先の active が false なら、true になるまで待つ)
+  if (isEnabled(inst)) activate(inst);
   return inst;
 }
 
@@ -164,20 +191,45 @@ function resolveDeps(inst: Instance, childDef: Def, sibling: (def: Def) => unkno
   return resolved;
 }
 
+/** 自分と祖先の active がすべて true か。 */
+function isEnabled(inst: Instance): boolean {
+  for (let at: Instance | undefined = inst; at; at = at.parent) if (!at.enabled) return false;
+  return true;
+}
+
+/** 子孫(置いた子、present の子、一覧の行のスタンザ)。 */
+function descendants(inst: Instance): Instance[] {
+  return [...inst.children.values(), ...inst.attached.values()];
+}
+
+/**
+ * active を子孫まで揃える(React の Activity と同じく再帰的に止める)。
+ * 動かすときは子から(親の connect が子の API を使えるように)、止めるときは親から。
+ */
+function syncActive(inst: Instance) {
+  const on = isEnabled(inst);
+  if (!on) deactivate(inst);
+  for (const child of descendants(inst)) syncActive(child);
+  if (on) activate(inst);
+}
+
 /** 振る舞いを動かす:connect を呼び、expose で API を作る。止めると connect の signal が中断され、API は undefined になる。 */
 function activate(inst: Instance) {
   if (inst.activation || inst.signal.aborted) return;
   const activation = new AbortController();
   inst.activation = activation;
   const signal = AbortSignal.any([inst.signal, activation.signal]);
-  for (const connect of inst.def.connects) {
-    connect({
-      signal,
-      use: handle => useIn(inst, handle, "connect"),
-      borrow: (channel, key) => borrow(inst, channel as ChannelValue<Shape>, key, signal) as never,
-    });
-  }
-  if (inst.def.expose) inst.api = inst.def.expose({ use: handle => useIn(inst, handle, "expose") });
+  userCode(() => {
+    for (const connect of inst.def.connects) {
+      connect({
+        signal,
+        use: handle => useIn(inst, handle, "connect"),
+        borrow: (channel, key) => borrow(inst, channel as ChannelValue<Shape>, key, signal) as never,
+        unsafeElement: handle => rawOf(handle) as HTMLElement,
+      });
+    }
+    if (inst.def.expose) inst.api = inst.def.expose({ use: handle => useIn(inst, handle, "expose") });
+  });
 }
 
 function deactivate(inst: Instance) {
@@ -209,23 +261,157 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
     case "item": return { get: () => hostItem(inst) } as never;
+    case "each": return rowsLive(inst, info.index) as never;
     case "refs": {
-      const result: Record<string, Element> = {};
+      // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, refs.x) で引く
+      const inRows = new Set<string>();
+      for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
+        for (const el of template.content.querySelectorAll("[data-ref]")) if (!el.closest("[data-stanza]")) inRows.add(el.getAttribute("data-ref")!);
+      }
+      const result: Record<string, ElementHandle> = {};
       for (const [name, tag] of Object.entries(inst.def.refs)) {
+        if (inRows.has(name)) {
+          Object.defineProperty(result, name, {
+            enumerable: true,
+            get() { throw new Error(`${inst.def.id}: ref ${name} は一覧の行の中にあります。use(rows).ref(key, refs.${name}) で引きます`); },
+          });
+          continue;
+        }
         const el = owned(inst.root, `[data-ref="${name}"]`)[0];
         if (!el) throw new Error(`${inst.def.id}: ref ${name} の要素が見つかりません`);
         if (el.localName !== tag) throw new Error(`${inst.def.id}: ref ${name} は <${tag}> のはずですが <${el.localName}> です`);
-        result[name] = el;
+        result[name] = handleOf(el);
       }
       return result as never;
     }
   }
 }
 
-function schedule(inst: Instance) {
-  if (inst.scheduled) return;
-  inst.scheduled = true;
-  queueMicrotask(() => { inst.scheduled = false; if (!inst.signal.aborted) render(inst); });
+// ---- 要素の取っ手 ----
+
+const RAW = Symbol("poetic.stanza.raw");
+const handles = new WeakMap<Element, ElementHandle>();
+
+function rawOf(value: unknown): Node | null {
+  if (value instanceof Node) return value;
+  const raw = (value as { [RAW]?: Element } | null)?.[RAW];
+  if (!raw) throw new TypeError("要素の取っ手ではありません");
+  return raw;
+}
+
+/** 見た目を作らない操作だけを持つ取っ手。属性・テキスト・構造・スタイルには触れない。 */
+function handleOf(el: Element): ElementHandle {
+  const cached = handles.get(el);
+  if (cached) return cached;
+  const html = el as HTMLElement;
+  const handle: Record<string | symbol, unknown> = {
+    [RAW]: el,
+    addEventListener(type: string, listener: (event: Event) => void, options: { signal?: AbortSignal }) {
+      if (!options?.signal) throw new Error("addEventListener には connect の signal を渡します");
+      el.addEventListener(type, listener, options);
+    },
+    focus: (options?: FocusOptions) => html.focus(options),
+    blur: () => html.blur(),
+    scrollIntoView: (options?: boolean | ScrollIntoViewOptions) => el.scrollIntoView(options),
+    getBoundingClientRect: () => el.getBoundingClientRect(),
+    setPointerCapture: (id: number) => el.setPointerCapture(id),
+    releasePointerCapture: (id: number) => el.releasePointerCapture(id),
+    hasPointerCapture: (id: number) => el.hasPointerCapture(id),
+    contains: (other: unknown) => other !== null && el.contains(rawOf(other)),
+  };
+  const property = (name: string, writable: boolean) => Object.defineProperty(handle, name, {
+    enumerable: true,
+    get: () => (el as unknown as Record<string, unknown>)[name],
+    set: writable ? (value: unknown) => { (el as unknown as Record<string, unknown>)[name] = value; } : undefined,
+  });
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    property("value", true);
+    handle.select = () => el.select();
+    handle.setSelectionRange = (start: number | null, end: number | null, direction?: "forward" | "backward" | "none") => el.setSelectionRange(start, end, direction);
+  }
+  if (el instanceof HTMLInputElement) property("checked", true);
+  if (el instanceof HTMLSelectElement) property("value", true);
+  if (el instanceof HTMLDialogElement) {
+    handle.showModal = () => el.showModal();
+    handle.close = (returnValue?: string) => el.close(returnValue);
+    property("open", false);
+  }
+  Object.freeze(handle);
+  handles.set(el, handle as unknown as ElementHandle);
+  return handle as unknown as ElementHandle;
+}
+
+/** use(rows):一覧の行の要素と、行の中の ref を引く。 */
+function rowsLive(inst: Instance, index: number): RowsLive {
+  const container = () => {
+    const template = owned(inst.root, `template[data-each="${index}"]`)[0];
+    if (!template) throw new Error(`${inst.def.id}: 一覧 ${index} のテンプレートが見つかりません`);
+    return template.parentElement!;
+  };
+  const rowElement = (key: string) => [...container().children].find(el => el.getAttribute("data-key") === key);
+  const checkRef = (ref: RefMarker<Element>) => {
+    if (ref.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザの ref です`);
+  };
+  return {
+    element(key) {
+      const el = rowElement(key);
+      return el && handleOf(el);
+    },
+    ref(key, ref) {
+      checkRef(ref);
+      const row = rowElement(key);
+      if (!row) return undefined;
+      const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
+        .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
+      return el && handleOf(el) as never;
+    },
+    keyOf(event, ref) {
+      if (ref) checkRef(ref);
+      const box = container();
+      let inRef = !ref;
+      for (let el = event.target instanceof Element ? event.target : null; el && el !== box; el = el.parentElement) {
+        if (ref && el.getAttribute("data-ref") === ref.name) inRef = true;
+        if (el.parentElement === box) {
+          const key = el.getAttribute("data-key");
+          return key !== null && inRef ? key : undefined;
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+// ---- 描き直し ----
+
+/** 描き直したら、focus の束縛が true になった要素へフォーカスを移す(描き終えてから)。 */
+const pendingFocus: Element[] = [];
+
+/**
+ * 状態が変わったら、その場で描き直す。描き直しの最中に変わったら、終わってからもう一度描く。
+ * 描き終えてから、変わった状態の subscribe の関数を、最後の値で呼ぶ。
+ */
+function update(inst: Instance) {
+  if (inst.signal.aborted) return;
+  if (inst.rendering) { inst.dirty = true; return; }
+  inst.rendering = true;
+  try {
+    let rounds = 0;
+    do {
+      if (++rounds > 100) throw new Error(`${inst.def.id}: 描き直しの中で状態が変わり続けています`);
+      inst.dirty = false;
+      runtimeWrite(() => render(inst));
+    } while (inst.dirty);
+  } finally {
+    inst.rendering = false;
+  }
+  flushFocus();
+  for (const state of inst.states) if (state.changed) state.notify();
+}
+
+function flushFocus() {
+  for (const el of pendingFocus.splice(0)) {
+    if (el.isConnected && !el.contains(document.activeElement)) (el as HTMLElement).focus();
+  }
 }
 
 function writeSlot(channel: ChannelValue<Shape>, key: string, value: unknown) {
@@ -285,21 +471,23 @@ function reconcile(inst: Instance) {
       const id = el.getAttribute("data-stanza");
       if (key === null || id === null) continue;
       const child = inst.attached.get(el);
-      if (child) { render(child); continue; }
+      if (child) { update(child); continue; }
       const childDef = defById(id);
-      inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, childDef), { host: { parent: inst, index, key } }));
+      inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, childDef), { parent: inst, host: { parent: inst, index, key } }));
     }
   });
 }
 
-/** active と present:条件を見て、子の振る舞いを動かす・止める、子を DOM ごと置く・外す。 */
+/** active と present:条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。 */
 function lifecycle(inst: Instance) {
   for (const el of ownedStanzas(inst.root)) {
     const condition = el.getAttribute("data-stanza-active");
     const child = condition === null ? undefined : instances.get(el);
     if (!child) continue;
-    if (valueAt(inst, el, condition!)) activate(child);
-    else deactivate(child);
+    const enabled = Boolean(valueAt(inst, el, condition!));
+    if (child.enabled === enabled) continue;
+    child.enabled = enabled;
+    syncActive(child);
   }
   for (const template of owned(inst.root, "template[data-stanza-present]") as HTMLTemplateElement[]) {
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
@@ -310,7 +498,7 @@ function lifecycle(inst: Instance) {
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
-      inst.children.set(childDef, start(childDef, el, inst.signal, resolveDeps(inst, childDef)));
+      inst.children.set(childDef, start(childDef, el, inst.signal, resolveDeps(inst, childDef), { parent: inst }));
     } else if (!want && current) {
       current.stop();
       next!.remove();
@@ -361,12 +549,24 @@ function render(inst: Instance) {
         if (el.textContent !== text) el.textContent = text;
         continue;
       }
+      if (name === "focus") {
+        // false から true になったときだけ動かす。最初の描画にある要素は動かさない(新しく複製した行は動かす)
+        const want = Boolean(value);
+        const before = focused.get(el) ?? (inst.mounted ? false : want);
+        focused.set(el, want);
+        if (want && !before) pendingFocus.push(el);
+        continue;
+      }
       const text = attrText(name, value);
-      if (text === null) el.removeAttribute(name);
-      else el.setAttribute(name, text);
+      if (text === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+      else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
     }
-  }  lifecycle(inst);
+  }
+  lifecycle(inst);
 }
+
+/** focus の束縛の、前の値。 */
+const focused = new WeakMap<Element, boolean>();
 
 function borrow(inst: Instance, channel: ChannelValue<Shape>, key: string, signal: AbortSignal): Lease<unknown> {
   if (!inst.def.writes.some(w => w.channel === channel)) {
@@ -380,11 +580,11 @@ function borrow(inst: Instance, channel: ChannelValue<Shape>, key: string, signa
     if (released) return;
     released = true;
     inst.leases.delete(id);
-    render(inst);   // 確定した状態の値で上書きする
+    runtimeWrite(() => render(inst));   // 確定した状態の値で上書きする
   };
   signal.addEventListener("abort", release, { once: true });   // 振る舞いが止まったら返す
   return {
-    set(value) { if (!released) writeSlot(channel, key, value); },
+    set(value) { if (!released) runtimeWrite(() => writeSlot(channel, key, value)); },
     release,
   };
 }
@@ -415,5 +615,53 @@ function delegate(signal: AbortSignal) {
         return;
       }
     }, { signal });
+  }
+}
+
+// ---- 開発時の見張り ----
+// DOM を書いてよいのはランタイムの描き直しだけ。それ以外の変化(connect の中で属性やテキストを書くなど)を見つけて知らせ、
+// スタンザごとに数える(window.__stanza.violations)。本番の束には入らない。
+
+let observer: MutationObserver | null = null;
+/** ランタイムが書いている最中の深さ。0 のときの変化は、ランタイム以外のもの */
+let depth = 0;
+const violations: Record<string, number> = {};
+
+function watch(signal: AbortSignal) {
+  observer = new MutationObserver(report);
+  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  (globalThis as { __stanza?: unknown }).__stanza = { violations };
+  signal.addEventListener("abort", () => { observer?.disconnect(); observer = null; }, { once: true });
+}
+
+/** ランタイムが DOM を書く区間。前にたまった変化はランタイム以外のものとして知らせ、区間の中の変化は捨てる。 */
+function runtimeWrite<T>(fn: () => T): T {
+  if (!observer) return fn();
+  if (depth++ === 0) report(observer.takeRecords());
+  try { return fn(); }
+  finally { if (--depth === 0) observer?.takeRecords(); }
+}
+
+/** 書き手のコード(connect、expose、subscribe)を呼ぶ区間。描き直しの中から呼んでも、ここでの変化は見張る。 */
+function userCode<T>(fn: () => T): T {
+  if (!observer || depth === 0) return fn();
+  observer.takeRecords();   // ここまではランタイムの変化
+  const saved = depth;
+  depth = 0;
+  try { return fn(); }
+  finally { if (observer) report(observer.takeRecords()); depth = saved; }
+}
+
+function report(records: MutationRecord[]) {
+  for (const record of records) {
+    const target = record.target instanceof Element ? record.target : record.target.parentElement;
+    if (!target || target.closest("head")) continue;   // 開発サーバーが足すスタイルなど
+    // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
+    if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
+    if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
+    const id = target.closest("[data-stanza]")?.getAttribute("data-stanza") ?? "(スタンザの外)";
+    violations[id] = (violations[id] ?? 0) + 1;
+    const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
+    console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
   }
 }

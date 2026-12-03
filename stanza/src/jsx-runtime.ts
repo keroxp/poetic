@@ -56,6 +56,8 @@ type Attributes = {
   /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
   style?: never;
   ref?: RefMarker<Element>;
+  /** true になったときにフォーカスを移す(属性は書かない)。最初の描画では動かさない */
+  focus?: Binding<boolean>;
   children?: JSX.Element;
 };
 

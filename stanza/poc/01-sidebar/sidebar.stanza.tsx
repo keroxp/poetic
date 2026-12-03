@@ -13,13 +13,13 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
     resetWidth: model.resetWidth,
     reset: model.reset,
   });
-  const refs = Refs({ resizer: "div" });
+  const refs = Refs({ sidebar: "aside", resizer: "div" });
 
   // ドラッグ中かどうかは確定した状態ではないので、写しはいつも false。ドラッグ中は borrow で上書きする
   write(sidebarChannel, state, st => ({ open: st.open, width: st.width, resizing: false }));
 
   html(
-    <aside class="sidebar" aria-label="サイドバー">
+    <aside class="sidebar" aria-label="サイドバー" ref={refs.sidebar}>
       <div class="sidebar-body">
         <ul>
           <li>メモ 1</li>
@@ -50,7 +50,7 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
   `;
 
   connect(({ use, signal, borrow }) => {
-    const { resizer } = use(refs);
+    const { sidebar, resizer } = use(refs);
     const live = use(actions);
     const current = use(state);
 
@@ -70,7 +70,7 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
     }, { signal });
     resizer.addEventListener("pointermove", event => {
       if (!drag || !resizer.hasPointerCapture(event.pointerId)) return;
-      drag.value = event.clientX - resizer.parentElement!.getBoundingClientRect().left;
+      drag.value = event.clientX - sidebar.getBoundingClientRect().left;
       drag.width.set(drag.value);
     }, { signal });
     const release = () => {
@@ -113,13 +113,16 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
 });
 
 /** 本文の上の操作ボタン。サイドバーの API に依存する。 */
-export const Toolbar = Stanza(({ Needs, Refs, html, css, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
+export const Toolbar = Stanza(({ State, Actions, Needs, Refs, html, css, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
   const deps = Needs();
+  // サイドバーの開閉を、自分の状態に写す(aria-pressed は状態から描く)
+  const state = State({ open: true });
+  const actions = Actions(state, { reflect: (_, open: boolean) => ({ open }) });
   const refs = Refs({ toggle: "button", reset: "button" });
 
   html(
     <div class="actions">
-      <button type="button" aria-pressed="true" title="サイドバーを開閉(⌘B / Ctrl+B)" ref={refs.toggle}>サイドバー</button>
+      <button type="button" aria-pressed={state.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" ref={refs.toggle}>サイドバー</button>
       <button type="button" ref={refs.reset}>保存した状態を消す</button>
     </div>
   );
@@ -129,10 +132,10 @@ export const Toolbar = Stanza(({ Needs, Refs, html, css, connect }: StanzaTools<
   connect(({ use, signal }) => {
     const { sidebar } = use(deps);
     const { toggle, reset } = use(refs);
-    // 他のスタンザの状態を自分の属性に写す宣言的な手段がないので、購読して書く(PoC で見つかった穴)
-    const reflect = (open: boolean) => toggle.setAttribute("aria-pressed", String(open));
-    reflect(sidebar.isOpen());
-    sidebar.onChange(reflect, signal);
+    // 他のスタンザの状態は、購読して自分の状態に写す。属性はランタイムが描く
+    const live = use(actions);
+    live.reflect(sidebar.isOpen());
+    sidebar.onChange(live.reflect, signal);
     // 依存の API を呼ぶ操作は Actions で書けないので、リスナーで書く(未決 A3)
     toggle.addEventListener("click", () => sidebar.toggle(), { signal });
     reset.addEventListener("click", () => sidebar.reset(), { signal });

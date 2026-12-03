@@ -66,7 +66,60 @@ export type ActionsLive<F> = { readonly [K in keyof F]: (...args: Rest<F[K]>) =>
 export type ActionsHandle<F> = Live<ActionsLive<F>> & { readonly [K in keyof F]: ActionRef<Rest<F[K]>> };
 
 type Tag = keyof HTMLElementTagNameMap;
-export type RefsLive<R extends Record<string, Tag>> = { readonly [K in keyof R]: HTMLElementTagNameMap[R[K]] };
+
+// ---- 要素の取っ手 ----
+// connect に渡す要素は生の DOM ではなく、見た目を作らない操作だけを持つ取っ手にする。
+// 聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、ダイアログ)を動かす。
+// 属性・テキスト・構造・スタイルは、ランタイムだけが状態から書く。
+
+export interface ListenOptions {
+  /** 振る舞いの寿命。connect の signal を渡す */
+  signal: AbortSignal;
+  capture?: boolean;
+  passive?: boolean;
+  once?: boolean;
+}
+
+export interface ElementHandle {
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (event: HTMLElementEventMap[K]) => void, options: ListenOptions): void;
+  addEventListener(type: string, listener: (event: Event) => void, options: ListenOptions): void;
+  focus(options?: FocusOptions): void;
+  blur(): void;
+  scrollIntoView(options?: boolean | ScrollIntoViewOptions): void;
+  getBoundingClientRect(): DOMRect;
+  setPointerCapture(pointerId: number): void;
+  releasePointerCapture(pointerId: number): void;
+  hasPointerCapture(pointerId: number): boolean;
+  /** other(要素、取っ手、イベントの target)がこの要素の中にあるか */
+  contains(other: EventTarget | ElementHandle | null): boolean;
+}
+
+/** 入力欄の値はブラウザが持つ状態。始めるときに入れ、確定のときに読む */
+export interface TextFieldHandle extends ElementHandle {
+  value: string;
+  select(): void;
+  setSelectionRange(start: number | null, end: number | null, direction?: "forward" | "backward" | "none"): void;
+}
+export interface InputHandle extends TextFieldHandle {
+  checked: boolean;
+}
+export interface SelectHandle extends ElementHandle {
+  value: string;
+}
+export interface DialogHandle extends ElementHandle {
+  showModal(): void;
+  close(returnValue?: string): void;
+  readonly open: boolean;
+}
+
+export type HandleOf<E> =
+  E extends HTMLInputElement ? InputHandle
+  : E extends HTMLTextAreaElement ? TextFieldHandle
+  : E extends HTMLSelectElement ? SelectHandle
+  : E extends HTMLDialogElement ? DialogHandle
+  : ElementHandle;
+
+export type RefsLive<R extends Record<string, Tag>> = { readonly [K in keyof R]: HandleOf<HTMLElementTagNameMap[R[K]]> };
 export type RefsHandle<R extends Record<string, Tag>> = Live<RefsLive<R>> & {
   readonly [K in keyof R]: RefMarker<HTMLElementTagNameMap[R[K]]>;
 };
@@ -89,10 +142,20 @@ export interface RowHandle<I> {
   readonly bind: { readonly [K in keyof I]-?: Binding<I[K]> };
 }
 
-/** 一覧の宣言。`rows.map(row => <li>…</li>)` で行のマークアップを書く。 */
-export interface EachHandle<I> {
-  map(row: (row: RowHandle<I>) => JSX.Element): JSX.Element;
+/** connect で一覧の行を引く。行の要素は data-key で、行の中の ref は ref(key, refs.x) で。 */
+export interface RowsLive {
+  /** 行の根の要素 */
+  element(key: string): ElementHandle | undefined;
+  /** 行の中の ref の要素 */
+  ref<E extends Element>(key: string, ref: RefMarker<E>): HandleOf<E> | undefined;
+  /** イベントが起きた行のキー。ref を渡すと、その ref の中で起きたときだけ */
+  keyOf(event: Event, ref?: RefMarker<Element>): string | undefined;
 }
+
+/** 一覧の宣言。`rows.map(row => <li>…</li>)` で行のマークアップを書く。 */
+export type EachHandle<I> = Live<RowsLive> & {
+  map(row: (row: RowHandle<I>) => JSX.Element): JSX.Element;
+};
 
 export interface Lease<T> {
   set(value: T): void;
@@ -109,6 +172,11 @@ export interface Use {
 export interface ConnectTools {
   use: Use;
   signal: AbortSignal;
+  /**
+   * 取っ手から生の要素を取り出す出口。読むだけに使う(MutationObserver で観察する、など)。
+   * 書くと、開発中はランタイムが「描き直し以外で DOM が変わった」と知らせる
+   */
+  unsafeElement(handle: ElementHandle): HTMLElement;
   borrow<S extends Shape, K extends keyof S & string>(channel: ChannelValue<S>, key: K): Lease<ValueOf<S[K]>>;
 }
 
@@ -196,7 +264,8 @@ export type HandleInfo =
   | { kind: "actions"; owner: Def; index: number }
   | { kind: "refs"; owner: Def }
   | { kind: "needs"; owner: Def }
-  | { kind: "item"; owner: Def };
+  | { kind: "item"; owner: Def }
+  | { kind: "each"; owner: Def; index: number };
 
 function noNew(name: string, target: unknown, usage: string) {
   if (target) throw new TypeError(`${name} は new なしで呼びます: ${usage}`);
@@ -251,6 +320,7 @@ function createTools(def: Def) {
       map(row: (row: { bind: object }) => unknown) {
         return { kind: "each", owner: def, index, row: row({ bind }) };
       },
+      [HANDLE]: { kind: "each", owner: def, index },
     } as never;
   }
 

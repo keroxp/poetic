@@ -11,6 +11,7 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 1. **JS は DOM の構造を作らない。**構造はすべて `html(…)` に書き、ビルドで静的な HTML になる。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
 2. **表示は状態だけで決まる。**状態はスタンザの中(`State`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
 3. **見た目は CSS が決める。**JS は `style` を直接書かない。状態はチャネル(data-* と CSS 変数)を通して CSS に渡す。
+4. **DOM を書くのはランタイムだけ。**属性・テキスト・構造・スタイルは、状態からランタイムが描く。`connect` が要素に対してしてよいのは、聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、`<dialog>` の開閉、ポインタの捕捉)を動かすことだけ。`use(refs)` が生の要素ではなく取っ手を返すのはこのため(8 章)。開発中は、描き直し以外の DOM の変化をランタイムが見つけて知らせる。
 
 ---
 
@@ -107,7 +108,8 @@ export const ThemeSwitch = Stanza(({ State, Actions, Refs, write, html, css, con
 |---|---|---|
 | `state` | `state.bind.open`(属性の値に書く) | `get()`、`set(next)`、`subscribe(fn, { signal })` |
 | `actions` | `actions.toggle`(`onClick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
-| `refs` | `refs.button`(`ref` に書く) | `HTMLButtonElement` などの要素 |
+| `refs` | `refs.button`(`ref` に書く) | 要素の取っ手(生の要素ではない。8 章) |
+| `rows`(`Each`) | `rows.map(row => …)` | `element(key)`、`ref(key, refs.x)`、`keyOf(event, refs.x?)` |
 | `deps` | — | 親から渡された値 |
 | 置いた子のスタンザ | `<Child />` | 子が `expose` した API |
 
@@ -130,27 +132,32 @@ export const ThemeSwitch = Stanza(({ State, Actions, Refs, write, html, css, con
   - 行の中では `row.bind.x` で項目に束縛する。`row.bind` はその `map` の中でだけ使える。
   - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る。新しいキーの行だけテンプレートを複製する。
   - 項目には、行に写す値をすべて入れる(選択中か、星付きかなど)。行の見た目は `data-*` に束縛して CSS で決める。行ごとに要素を出し入れしない(名前の変更中の入力欄も、最初から置いて CSS で出し分ける)。
-  - 行の中にスタンザは置けない。一覧の入れ子はまだ使えない。
+  - 行の根にはスタンザを置ける(`rows.map(() => <X />)`。8 章の attach)。一覧の入れ子はまだ使えない。
+  - 行の中にも `ref={refs.x}` を書ける。行ごとにあるので、`use(refs)` ではなく `use(rows).ref(key, refs.x)` で引く。
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `Derive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、`active` / `present` に使える。`connect` で `textContent` を書かない。
 - **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザは 1 つの親に 1 回だけ置ける。子に属性や子要素は渡せない(`active` / `present` だけは付けられる。8 章)。
+- **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 - **同じファイルの中では、置かれる側のスタンザを先に定義する。**`html` は定義のときに評価されるので、後ろで定義した `const` を置くと初期化前の参照で落ちる。
 
 ---
 
-### 5.1 connect で描画の後に動かす
+### 5.1 描き直しは同期
 
-状態を変えると、描画はマイクロタスクで予約される。描画の後の要素に触る処理(新しい行へのフォーカスなど)は、操作を呼んだ後に `queueMicrotask` で後ろに並べる。
+状態を変えると、その場で描き直す。**操作から戻った時点で、DOM は新しい状態に揃っている。**`subscribe` の関数も、描き直した後に最後の値で呼ばれる。待つ(`queueMicrotask`、`requestAnimationFrame`)必要はない。
 
 ```ts
+const id = String(current.get().nextId);
 live.add(Date.now());
-queueMicrotask(() => list.querySelector(`[data-key="${id}"] button`)?.focus());
+lines.ref(id, refs.main)?.focus();   // 新しい行はもうある
 ```
 
-行の要素は `data-key` で引く。行のキーは書き手が決めた値なので、DOM から読んでよい。
+- まず宣言で書けないかを考える(`focus={…}` の束縛など)。`connect` で要素に触るのは、宣言で言えないもの(入力欄に今の値を入れて全選択する、測ってから決める)だけにする。
+- 描き直しの最中に状態が変わったら、終わってからもう一度描く。描き直しと `subscribe` の中で状態を変え続けると例外になる。
+- 1 つのイベントで操作を何度も呼ぶと、その回数だけ描き直す。
 
 ## 6. CSS(`css`)
 
@@ -213,11 +220,29 @@ lease.release();                            // 返すと、write が確定した
 | | `connect` | `wire` |
 |---|---|---|
 | 相手 | 自分の DOM とブラウザの API | 子のスタンザ |
-| 道具 | `use`、`signal`、`borrow` | `use`、`signal`、`provide` |
+| 道具 | `use`、`signal`、`borrow`、`unsafeElement` | `use`、`signal`、`provide` |
 | 書くもの | 連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存 | 子への依存の受け渡し |
 | 触ってはいけないもの | 子のスタンザの DOM | DOM そのもの |
 
-- `connect` のリスナーや購読には、必ず `{ signal }` を付ける。
+- `connect` のリスナーや購読には、必ず `{ signal }` を付ける(取っ手の `addEventListener` は、`signal` がないと例外)。
+
+### 要素の取っ手
+
+`use(refs)` と `use(rows)` が返すのは、見た目を作らない操作だけを持つ取っ手。型は `Refs` のタグ名で決まる。
+
+| 取っ手 | 操作 |
+|---|---|
+| すべての要素 | `addEventListener`(`signal` 必須)、`focus`、`blur`、`scrollIntoView`、`getBoundingClientRect`、`setPointerCapture` / `releasePointerCapture` / `hasPointerCapture`、`contains` |
+| `input`、`textarea` | 上に加えて `value`、`select()`、`setSelectionRange()`(`input` は `checked` も) |
+| `select` | 上に加えて `value` |
+| `dialog` | 上に加えて `showModal()`、`close()`、`open`(読むだけ) |
+
+- `textContent`、`setAttribute`、`classList`、`querySelector`、`parentElement` はない。表示は束縛で書き、別の要素は `ref` を付けて引く。
+- **一覧の行**は `use(rows)` で引く:`element(key)` は行の根、`ref(key, refs.x)` は行の中の ref。イベントがどの行で起きたかは `keyOf(event)`、どの行のどの ref かは `keyOf(event, refs.x)`(その ref の中で起きたときだけキーを返す)。
+- **フォームの値はブラウザが持つ。**入力中の値を状態に写さない。始めるときに `value` を入れ、確定のときに読んで操作に渡す。
+- `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
+- 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。
+- **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
 - **単発のクリックやキーは `connect` ではなく、`Actions` と `onClick` で書く。**ただし、依存(`Needs`)で受け取った API を呼ぶ操作は `Actions` で書けないので、`connect` のリスナーで書く。
 - 子の DOM に触りたくなったら、子が `expose` した API を呼ぶ。
 - 動く順序:`wire` → 子 → 自分の最初の描画 → `connect` → `expose`。
@@ -255,12 +280,13 @@ wire(({ provide }) => {
 | 書き方 | DOM | 振る舞い(`connect`、`expose`) | 状態 |
 |---|---|---|---|
 | `<X />` | いつもある | 親と同じ寿命 | 保つ |
-| `<X active={view.bind.flag} />` | いつもある | 条件が true の間だけ。false になると `signal` が中断され、`use(X)` は `undefined` | 保つ |
+| `<X active={view.bind.flag} />` | いつもある | 条件が true の間だけ。false になると `signal` が中断され、`use(X)` は `undefined`。**子孫もすべて止まる** | 保つ |
 | `<X present={view.bind.flag} />` | 条件が true の間だけ | 条件が true の間だけ | 外すと捨てる。置き直すと初期状態から |
 | `rows.map(() => <X />)` | 行の数だけ | 行ごとのインスタンス | 行ごと |
 
 - 既定は CSS で隠す。`active` は「開いている間だけ購読やタイマーを動かしたい」もの(タブのパネル)に、`present` は「隠しても重い・存在するだけで効く・開くたびに初期状態に戻したい」ものに使う。
-- `active` が false の間も、DOM の束縛と `onClick` などの操作は動く。止まるのは `connect` と `expose` だけ。
+- `active` は子孫に伝わる(React の Activity と同じ)。動くのは、自分と祖先の条件がすべて true のときだけ。動かすときは子から、止めるときは親から。
+- `active` が false の間も、DOM の束縛と `onClick` などの操作は動く。止まるのは `connect` と `expose` だけ(未決)。
 - **一覧の行に置くスタンザ**は `Item<T>()` で行の項目を受け取り、`item.bind.x` で束縛する。ビルドは項目の値で各行を描く。項目の型 `T` は親の項目と揃える(型では確かめられない)。
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `State` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - 親は `wire` の `provide(X, { … })` で全部の行に同じ依存を渡す。どの行かは、行の側が `use(item).get()` で知る。

@@ -5,7 +5,7 @@ import * as model from "./panes-model.ts";
  * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は data-* から CSS が決める。
  * 分割の箱を作らないので、木を変えてもペインの要素は DOM の中で動かない(入力中の文字・カーソル・スクロールが残る)。
  */
-export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, connect }) => {
+export const SplitPanes = Stanza(({ State, Actions, Derive, Refs, Each, html, css, connect }) => {
   const state = State(model.initial);
   const actions = Actions(state, {
     splitRow: model.splitRow,
@@ -17,7 +17,11 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
     startDrag: model.startDrag,
     endDrag: model.endDrag,
   });
-  const refs = Refs({ area: "div", dividers: "div", counts: "output", tree: "pre" });
+  const view = Derive(state, st => ({ tree: model.describe(st) }));
+  // 学習用の表示:ペインの要素を作った回数と、既存の要素を DOM から外して付け直した回数
+  const stats = State({ created: model.panes(model.initial).length, detached: 0 });
+  const count = Actions(stats, { add: (st, created: number, detached: number) => ({ created: st.created + created, detached: st.detached + detached }) });
+  const refs = Refs({ area: "div", panes: "div", dividers: "div" });
   const panes = Each(state, model.panes, pane => pane.id);
   const dividers = Each(state, model.dividers, divider => divider.id);
 
@@ -27,10 +31,10 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
         <button type="button" onClick={actions.splitRow}>右に分割</button>
         <button type="button" onClick={actions.splitColumn}>下に分割</button>
         <button type="button" onClick={actions.close}>操作対象を閉じる</button>
-        <output ref={refs.counts} />
+        <output>ペイン要素を作った回数: <span>{stats.bind.created}</span> / 既存のペインを外して付け直した回数: <span>{stats.bind.detached}</span></output>
       </div>
       <div class="area" ref={refs.area}>
-        <div class="panes">
+        <div class="panes" ref={refs.panes}>
           {panes.map(pane => (
             <section
               class="pane"
@@ -40,7 +44,7 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
               onPointerDown={actions.setActive.with(pane.bind.id)}
             >
               <div class="pane-header"><span>{pane.bind.label}</span></div>
-              <textarea aria-label={pane.bind.label}>{pane.bind.text}</textarea>
+              <textarea aria-label={pane.bind.label} focus={pane.bind.active}>{pane.bind.text}</textarea>
             </section>
           ))}
         </div>
@@ -60,7 +64,7 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
           ))}
         </div>
       </div>
-      <pre class="dom-view" ref={refs.tree} />
+      <pre class="dom-view">{view.bind.tree}</pre>
     </div>
   );
 
@@ -100,27 +104,20 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
     .divider:hover, .divider[data-dragging="true"] { background: var(--accent); }
   `;
 
-  connect(({ use, signal }) => {
-    const { area, dividers: layer, counts, tree } = use(refs);
+  // 分割や閉じるで操作対象が変わったら、そのペインの入力欄にフォーカスが移る(textarea の focus の束縛)
+  connect(({ use, signal, unsafeElement }) => {
+    const { area, panes: paneLayer, dividers: layer } = use(refs);
     const live = use(actions);
     const current = use(state);
-
-    // 分割や閉じるで操作対象が変わったら、そのペインの入力欄にフォーカスを移す(描画の後)
-    current.subscribe(st => {
-      queueMicrotask(() => {
-        const pane = area.querySelector(`.panes > [data-key="${st.active}"]`);
-        if (pane && !pane.contains(document.activeElement)) pane.querySelector("textarea")?.focus();
-      });
-    }, { signal });
+    const lines = use(dividers);
 
     // 境界線のドラッグ:ポインタの位置を、分割した領域に対する比率にする
     let drag: { id: string; pointer: number } | null = null;
     layer.addEventListener("pointerdown", event => {
-      const divider = (event.target as Element).closest(".divider");
-      const id = divider?.getAttribute("data-key");
-      if (!divider || !id) return;
+      const id = lines.keyOf(event);
+      if (!id) return;
       event.preventDefault();
-      divider.setPointerCapture(event.pointerId);
+      lines.element(id)!.setPointerCapture(event.pointerId);
       drag = { id, pointer: event.pointerId };
       live.startDrag(id);
     }, { signal });
@@ -141,22 +138,20 @@ export const SplitPanes = Stanza(({ State, Actions, Refs, Each, html, css, conne
     };
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) layer.addEventListener(type, release, { signal });
 
-    // 学習用の表示:ペインの要素を作った回数と、既存の要素を DOM から外した回数、いまの木
-    const seen = new WeakSet<Element>();
-    let created = 0;
-    let detached = 0;
-    const show = () => {
-      for (const pane of area.querySelectorAll(".panes > [data-key]")) if (!seen.has(pane)) { seen.add(pane); created++; }
-      counts.textContent = `ペイン要素を作った回数: ${created} / 既存のペインを外して付け直した回数: ${detached}`;
-      tree.textContent = model.describe(current.get());
-    };
+    // 学習用の表示:DOM の変化を観察して数え、数は状態に入れる(観察は読むだけなので生の要素を使う)
+    const counter = use(count);
+    const box = unsafeElement(paneLayer);
+    const seen = new WeakSet<Node>(box.children);
     const observer = new MutationObserver(records => {
-      for (const record of records) for (const node of record.removedNodes) if (node instanceof Element && node.isConnected) detached++;
-      show();
+      let created = 0;
+      let detached = 0;
+      for (const record of records) {
+        for (const node of record.removedNodes) if (node instanceof Element && node.isConnected) detached++;
+        for (const node of record.addedNodes) if (node instanceof Element && node.hasAttribute("data-key") && !seen.has(node)) { seen.add(node); created++; }
+      }
+      if (created || detached) counter.add(created, detached);
     });
-    observer.observe(area.querySelector(".panes")!, { childList: true });
+    observer.observe(box, { childList: true });
     signal.addEventListener("abort", () => observer.disconnect(), { once: true });
-    current.subscribe(() => queueMicrotask(show), { signal });
-    show();
   });
 });

@@ -14,7 +14,7 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
     startRename: model.startRename,
     finishRename: model.finishRename,
   });
-  const refs = Refs({ add: "button", shuffle: "button", sort: "select", list: "ul" });
+  const refs = Refs({ add: "button", shuffle: "button", sort: "select", list: "ul", main: "button", rename: "input" });
   const rows = Each(state, model.rows, row => row.id);
 
   html(
@@ -35,13 +35,14 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
             <button
               type="button"
               class="row-main"
+              ref={refs.main}
               onClick={actions.select.with(row.bind.id)}
               onDblClick={actions.startRename.with(row.bind.id)}
             >
               <span class="row-title">{row.bind.title}</span>
               <span class="row-meta">{row.bind.meta}</span>
             </button>
-            <input class="rename" aria-label="新しい名前" />
+            <input class="rename" aria-label="新しい名前" ref={refs.rename} />
             <button type="button" class="star" aria-label="星を付ける" aria-pressed={row.bind.starred} onClick={actions.toggleStar.with(row.bind.id)}>★</button>
           </li>
         ))}
@@ -77,13 +78,10 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
     const { add, shuffle, sort, list } = use(refs);
     const live = use(actions);
     const current = use(state);
+    const lines = use(rows);
 
-    // 行の要素は data-key で引く。描画はマイクロタスクなので、描画の後に動かす処理は queueMicrotask で後ろに並べる
-    const rowOf = (id: string) => list.querySelector(`:scope > [data-key="${CSS.escape(id)}"]`);
-    const focusRow = (id: string | null) => queueMicrotask(() => {
-      if (id) rowOf(id)?.querySelector<HTMLElement>(".row-main")?.focus();
-    });
-    const idOf = (el: EventTarget | null) => (el instanceof Element ? el.closest("[data-key]")?.getAttribute("data-key") ?? null : null);
+    // 行の中の要素は一覧から引く。アクションから戻った時点で、DOM は描き直し済み
+    const focusRow = (id: string | null) => { if (id) lines.ref(id, refs.main)?.focus(); };
 
     add.addEventListener("click", () => {
       const id = String(current.get().nextId);
@@ -107,14 +105,11 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
       if (st.editing === editing) return;
       editing = st.editing;
       if (!editing) return;
-      const id = editing;
-      queueMicrotask(() => {
-        const input = rowOf(id)?.querySelector<HTMLInputElement>(".rename");
-        if (!input) return;
-        input.value = st.notes.find(note => note.id === id)?.title ?? "";
-        input.focus();
-        input.select();
-      });
+      const input = lines.ref(editing, refs.rename);
+      if (!input) return;
+      input.value = st.notes.find(note => note.id === editing)?.title ?? "";
+      input.focus();
+      input.select();
     }, { signal });
 
     const finish = (value: string | null) => {
@@ -126,14 +121,14 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
 
     list.addEventListener("keydown", event => {
       if (event.isComposing) return;   // IME 変換の確定 Enter では確定しない
-      const target = event.target as HTMLElement;
-      if (target.matches(".rename")) {
-        if (event.key === "Enter") finish((target as HTMLInputElement).value);
+      const renaming = lines.keyOf(event, refs.rename);
+      if (renaming) {
+        if (event.key === "Enter") finish(lines.ref(renaming, refs.rename)!.value);
         if (event.key === "Escape") finish(null);
         return;
       }
-      const id = idOf(target);
-      if (!id || !target.matches(".row-main")) return;
+      const id = lines.keyOf(event, refs.main);
+      if (!id) return;
       const order = model.ordered(current.get()).map(note => note.id);
       const index = order.indexOf(id);
       const keys: Record<string, () => void> = {
@@ -151,8 +146,8 @@ export const NoteList = Stanza(({ State, Actions, Refs, Each, html, css, connect
 
     // 入力欄からフォーカスが外れたら確定する(blur は泡立たないので focusout)
     list.addEventListener("focusout", event => {
-      const target = event.target as HTMLElement;
-      if (target.matches(".rename")) finish((target as HTMLInputElement).value);
+      const renaming = lines.keyOf(event, refs.rename);
+      if (renaming) finish(lines.ref(renaming, refs.rename)!.value);
     }, { signal });
   });
 });

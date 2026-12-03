@@ -197,6 +197,12 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       events.push(`${name.slice(2).toLowerCase()}:${value.name}${value.arg ? `=${value.arg.path}` : ""}`);
       continue;
     }
+    if (name === "focus") {
+      if (!(value instanceof Binding)) throw new Error(`${owner.id}: focus には真偽値の束縛を渡します(focus={row.bind.active})`);
+      valueOf(value, owner, row);   // 束縛を使える場所かを確かめる
+      binds.push(`focus:${value.path}`);
+      continue;
+    }
     if (value instanceof Binding) {
       const current = valueOf(value, owner, row);
       const text = current ? attrText(name, current.value) : null;
