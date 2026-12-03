@@ -1,4 +1,4 @@
-# stanza の書き方(PoC 1)
+# stanza の書き方(PoC 2 まで)
 
 stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位である。Vite のプラグインがファイルを HTML、CSS、ブラウザ向けの JS に分ける。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
 
@@ -76,7 +76,7 @@ export const ThemeSwitch = Stanza(({ State, Actions, Refs, write, html, css, con
 
 ### 4.1 名前の規則
 
-- **大文字で始まる道具は、後から参照する値(ハンドル)を宣言する**:`State`、`Actions`、`Refs`、`Needs`。`new` を付けて呼んではいけない(例外になる)。
+- **大文字で始まる道具は、後から参照する値(ハンドル)を宣言する**:`State`、`Actions`、`Refs`、`Each`、`Derive`、`Item`、`Needs`。`new` を付けて呼んではいけない(例外になる)。
 - **小文字の道具は、その場で登録する**:`write`、`html`、`css`、`wire`、`connect`。
 - `expose` は API を公開する出口。
 
@@ -86,16 +86,16 @@ export const ThemeSwitch = Stanza(({ State, Actions, Refs, write, html, css, con
 |---|---|---|
 | `State` | `const state = State(initial)` | 状態を宣言する。値はオブジェクト |
 | `Actions` | `const actions = Actions(state, { name: fn })` | 状態の遷移を名前付きで宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数 |
-| `Refs` | `const refs = Refs({ name: "tag" })` | マークアップの要素への参照を宣言する。値はタグ名の文字列(`"div"`、`"button"`)。クラス(`HTMLDivElement`)は渡さない |
+| `Refs` | `const refs = Refs({ name: "tag" })` | マークアップの要素への参照を宣言する。値はタグ名の文字列(`"div"`、`"button"`)。クラス(`HTMLDivElement`)は渡さない。`use(refs)` は生の要素ではなく取っ手を返す(8 章) |
 | `Needs` | `const deps = Needs()` | 親から受け取る依存を宣言する(8 章) |
-| `Each` | `const rows = Each(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章) |
+| `Each` | `const rows = Each(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章) |
 | `Derive` | `const view = Derive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章) |
 | `Item` | `const item = Item<Shortcut>()` | 一覧の行に置かれたスタンザが、その行の項目を受け取る(8 章) |
 | `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
 | `css` | `` css`…`) `` | CSS を登録する。自分の領域にだけ効く(6 章)。関数はビルド時にだけ呼ばれる |
 | `wire` | `wire(({ provide }) => { … })` | 子のスタンザに依存を渡す(8 章) |
-| `connect` | `connect(({ use, signal, borrow }) => { … })` | ブラウザでの命令的な処理(8 章) |
+| `connect` | `connect(({ use, signal, borrow, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 | `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
 
 書く順序:ハンドル(`Item` → `State` → `Actions` → `Derive` → `Refs` → `Each` → `Needs`)→ `write` → `html` → `css` → `wire` → `connect` → `return expose`。
@@ -335,4 +335,6 @@ npx tsc            # 型エラーがないこと
 npx vite build     # ビルドエラーがないこと
 ```
 
-型エラーやビルドエラーを、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。規則に合う書き方に直す。
+- 開発サーバー(`npm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
+
+型エラーやビルドエラーを、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。
