@@ -1,7 +1,7 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import type { ActionRef, Binding, PlaceProps, RefMarker, StanzaValue } from "./define.ts";
+import type { ActionRef, Binding, Def, PlaceProps, RefMarker, StanzaValue } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -18,7 +18,15 @@ export interface PlaceNode {
   readonly props: PlaceProps;
 }
 
-export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | readonly Child[];
+/** `rows.map(row => …)` が返す一覧。row は行のマークアップ(根の要素 1 つ)。 */
+export interface EachNode {
+  readonly kind: "each";
+  readonly owner: Def;
+  readonly index: number;
+  readonly row: Child;
+}
+
+export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | Binding | readonly Child[];
 
 function flatten(children: unknown): Child[] {
   if (children === undefined) return [];

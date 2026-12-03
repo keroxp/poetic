@@ -63,6 +63,7 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
     let drag: { width: Lease<number>; resizing: Lease<boolean>; value: number | null } | null = null;
     resizer.addEventListener("pointerdown", event => {
       event.preventDefault();
+      release();   // 前のドラッグの pointerup が届いていなければ、ここで確定して返す(二重に借りない)
       resizer.setPointerCapture(event.pointerId);
       drag = { width: borrow(sidebarChannel, "width"), resizing: borrow(sidebarChannel, "resizing"), value: null };
       drag.resizing.set(true);
@@ -81,6 +82,7 @@ export const Sidebar = Stanza(({ State, Actions, Refs, write, html, css, connect
     };
     resizer.addEventListener("pointerup", release, { signal });
     resizer.addEventListener("pointercancel", release, { signal });
+    resizer.addEventListener("lostpointercapture", release, { signal });
 
     resizer.addEventListener("keydown", event => {
       const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[event.key];

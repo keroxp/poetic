@@ -11,19 +11,33 @@ export const DEF = Symbol("poetic.stanza.def");
 
 // ---- 宣言の顔(マークアップに書ける値) ----
 
+/**
+ * 値への束縛。source は値の出どころで、data-bind / data-on にもそのまま書く。
+ * - "0":状態(`state.bind.x`、State の番号)
+ * - "r0":一覧の行の項目(`row.bind.x`、Each の番号)
+ * - "d0":状態から計算した値(`view.bind.x`、Derive の番号)
+ * - "i":このスタンザを置いた一覧の行の項目(`item.bind.x`、attach)
+ */
 export class Binding<T = unknown> {
   declare readonly __value?: T;
   readonly owner: Def;
-  readonly state: number;
+  readonly source: string;
   readonly key: string;
-  constructor(owner: Def, state: number, key: string) { this.owner = owner; this.state = state; this.key = key; }
+  constructor(owner: Def, source: string, key: string) { this.owner = owner; this.source = source; this.key = key; }
+  get path() { return `${this.source}.${this.key}`; }
 }
 
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
-  constructor(owner: Def, name: string) { this.owner = owner; this.name = name; }
+  readonly arg: Binding | undefined;
+  constructor(owner: Def, name: string, arg?: Binding) { this.owner = owner; this.name = name; this.arg = arg; }
+  /** 引数を 1 つ取る操作に、束縛した値を渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く */
+  with<T>(this: ActionRef<[T]>, arg: Binding<T>): ActionRef<[]> {
+    if (this.arg) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう引数を渡しています`);
+    return new ActionRef(this.owner, this.name, arg);
+  }
 }
 
 export class RefMarker<E extends Element = Element> {
@@ -59,6 +73,27 @@ export type RefsHandle<R extends Record<string, Tag>> = Live<RefsLive<R>> & {
 
 export type NeedsHandle<T> = Live<T> & { readonly kind: "needs" };
 
+/** 状態から計算した値。`view.bind.x` で束縛する(テキスト、属性、active / present、.with の引数)。 */
+export interface DeriveHandle<D> {
+  readonly bind: { readonly [K in keyof D]-?: Binding<D[K]> };
+}
+
+/** 一覧の行に置かれたスタンザが受け取る、その行の項目。 */
+export type ItemHandle<T> = Live<{ get(): T }> & {
+  readonly kind: "item";
+  readonly bind: { readonly [K in keyof T]-?: Binding<T[K]> };
+};
+
+/** 一覧の行。`row.bind.x` で行の項目に束縛する。 */
+export interface RowHandle<I> {
+  readonly bind: { readonly [K in keyof I]-?: Binding<I[K]> };
+}
+
+/** 一覧の宣言。`rows.map(row => <li>…</li>)` で行のマークアップを書く。 */
+export interface EachHandle<I> {
+  map(row: (row: RowHandle<I>) => JSX.Element): JSX.Element;
+}
+
 export interface Lease<T> {
   set(value: T): void;
   release(): void;
@@ -91,6 +126,10 @@ interface CommonTools {
   State<S extends object>(initial: S): StateHandle<S>;
   Actions<S extends object, F extends Record<string, (state: S, ...args: any[]) => S>>(state: StateHandle<S>, actions: F): ActionsHandle<F>;
   Refs<R extends Record<string, Tag>>(refs: R): RefsHandle<R>;
+  /** 状態から値を計算する。描画のたびに計算し直す。 */
+  Derive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
+  /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
+  Each<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
@@ -101,6 +140,8 @@ interface CommonTools {
 /** N は親から受け取る依存の型。定義関数の引数に型注釈 `StanzaTools<{ … }>` を付けて決める。 */
 export interface StanzaTools<N = {}> extends CommonTools {
   Needs(): NeedsHandle<N>;
+  /** 一覧の行(rows.map(row => <X />))に置かれたとき、その行の項目を受け取る。T は親の項目の型 */
+  Item<T extends object>(): ItemHandle<T>;
   expose<A>(fn: (tools: { use: Use }) => A): Exposed<A>;
 }
 
@@ -134,6 +175,9 @@ export interface Def {
   refs: Record<string, string>;
   needs: boolean;
   writes: WriteEntry[];
+  eaches: { state: number; items: (state: any) => readonly object[]; key: (item: any) => string }[];
+  derives: { state: number; fn: (state: any) => object }[];
+  item: boolean;
   tree?: JSX.Element;
   css: string[];
   wires: ((tools: WireTools) => void)[];
@@ -151,7 +195,8 @@ export type HandleInfo =
   | { kind: "state"; owner: Def; index: number }
   | { kind: "actions"; owner: Def; index: number }
   | { kind: "refs"; owner: Def }
-  | { kind: "needs"; owner: Def };
+  | { kind: "needs"; owner: Def }
+  | { kind: "item"; owner: Def };
 
 function noNew(name: string, target: unknown, usage: string) {
   if (target) throw new TypeError(`${name} は new なしで呼びます: ${usage}`);
@@ -170,7 +215,7 @@ function createTools(def: Def) {
       get: (_, key) => {
         if (typeof key !== "string") return undefined;
         if (!(key in initial)) throw new TypeError(`${def.id}: 状態にキー ${key} はありません`);
-        return new Binding(def, index, key);
+        return new Binding(def, String(index), key);
       },
     });
     return { kind: "state", bind, [HANDLE]: { kind: "state", owner: def, index } } as unknown as StateHandle<S>;
@@ -195,6 +240,36 @@ function createTools(def: Def) {
     return handle as never;
   }
 
+  function Each(this: unknown, state: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
+    noNew("Each", new.target, "Each(state, items, key)");
+    guard("Each");
+    const index = def.eaches.push({ state: handleInfo(state, "state", def).index, items, key }) - 1;
+    const bind = new Proxy({}, {
+      get: (_, name) => typeof name === "string" ? new Binding(def, `r${index}`, name) : undefined,
+    });
+    return {
+      map(row: (row: { bind: object }) => unknown) {
+        return { kind: "each", owner: def, index, row: row({ bind }) };
+      },
+    } as never;
+  }
+
+  function Derive(this: unknown, state: StateHandle<object>, fn: (s: any) => object) {
+    noNew("Derive", new.target, "Derive(state, st => ({ … }))");
+    guard("Derive");
+    const index = def.derives.push({ state: handleInfo(state, "state", def).index, fn }) - 1;
+    const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `d${index}`, key) : undefined });
+    return { bind } as never;
+  }
+
+  function Item(this: unknown) {
+    noNew("Item", new.target, "Item()");
+    guard("Item");
+    def.item = true;
+    const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "i", key) : undefined });
+    return { kind: "item", bind, [HANDLE]: { kind: "item", owner: def } } as never;
+  }
+
   function Needs(this: unknown) {
     noNew("Needs", new.target, "Needs()");
     guard("Needs");
@@ -206,6 +281,9 @@ function createTools(def: Def) {
     State,
     Actions,
     Refs,
+    Each,
+    Derive,
+    Item,
     Needs,
     write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
       guard("write");
@@ -244,11 +322,12 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
     throw new Error(`${kind === "stanza" ? "Stanza" : "Page"} に ID が付いていません。スタンザのファイルは Vite のプラグインを通して読み込みます`);
   }
   const def: Def = {
-    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], css: [], wires: [], connects: [], sealed: false,
+    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], wires: [], connects: [], sealed: false,
   };
   const tools = createTools(def);
   if (kind === "page") {
     delete (tools as Partial<typeof tools>).Needs;
+    delete (tools as Partial<typeof tools>).Item;
     delete (tools as Partial<typeof tools>).expose;
   }
   fn(tools);

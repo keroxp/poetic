@@ -1,6 +1,7 @@
 // stanza の Vite プラグイン。
 // - Stanza / Page に ID(「モジュールのパス#変数名」)を差し込む
 // - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
+// - html(…) の中の呼び出しに /* @__PURE__ */ を付ける(rows.map(…) などを束から消せるように)
 // - ブラウザ向けの束では、html(…) と css(…) を標準の tree-shaking で消す(manualPureFunctions)
 // - Page から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
 
@@ -23,7 +24,8 @@ export interface StanzaOptions {
 
 export function stanza(options: StanzaOptions = {}): Plugin {
   let root = process.cwd();
-  let inner: ViteDevServer | undefined;
+  // ビルド時の評価に使う一時的な開発サーバー。複数のページを同時に読むので、作る約束を 1 つだけ持つ
+  let inner: Promise<ViteDevServer> | undefined;
   let devServer: ViteDevServer | undefined;
 
   const renderFor = async (server: ViteDevServer, pageFile: string) => {
@@ -42,7 +44,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
     return html.replace("</head>", head + "</head>");
   };
 
-  const innerServer = async () => inner ??= await createServer({
+  const innerServer = () => inner ??= createServer({
     configFile: false, root, logLevel: "error", appType: "custom",
     server: { middlewareMode: true, hmr: false, ws: false },
     plugins: [stanza()],
@@ -128,7 +130,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
     },
 
     async buildEnd() {
-      await inner?.close();
+      await (await inner)?.close();
       inner = undefined;
     },
 
@@ -185,6 +187,15 @@ export function transformStanza(code: string, file: string, relative: string, fa
       const e = statement.expression as Node;
       if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === locals.get("html")) {
         checkConditions(e, relative, fail);
+        // html(…) の中の呼び出し(rows.map(…)、actions.x.with(…))に純粋の注釈を付ける。意味は変わらない。
+        // 付けないと、バンドラはメソッドの呼び出しに副作用があり得るとみなし、行のマークアップを束に残す
+        const marked = new Set<number>();
+        walk(e.arguments, node => {
+          if (node.type === "CallExpression" && !marked.has(node.start)) {
+            marked.add(node.start);
+            edits.push({ start: node.start, end: node.start, text: "/* @__PURE__ */ " });
+          }
+        });
       }
       if (e.type === "TaggedTemplateExpression" && e.tag.type === "Identifier" && e.tag.name === locals.get("css")) {
         edits.push({ start: e.start, end: e.end, text: desugarTagged(code, e) });
