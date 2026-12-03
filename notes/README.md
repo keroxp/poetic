@@ -22,8 +22,10 @@ Poetic パターン([../README.md](../README.md))について、疑問から出�
 
 | ノート | 問い |
 |---|---|
-| [install-vs-component.md](install-vs-component.md) | install とは何か。コンポーネントとどう違うか |
+| [install-vs-component.md](install-vs-component.md) | install とは何か。コンポーネントとどう違うか。attach とはどう違うか |
 | [install-decomposition.md](install-decomposition.md) | install が責務を負いすぎている。どう分解できるか |
+| [dynamic-views.md](dynamic-views.md) | 起動後に追加されるビューはどう配線するか。消えたときの副作用にどう備えるか |
+| [ownership.md](ownership.md) | Rust の所有権は、ビューの設計に使えるか |
 
 ## 位置づけ
 
@@ -32,6 +34,7 @@ Poetic パターン([../README.md](../README.md))について、疑問から出�
 | [why-frameworks-won.md](why-frameworks-won.md) | Pure DOM はなぜ淘汰されたのか。続けてバグが生まれない根拠はあるか |
 | [declarative-ui.md](declarative-ui.md) | 「宣言的でない UI」とは何か(README 9 章に反映済み) |
 | [functional.md](functional.md) | Poetic は関数型なのか |
+| [security.md](security.md) | data-* と CSS 変数に状態を書くと、DevTools で壊されやすくならないか |
 
 ## 横断する結論
 
@@ -39,5 +42,8 @@ Poetic パターン([../README.md](../README.md))について、疑問から出�
 - 「`apply()` を呼ぶ」という約束は、`createState` のような**仕組み**に置き換えるべき([reactivity.md](reactivity.md))。
 - 保存は描画や install から外し、**状態の購読者として配線する**。一時的な状態は保存する状態に入れない([persistence.md](persistence.md))。
 - install は**先に機能で縦に切り、大きいものだけ層で横に切る**(model、state、view、interactions、persistence、配線)([install-decomposition.md](install-decomposition.md))。
+- 後から増えるビューは `attach → detach` にし、寿命を **1 つの `AbortSignal`** で表す。作成と破棄は**所有者が状態の差分から**決める([dynamic-views.md](dynamic-views.md))。
+- install と attach の違いは DOM の有無ではなく**寿命と所有者**。寿命は親子の木にし、借りる側は ID か期限付きの貸し出しで持つ(Rust の所有権の考え方)([install-vs-component.md](install-vs-component.md)、[ownership.md](ownership.md))。
+- クライアントは信頼の境界ではない。守るべきは **DOM を入力として読む箇所の堅牢性**と、**属性と CSS 変数が CSS から読めることによる露出**(秘密を書かない、CSS は許可制、CSP)([security.md](security.md))。
 - 規律に頼る部分は、**テストと lint で検査できる性質**に変える([why-frameworks-won.md](why-frameworks-won.md))。
 - 「HTML に最初から書く」は、描画のコストを消すのではなく、**初めて表示されるときまで先送りする**([first-render-cost.md](first-render-cost.md))。
