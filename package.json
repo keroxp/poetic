@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",
-    "serve": "vite --host 127.0.0.1 --port 4310 --strictPort"
+    "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
+    "stanza:build": "vite build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

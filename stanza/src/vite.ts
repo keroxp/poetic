@@ -1,0 +1,243 @@
+// stanza の Vite プラグイン。
+// - Stanza / Page に ID(「モジュールのパス#変数名」)を差し込む
+// - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
+// - ブラウザ向けの束では、html(…) と css(…) を標準の tree-shaking で消す(manualPureFunctions)
+// - Page から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
+
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer, parseSync, type Plugin, type ViteDevServer } from "vite";
+
+const SRC = path.dirname(fileURLToPath(import.meta.url));
+const ENTRY = "?stanza-entry";
+const CSS = ".stanza.css";   // index.page.tsx.stanza.css → そのページの CSS
+const PAGE_FILE = "index.page.tsx";
+
+type Node = { type: string; start: number; end: number; [key: string]: any };
+
+export interface StanzaOptions {
+  /** ビルドする Page のファイル(root からの相対パス) */
+  pages?: string[];
+}
+
+export function stanza(options: StanzaOptions = {}): Plugin {
+  let root = process.cwd();
+  let inner: ViteDevServer | undefined;
+  let devServer: ViteDevServer | undefined;
+
+  const renderFor = async (server: ViteDevServer, pageFile: string) => {
+    const page = await server.ssrLoadModule(pageFile);
+    const { renderPage } = await server.ssrLoadModule("poetic/stanza/render");
+    return renderPage(page.default) as { html: string; css: string };
+  };
+
+  // スタンザの CSS は、ページの隣の仮想の CSS ファイルとして <link> で読ませる。
+  // ビルドでは Vite が、<head> の他の <link>(shared.css など)とまとめて 1 つの CSS にする
+  const pageHtml = async (server: ViteDevServer, pageFile: string) => {
+    const { html } = await renderFor(server, pageFile);
+    const url = "/" + path.relative(root, pageFile).split(path.sep).join("/");
+    const head = `<link rel="stylesheet" href="${url}${CSS}">\n<script type="module" src="${url}${ENTRY}"></script>\n`;
+    if (!html.includes("</head>")) throw new Error(`${pageFile}: <head> がありません`);
+    return html.replace("</head>", head + "</head>");
+  };
+
+  const innerServer = async () => inner ??= await createServer({
+    configFile: false, root, logLevel: "error", appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    plugins: [stanza()],
+  });
+
+  const virtualHtml = (pageFile: string) => path.join(path.dirname(pageFile), "index.html");
+
+  return {
+    name: "poetic-stanza",
+    enforce: "pre",
+
+    config(_, env) {
+      const config: Record<string, unknown> = {
+        resolve: {
+          alias: [
+            { find: /^poetic\/stanza\/jsx-runtime$/, replacement: path.join(SRC, "jsx-runtime.ts") },
+            { find: /^poetic\/stanza\/jsx-dev-runtime$/, replacement: path.join(SRC, "jsx-dev-runtime.ts") },
+            { find: /^poetic\/stanza\/runtime$/, replacement: path.join(SRC, "runtime.ts") },
+            { find: /^poetic\/stanza\/render$/, replacement: path.join(SRC, "render.ts") },
+            { find: /^poetic\/stanza$/, replacement: path.join(SRC, "index.ts") },
+          ],
+        },
+        oxc: { jsx: { runtime: "automatic", importSource: "poetic/stanza" } },
+      };
+      if (env.command === "build" && options.pages?.length) {
+        const base = path.resolve(_.root ?? process.cwd());
+        config.build = {
+          rolldownOptions: {
+            input: Object.fromEntries(options.pages.map(p => [p, virtualHtml(path.resolve(base, p))])),
+            // html(…) と css`…` はブラウザでは何もしない。結果を使わない呼び出しを、引数の JSX と文字列ごと消してよいと伝える
+            treeshake: { manualPureFunctions: ["html", "css"] },
+          },
+        };
+      }
+      return config;
+    },
+
+    configResolved(config) {
+      root = config.root;
+    },
+
+    configureServer(server) {
+      devServer = server;
+      server.middlewares.use(async (req, res, next) => {
+        try {
+          const pathname = new URL(req.url ?? "/", "http://x").pathname;
+          const dir = pathname.endsWith("/") ? pathname : pathname.endsWith("/index.html") ? pathname.slice(0, -"index.html".length) : null;
+          if (!dir) return next();
+          const pageFile = path.join(root, dir, PAGE_FILE);
+          if (!existsSync(pageFile)) return next();
+          const html = await server.transformIndexHtml(req.url!, await pageHtml(server, pageFile));
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.end(html);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+
+    resolveId(id) {
+      // 開発サーバーは <link> の要求に ?direct などを付けるので、クエリを除いて見る
+      const [bare, query] = id.split("?") as [string, string | undefined];
+      if (bare.endsWith(CSS)) return (bare.startsWith(root) ? bare : path.join(root, bare)) + (query ? `?${query}` : "");
+      if (options.pages?.some(p => virtualHtml(path.resolve(root, p)) === id)) return id;
+      return null;
+    },
+
+    async load(id) {
+      if (id.endsWith(ENTRY)) {
+        const file = "/" + path.relative(root, id.slice(0, -ENTRY.length)).split(path.sep).join("/");
+        return `import page from ${JSON.stringify(file)};\nimport { boot } from "poetic/stanza/runtime";\nboot(page);\n`;
+      }
+      const bare = id.split("?")[0]!;
+      if (bare.endsWith(CSS)) {
+        const pageFile = bare.slice(0, -CSS.length);
+        // 開発サーバーでは自分自身で、ビルドでは一時的な開発サーバーで評価する
+        const server = this.environment?.mode === "dev" && devServer ? devServer : await innerServer();
+        return (await renderFor(server, pageFile)).css;
+      }
+      const page = options.pages?.map(p => path.resolve(root, p)).find(p => virtualHtml(p) === id);
+      if (page) return pageHtml(await innerServer(), page);
+      return null;
+    },
+
+    async buildEnd() {
+      await inner?.close();
+      inner = undefined;
+    },
+
+    transform(code, id) {
+      const file = id.split("?")[0]!;
+      if (!/\.[jt]sx?$/.test(file) || file.includes("/node_modules/") || file.startsWith(SRC)) return null;
+      if (!code.includes("poetic/stanza") || !/\b(Stanza|Page)\(/.test(code)) return null;
+      return transformStanza(code, file, path.relative(root, file).split(path.sep).join("/"), message => this.error(message));
+    },
+  };
+}
+
+/** ID を差し込み、css`…` を書き下し、html の中の条件式を確かめる。単体でも試せるように切り出している。 */
+export function transformStanza(code: string, file: string, relative: string, fail: (message: string) => never): string {
+  const parsed = parseSync(file, code, { lang: file.endsWith("x") ? "tsx" : "ts" });
+  if (parsed.errors.length) return code;   // 構文エラーは後段に任せる
+  const program = parsed.program as unknown as Node;
+
+  const allowed = new Map<Node, string>();   // Stanza/Page の呼び出し → 変数名
+  for (const statement of program.body as Node[]) {
+    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
+      for (const d of declaration.declarations as Node[]) {
+        if (isDefineCall(d.init) && d.id.type === "Identifier") allowed.set(d.init, d.id.name);
+      }
+    }
+    if (statement.type === "ExportDefaultDeclaration" && isDefineCall(statement.declaration)) {
+      allowed.set(statement.declaration, "default");
+    }
+  }
+
+  const edits: { start: number; end: number; text: string }[] = [];
+  walk(program, node => {
+    if (!isDefineCall(node)) return;
+    const name = allowed.get(node);
+    if (!name) fail(`${relative}: ${node.callee.name}(…) は最上位の const に直接代入します(export default Page(…) は可)`);
+    if (node.callee.name === "Stanza" && name === "default") fail(`${relative}: Stanza は名前の付いた const に代入します`);
+    const fn = node.arguments[0] as Node | undefined;
+    if (!fn) fail(`${relative}: ${node.callee.name} に定義関数がありません`);
+    edits.push({ start: fn.start, end: fn.start, text: `${JSON.stringify(`${relative}#${name}`)}, ` });
+
+    // 定義関数の第 1 引数の分割代入から、html と css の名前を知る
+    const param = fn.params?.[0] as Node | undefined;
+    const pattern = param?.type === "ObjectPattern" ? param : param?.type === "AssignmentPattern" ? param.left : null;
+    const locals = new Map<string, string>();
+    for (const property of (pattern?.properties ?? []) as Node[]) {
+      if (property.type === "Property" && property.key.type === "Identifier" && property.value.type === "Identifier") {
+        locals.set(property.key.name, property.value.name);
+      }
+    }
+    const body = fn.body?.type === "BlockStatement" ? (fn.body.body as Node[]) : [];
+    for (const statement of body) {
+      if (statement.type !== "ExpressionStatement") continue;
+      const e = statement.expression as Node;
+      if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === locals.get("html")) {
+        checkConditions(e, relative, fail);
+      }
+      if (e.type === "TaggedTemplateExpression" && e.tag.type === "Identifier" && e.tag.name === locals.get("css")) {
+        edits.push({ start: e.start, end: e.end, text: desugarTagged(code, e) });
+      }
+    }
+  });
+
+  edits.sort((a, b) => b.start - a.start);
+  let out = code;
+  for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
+/**
+ * css`a${x}b` を css({ raw: ["a", "b"] }, x) に書き下す。タグ付きテンプレートの呼び出しそのものなので、意味は変わらない
+ * (タグは raw を読む。cooked の文字列は使わない)。
+ * 書き下すのは、Rolldown が「定数でない補間を含むタグ付きテンプレート」を、純粋な関数(manualPureFunctions)の
+ * 呼び出しとしても消さないため。普通の呼び出しなら、使われない css(…) は文字列ごと消え、補間の式だけが残る。
+ * `` css(`…`) `` にはしない:CSS のエスケープ("\2014" など)はタグなしのテンプレートでは構文エラーになる。
+ */
+function desugarTagged(code: string, e: Node): string {
+  const quasi = e.quasi as Node;
+  const raw = (quasi.quasis as Node[]).map(q => JSON.stringify(q.value.raw as string));
+  const values = (quasi.expressions as Node[]).map(x => code.slice(x.start, x.end));
+  return `${e.tag.name}({ raw: [${raw.join(", ")}] }, ${values.join(", ")})`.replace(/, \)$/, ")");
+}
+
+function isDefineCall(node: Node | null | undefined): node is Node {
+  return node?.type === "CallExpression" && node.callee?.type === "Identifier" && (node.callee.name === "Stanza" || node.callee.name === "Page");
+}
+
+/** html(…) の中で、状態の束縛(xxx.bind.yyy)を条件式に使っていないかを確かめる。 */
+function checkConditions(call: Node, relative: string, fail: (message: string) => never) {
+  walk(call, node => {
+    const tests = node.type === "LogicalExpression" ? [node.left] : node.type === "ConditionalExpression" ? [node.test] : [];
+    for (const test of tests) {
+      walk(test, n => {
+        if (n.type === "MemberExpression" && n.object?.type === "MemberExpression" && n.object.property?.name === "bind") {
+          fail(`${relative}: html の中で状態の束縛を条件式に使っています。束縛は値ではないので、条件はいつも成り立ちます。表示は CSS か hidden={…} で、寿命は active / present で書きます`);
+        }
+      });
+    }
+  });
+}
+
+function walk(node: unknown, visit: (node: Node) => void) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) { for (const child of node) walk(child, visit); return; }
+  const n = node as Node;
+  if (typeof n.type === "string") visit(n);
+  for (const key in n) {
+    if (key === "parent") continue;
+    const value = n[key];
+    if (value && typeof value === "object") walk(value, visit);
+  }
+}

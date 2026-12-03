@@ -1,0 +1,272 @@
+# stanza の書き方(PoC 1)
+
+stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位である。Vite のプラグインがファイルを HTML、CSS、ブラウザ向けの JS に分ける。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
+
+この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `stanza/src/`(`import … from "poetic/stanza"`)。
+
+---
+
+## 1. 守るべき不変条件
+
+1. **JS は DOM の構造を作らない。**構造はすべて `html(…)` に書き、ビルドで静的な HTML になる。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
+2. **表示は状態だけで決まる。**状態はスタンザの中(`State`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
+3. **見た目は CSS が決める。**JS は `style` を直接書かない。状態はチャネル(data-* と CSS 変数)を通して CSS に渡す。
+
+---
+
+## 2. ファイル
+
+| ファイル | 中身 |
+|---|---|
+| `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
+| `xxx.channel.ts` | チャネル(状態を data-* と CSS 変数に写す契約) |
+| `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
+| `index.page.tsx` | ページ。`index.html` と起動処理の代わり。default export |
+
+ファイルの最上位に置いてよいのは、import、チャネルの定義、スタンザの定義、純粋な補助関数だけ。最上位で DOM、`window`、`localStorage` に触ってはいけない(ビルド時に Node で評価されるため)。
+
+---
+
+## 3. スタンザの形
+
+```tsx
+import { Stanza } from "poetic/stanza";
+import { themeChannel } from "./theme.channel.ts";   // Channel("theme", { mode: oneOf(["light", "dark"], { default: "light" }) })
+import * as model from "./theme-model.ts";           // initial = { dark: false }, toggle = st => ({ ...st, dark: !st.dark })
+
+export const ThemeSwitch = Stanza(({ State, Actions, Refs, write, html, css, connect, expose }) => {
+  const state = State(model.initial);
+  const actions = Actions(state, { toggle: model.toggle });
+  const refs = Refs({ button: "button" });
+
+  write(themeChannel, state, st => ({ mode: st.dark ? "dark" : "light" }));
+
+  html(
+    <div class="theme-switch">
+      <button type="button" aria-pressed={state.bind.dark} onClick={actions.toggle} ref={refs.button}>暗くする</button>
+    </div>
+  );
+
+  css`
+    :scope { display: flex; }
+    ${themeChannel.is("mode", "dark")} button { background: #111; color: #eee; }
+  `;
+
+  connect(({ use, signal }) => {
+    const { button } = use(refs);
+    button.addEventListener("focus", () => { /* … */ }, { signal });
+  });
+
+  return expose(({ use }) => {
+    const current = use(state);
+    return { isDark: () => current.get().dark };
+  });
+});
+```
+
+- `Stanza(fn)` は**最上位の `const` に直接代入する**(`export const X = Stanza(…)`)。関数の中や条件の中で作ってはいけない(ビルドエラー)。
+- スタンザの ID はプラグインが「ファイルのパス#変数名」から決める。ID を自分で書かない。ID を localStorage のキーなどに使わない。
+- **定義関数はモジュールを読み込んだときに 1 回だけ動く。**React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言と登録だけを行い、DOM には触らない。インスタンスごとの処理は `connect` と `expose` の中に書く。
+- 定義関数が return した後に道具を呼ぶと例外になる(`setTimeout` の中から `html(…)` を呼ぶなど)。
+
+---
+
+## 4. 道具
+
+### 4.1 名前の規則
+
+- **大文字で始まる道具は、後から参照する値(ハンドル)を宣言する**:`State`、`Actions`、`Refs`、`Needs`。`new` を付けて呼んではいけない(例外になる)。
+- **小文字の道具は、その場で登録する**:`write`、`html`、`css`、`wire`、`connect`。
+- `expose` は API を公開する出口。
+
+### 4.2 一覧
+
+| 道具 | 書き方 | 意味 |
+|---|---|---|
+| `State` | `const state = State(initial)` | 状態を宣言する。値はオブジェクト |
+| `Actions` | `const actions = Actions(state, { name: fn })` | 状態の遷移を名前付きで宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数 |
+| `Refs` | `const refs = Refs({ name: "tag" })` | マークアップの要素への参照を宣言する。値はタグ名の文字列(`"div"`、`"button"`)。クラス(`HTMLDivElement`)は渡さない |
+| `Needs` | `const deps = Needs()` | 親から受け取る依存を宣言する(8 章) |
+| `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
+| `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
+| `css` | `` css`…`) `` | CSS を登録する。自分の領域にだけ効く(6 章)。関数はビルド時にだけ呼ばれる |
+| `wire` | `wire(({ provide }) => { … })` | 子のスタンザに依存を渡す(8 章) |
+| `connect` | `connect(({ use, signal, borrow }) => { … })` | ブラウザでの命令的な処理(8 章) |
+| `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
+
+書く順序:ハンドル(`State` → `Actions` → `Refs` → `Needs`)→ `write` → `html` → `css` → `wire` → `connect` → `return expose`。
+
+### 4.3 ハンドルの 2 つの顔
+
+ハンドルは、定義関数の中では**宣言**として、`use` した後は**実体**として使う。
+
+| ハンドル | 宣言として(`html` の中など) | 実体として(`use(handle)` の戻り値) |
+|---|---|---|
+| `state` | `state.bind.open`(属性の値に書く) | `get()`、`set(next)`、`subscribe(fn, { signal })` |
+| `actions` | `actions.toggle`(`onClick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
+| `refs` | `refs.button`(`ref` に書く) | `HTMLButtonElement` などの要素 |
+| `deps` | — | 親から渡された値 |
+| 置いた子のスタンザ | `<Child />` | 子が `expose` した API |
+
+`use` は `connect`、`wire`、`expose` の引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
+
+---
+
+## 5. マークアップ(`html`)
+
+- JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`tabindex`、`aria-*`)。
+- 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
+- **`style` 属性は書けない。**見た目は `css` に、値はチャネルで渡す。
+- **イベント**:`onClick={actions.toggle}` のように、`Actions` の操作だけを書ける。**引数の要る操作は書けない**(`onClick={actions.resize}` は型エラー)。値の要る操作は `connect` から呼ぶ。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。
+- **参照**:`ref={refs.name}`。タグは `Refs` で宣言したものと同じにする。
+- **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
+- **束縛を条件式に使ってはいけない**:`{state.bind.open && <p/>}` は、束縛が値ではなくオブジェクトなので、いつも成り立つ。ビルドエラーになる。見せる/隠すは CSS か `hidden={…}` で書く。
+- テキストに状態を書く束縛(`<p>{state.bind.x}</p>`)は、まだ使えない。
+- **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザは 1 つの親に 1 回だけ置ける。子に属性や子要素は渡せない。
+
+---
+
+## 6. CSS(`css`)
+
+スタンザの `css` は、プラグインが `@scope` で包む。**自分の領域にだけ効き、子のスタンザの中身には効かない。**
+
+```css
+@scope ([data-stanza="<このスタンザの ID>"]) to (:scope [data-stanza] > *) { /* 書いた CSS */ }
+```
+
+- **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(ビルドエラー)。`:scope { … }` か `&.sidebar { … }` と書く。
+- **自分の中の要素は、そのままクラスやタグで指す**(`.resizer`、`ul`)。クラス名は他のスタンザと衝突しない。
+- **子のスタンザの根の要素は、親が配置できる**(`grid-column`、`margin` など)。子の中身には届かない。親と子が子の根の要素に同じ詳細度で指定したら、子が勝つ。中身の見た目は子が決め、置き場所は親が決める。
+- **`html`、`body`、`:root` はスタンザの CSS で指せない**(ビルドエラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はページの `css` に書く。ページの `css` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
+- **チャネルの状態は `channel.is(key, value)` で書く。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
+
+```css
+${layoutChannel.is("dense", true)} { gap: 4px; }               /* 根の要素 */
+${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中の要素 */
+```
+
+---
+
+## 7. チャネル
+
+チャネルは、状態を data-* 属性と CSS 変数に写す**契約**である。別のファイルに置き、状態を持たない。
+
+```ts
+// layout.channel.ts
+import { Channel, bool, oneOf, px } from "poetic/stanza";
+
+export const layoutChannel = Channel("layout", {
+  mode: oneOf(["list", "grid"], { default: "list" }),   // data-layout-mode
+  dense: bool({ default: false }),                       // data-layout-dense
+  gap: px({ min: 0, max: 32, default: 8 }),              // --layout-gap
+});
+```
+
+- 値の範囲:`bool`(属性)、`oneOf`(属性)、`px`(CSS 変数。範囲外は丸めて収める)。
+- 書き出される場所は `<html>` 要素(`:root`)。属性は `data-<チャネル名>-<キー>`、CSS 変数は `--<チャネル名>-<キー>`。
+- **CSS からは `channel.is(key, value)`(セレクタ)と `channel.var(key)`(`var()`)で読む。**属性名や変数名を手で書かない。既定値は自動で反映される(まだ書かれていない状態でも既定値として一致する)。`is()` の書き方は 6 章。
+- **1 つのチャネルに `write` できるスタンザは 1 つだけ**(ビルドエラー)。他のスタンザやページは CSS で読むだけ。
+- JS からチャネルを読んではいけない。他のスタンザの状態は、そのスタンザの `expose` した API で知る。
+
+### 一時的な書き込み:`borrow`
+
+ドラッグ中のように、確定していない値をチャネルに書きたいときは、`connect` の `borrow` で借りる。
+
+```ts
+const lease = borrow(layoutChannel, "gap");   // 借りている間、write はこのキーに書かない
+lease.set(12);                              // 直接書く
+lease.release();                            // 返すと、write が確定した状態の値で上書きする
+```
+
+借りられるのは自分が `write` しているチャネルだけ。同じキーを二重に借りると例外になる。`signal` が切れると自動で返る。
+
+---
+
+## 8. connect と wire
+
+| | `connect` | `wire` |
+|---|---|---|
+| 相手 | 自分の DOM とブラウザの API | 子のスタンザ |
+| 道具 | `use`、`signal`、`borrow` | `use`、`signal`、`provide` |
+| 書くもの | 連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存 | 子への依存の受け渡し |
+| 触ってはいけないもの | 子のスタンザの DOM | DOM そのもの |
+
+- `connect` のリスナーや購読には、必ず `{ signal }` を付ける。
+- **単発のクリックやキーは `connect` ではなく、`Actions` と `onClick` で書く。**ただし、依存(`Needs`)で受け取った API を呼ぶ操作は `Actions` で書けないので、`connect` のリスナーで書く。
+- 子の DOM に触りたくなったら、子が `expose` した API を呼ぶ。
+- 動く順序:`wire` → 子 → 自分の最初の描画 → `connect` → `expose`。
+
+### 依存:`Needs` と `provide`
+
+```tsx
+import type { Api, StanzaTools } from "poetic/stanza";
+import type { Sidebar } from "./sidebar.stanza.tsx";
+
+// 依存の型は、定義関数の引数の型注釈で決める
+export const Header = Stanza(({ Needs, html, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
+  const deps = Needs();
+  // …
+  connect(({ use, signal }) => {
+    const { sidebar } = use(deps);
+  });
+});
+```
+
+親は `wire` の中で渡す。兄弟のスタンザを渡すときは、スタンザそのものを渡す(依存される側が先に動き、その API が渡る)。
+
+```tsx
+wire(({ provide }) => {
+  provide(Header, { sidebar: Sidebar });
+});
+```
+
+`Needs` を宣言したのに親が `provide` しなければ、起動時に例外になる。
+
+---
+
+## 9. ページ
+
+```tsx
+// index.page.tsx
+import { Page } from "poetic/stanza";
+import { Header, Sidebar } from "./app.stanza.tsx";
+
+export default Page(({ html, css, wire }) => {
+  html(
+    <html lang="ja">
+      <head>
+        <meta charset="UTF-8" />
+        <title>…</title>
+      </head>
+      <body>
+        <Header />
+        <Sidebar />
+      </body>
+    </html>
+  );
+  css`body { margin: 0; }`;
+  wire(({ provide }) => { provide(Header, { sidebar: Sidebar }); });
+});
+```
+
+- `html` の根は `<html>`。`<head>` を必ず書く(CSS とスクリプトはプラグインが差し込む)。
+- ページには `Needs` と `expose` がない。ほかの道具はスタンザと同じ意味で動く。
+- 振る舞いのない部分(見出し、説明文)は、スタンザにせずページに直接書いてよい。
+
+---
+
+## 10. 保存(PoC 1 の仮の方針)
+
+localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `set` し、`subscribe` で確定した変更のたびに書く。ドラッグ中の値は `borrow` で書くので状態が変わらず、保存も走らない。保存した値は外部からの入力として、model の関数で検証する。
+
+---
+
+## 11. 確かめ方
+
+```bash
+npx tsc            # 型エラーがないこと
+npx vite build     # ビルドエラーがないこと
+```
+
+型エラーやビルドエラーを、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。規則に合う書き方に直す。
