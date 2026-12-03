@@ -48,24 +48,27 @@ export const jsxs = jsx;
 /** 属性に書ける値。実行時の値(関数、オブジェクト)は書けない。 */
 type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean>;
 
-type Attributes = {
-  [name: string]: AttrValue | ActionRef<[]> | RefMarker<Element> | JSX.Element;
+/** T はタグ名。ref はタグ名が一致する useRef("T") だけを受け付ける。 */
+type Attributes<T extends string> = {
+  [name: string]: AttrValue | ActionRef<[]> | RefMarker | JSX.Element;
 } & {
   [event: `on${Capitalize<string>}`]: ActionRef<[]>;
 } & {
   /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
   style?: never;
-  ref?: RefMarker<Element>;
+  ref?: RefMarker<T>;
   /** true になったときにフォーカスを移す(属性は書かない)。最初の描画では動かさない */
   focus?: Binding<boolean>;
   children?: JSX.Element;
 };
 
+type KnownElements = { [K in keyof HTMLElementTagNameMap]: Attributes<K> };
+
 export declare namespace JSX {
   type Element = Child;
   type ElementType = string | StanzaValue<any, any>;
-  interface IntrinsicElements {
-    [tag: string]: Attributes;
+  interface IntrinsicElements extends KnownElements {
+    [tag: string]: Attributes<string>;
   }
   interface ElementChildrenAttribute {
     children: {};

@@ -7,26 +7,17 @@ import * as model from "./settings-model.ts";
  * 設定ダイアログ。パネルの DOM は最初からあり(active)、プレビューだけは開いている間だけある(present)。
  * 配色と文字の大きさはチャネルに書き、ページの本文が CSS で読む。
  */
-export const Settings = Stanza(({ State, Actions, Derive, Refs, write, html, css, wire, connect }) => {
-  const state = State(model.initial);
-  const actions = Actions(state, {
-    open: model.open,
-    close: model.close,
-    showGeneral: model.showGeneral,
-    showAppearance: model.showAppearance,
-    showShortcuts: model.showShortcuts,
-    setMode: model.setMode,
-    setFontSize: model.setFontSize,
-  });
-  const view = Derive(state, model.view);
-  const refs = Refs({ dialog: "dialog" });
+export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css, wire, connect }) => {
+  const [state, actions] = useState(model.initial, model.actions);
+  const view = useDerive(state, model.view);
+  const dialog = useRef("dialog");
 
   write(settingsChannel, state, st => ({ mode: st.mode, fontSize: st.fontSize }));
 
   html(
     <div class="settings">
       <button type="button" onClick={actions.open}>設定を開く</button>
-      <dialog aria-label="設定" data-tab={state.bind.tab} ref={refs.dialog}>
+      <dialog aria-label="設定" data-tab={state.bind.tab} ref={dialog}>
         <nav class="tabs" role="tablist">
           <button type="button" role="tab" aria-selected={view.bind.isGeneral} onClick={actions.showGeneral}>一般</button>
           <button type="button" role="tab" aria-selected={view.bind.isAppearance} onClick={actions.showAppearance}>見た目</button>
@@ -60,14 +51,14 @@ export const Settings = Stanza(({ State, Actions, Derive, Refs, write, html, css
   });
 
   connect(({ use, signal }) => {
-    const { dialog } = use(refs);
+    const box = use(dialog);
     const current = use(state);
     const live = use(actions);
     // 開閉はブラウザの <dialog> に任せ、状態と揃える。Esc で閉じたときも状態に戻す
     current.subscribe(st => {
-      if (st.open && !dialog.open) dialog.showModal();
-      if (!st.open && dialog.open) dialog.close();
+      if (st.open && !box.open) box.showModal();
+      if (!st.open && box.open) box.close();
     }, { signal });
-    dialog.addEventListener("close", () => live.close(), { signal });
+    box.addEventListener("close", () => live.close(), { signal });
   });
 });

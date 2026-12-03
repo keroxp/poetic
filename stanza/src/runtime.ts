@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { defOf, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateLive } from "./define.ts";
+import { defOf, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -59,7 +59,11 @@ export function boot(page: PageValue) {
   return { stop: () => app.abort() };
 }
 
-interface StateCell<S> extends StateLive<S> {
+interface StateCell<S> extends StateView<S> {
+  /** 状態を変える。書き手には渡さない(アクションだけが呼ぶ) */
+  set(next: S): void;
+  /** 書き手に渡す、読むだけの実体 */
+  view: StateView<S>;
   /** 前に知らせてから変わったか */
   changed: boolean;
   notify(): void;
@@ -71,14 +75,15 @@ function createState<S extends object>(initial: S, onChange: () => void): StateC
   const listeners = new Set<(state: S) => void>();
   const cell: StateCell<S> = {
     changed: false,
+    view: undefined as unknown as StateView<S>,
     get: () => value,
-    set(next) {
+    set(next: S) {
       if (Object.is(next, value)) return;
       value = next;
       cell.changed = true;
       onChange();
     },
-    subscribe(listener, options) {
+    subscribe(listener: (state: S) => void, options?: { signal?: AbortSignal }) {
       listeners.add(listener);
       const off = () => { listeners.delete(listener); };
       options?.signal?.addEventListener("abort", off, { once: true });
@@ -89,6 +94,7 @@ function createState<S extends object>(initial: S, onChange: () => void): StateC
       for (const listener of [...listeners]) userCode(() => listener(value));
     },
   };
+  cell.view = Object.freeze({ get: cell.get, subscribe: cell.subscribe });
   return cell;
 }
 
@@ -257,32 +263,22 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
   }
   if (info.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザ(${info.owner.id})のハンドルを use しています`);
   switch (info.kind) {
-    case "state": return inst.states[info.index] as never;
+    case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
     case "item": return { get: () => hostItem(inst) } as never;
     case "each": return rowsLive(inst, info.index) as never;
-    case "refs": {
-      // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, refs.x) で引く
-      const inRows = new Set<string>();
+    case "ref": {
+      const tag = inst.def.refs[info.name]!;
+      // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く
       for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
-        for (const el of template.content.querySelectorAll("[data-ref]")) if (!el.closest("[data-stanza]")) inRows.add(el.getAttribute("data-ref")!);
+        const inRow = [...template.content.querySelectorAll(`[data-ref="${info.name}"]`)].some(el => !el.closest("[data-stanza]"));
+        if (inRow) throw new Error(`${inst.def.id}: ref ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
       }
-      const result: Record<string, ElementHandle> = {};
-      for (const [name, tag] of Object.entries(inst.def.refs)) {
-        if (inRows.has(name)) {
-          Object.defineProperty(result, name, {
-            enumerable: true,
-            get() { throw new Error(`${inst.def.id}: ref ${name} は一覧の行の中にあります。use(rows).ref(key, refs.${name}) で引きます`); },
-          });
-          continue;
-        }
-        const el = owned(inst.root, `[data-ref="${name}"]`)[0];
-        if (!el) throw new Error(`${inst.def.id}: ref ${name} の要素が見つかりません`);
-        if (el.localName !== tag) throw new Error(`${inst.def.id}: ref ${name} は <${tag}> のはずですが <${el.localName}> です`);
-        result[name] = handleOf(el);
-      }
-      return result as never;
+      const el = owned(inst.root, `[data-ref="${info.name}"]`)[0];
+      if (!el) throw new Error(`${inst.def.id}: ref ${info.name} の要素が見つかりません`);
+      if (el.localName !== tag) throw new Error(`${inst.def.id}: ref ${info.name} は <${tag}> のはずですが <${el.localName}> です`);
+      return handleOf(el) as never;
     }
   }
 }
@@ -349,7 +345,7 @@ function rowsLive(inst: Instance, index: number): RowsLive {
     return template.parentElement!;
   };
   const rowElement = (key: string) => [...container().children].find(el => el.getAttribute("data-key") === key);
-  const checkRef = (ref: RefMarker<Element>) => {
+  const checkRef = (ref: RefMarker) => {
     if (ref.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザの ref です`);
   };
   return {

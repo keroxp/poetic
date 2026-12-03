@@ -6,9 +6,8 @@ import * as model from "./settings-model.ts";
  * 一般のパネル。active で置かれ、タブを開いている間だけ connect が動く。
  * 開いている秒数を数えるタイマーは、閉じると signal で止まる。
  */
-export const GeneralPanel = Stanza(({ State, Actions, html, css, connect }) => {
-  const state = State({ seconds: 0, activations: 0 });
-  const actions = Actions(state, {
+export const GeneralPanel = Stanza(({ useState, html, css, connect }) => {
+  const [state, actions] = useState({ seconds: 0, activations: 0 }, {
     activated: st => ({ seconds: 0, activations: st.activations + 1 }),
     tick: st => ({ ...st, seconds: st.seconds + 1 }),
   });
@@ -37,20 +36,22 @@ export interface SettingsApi {
   setFontSize(size: number): void;
 }
 
-/** 見た目のパネル。値は親(Settings)の状態にあり、Needs で受け取った API で変える。 */
-export const AppearancePanel = Stanza(({ Needs, Refs, html, css, connect }: StanzaTools<{ settings: SettingsApi }>) => {
-  const deps = Needs();
-  const refs = Refs({ light: "input", dark: "input", size: "input" });
+/** 見た目のパネル。値は親(Settings)の状態にあり、useNeeds で受け取った API で変える。 */
+export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaTools<{ settings: SettingsApi }>) => {
+  const deps = useNeeds();
+  const light = useRef("input");
+  const dark = useRef("input");
+  const size = useRef("input");
 
   html(
     <section class="panel appearance-panel" aria-label="見た目">
       <h2>見た目</h2>
       <fieldset>
         <legend>配色</legend>
-        <label><input type="radio" name="mode" value="light" ref={refs.light} /> 明るい</label>
-        <label><input type="radio" name="mode" value="dark" ref={refs.dark} /> 暗い</label>
+        <label><input type="radio" name="mode" value="light" ref={light} /> 明るい</label>
+        <label><input type="radio" name="mode" value="dark" ref={dark} /> 暗い</label>
       </fieldset>
-      <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={refs.size} /></label>
+      <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={size} /></label>
     </section>
   );
 
@@ -61,16 +62,18 @@ export const AppearancePanel = Stanza(({ Needs, Refs, html, css, connect }: Stan
 
   connect(({ use, signal }) => {
     const { settings } = use(deps);
-    const { light, dark, size } = use(refs);
+    const lightRadio = use(light);
+    const darkRadio = use(dark);
+    const slider = use(size);
     // フォームの値はブラウザが持つ状態。開くたびに、いまの設定から入れ直す
     const current = settings.get();
-    light.checked = current.mode === "light";
-    dark.checked = current.mode === "dark";
-    size.value = String(current.fontSize);
-    for (const radio of [light, dark]) {
+    lightRadio.checked = current.mode === "light";
+    darkRadio.checked = current.mode === "dark";
+    slider.value = String(current.fontSize);
+    for (const radio of [lightRadio, darkRadio]) {
       radio.addEventListener("change", () => settings.setMode(radio.value as model.Mode), { signal });
     }
-    size.addEventListener("input", () => settings.setFontSize(Number(size.value)), { signal });
+    slider.addEventListener("input", () => settings.setFontSize(Number(slider.value)), { signal });
   });
 });
 
@@ -78,10 +81,9 @@ export const AppearancePanel = Stanza(({ Needs, Refs, html, css, connect }: Stan
  * 文字のプレビュー。present で置かれ、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
-export const FontPreview = Stanza(({ State, Actions, Derive, html, css }) => {
-  const state = State({ sample: 0 });
-  const actions = Actions(state, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
-  const view = Derive(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
+export const FontPreview = Stanza(({ useState, useDerive, html, css }) => {
+  const [state, actions] = useState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
+  const view = useDerive(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
 
   html(
     <section class="font-preview" aria-label="プレビュー">
@@ -98,12 +100,11 @@ export const FontPreview = Stanza(({ State, Actions, Derive, html, css }) => {
   `;
 });
 
-/** ショートカットの 1 行。項目は Item() で受け取り、記録中かどうかは自分の状態に持つ。 */
-export const ShortcutRow = Stanza(({ State, Actions, Item, Needs, html, css, connect }: StanzaTools<{ setCombo: (id: string, combo: string) => void }>) => {
-  const item = Item<model.Shortcut>();
-  const deps = Needs();
-  const state = State({ recording: false });
-  const actions = Actions(state, {
+/** ショートカットの 1 行。項目は useItem() で受け取り、記録中かどうかは自分の状態に持つ。 */
+export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, connect }: StanzaTools<{ setCombo: (id: string, combo: string) => void }>) => {
+  const item = useItem<model.Shortcut>();
+  const deps = useNeeds();
+  const [state, actions] = useState({ recording: false }, {
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
   });
@@ -148,10 +149,9 @@ export const ShortcutRow = Stanza(({ State, Actions, Item, Needs, html, css, con
 /**
  * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
  */
-export const ShortcutsPanel = Stanza(({ State, Actions, Each, html, css, wire }) => {
-  const state = State(model.initialShortcuts);
-  const actions = Actions(state, { setCombo: model.setCombo });
-  const rows = Each(state, st => st.shortcuts, s => s.id);
+export const ShortcutsPanel = Stanza(({ useState, useEach, html, css, wire }) => {
+  const [state, actions] = useState(model.initialShortcuts, model.shortcutActions);
+  const rows = useEach(state, st => st.shortcuts, s => s.id);
 
   html(
     <section class="panel shortcuts-panel" aria-label="ショートカット">

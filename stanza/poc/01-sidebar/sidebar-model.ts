@@ -28,3 +28,14 @@ export function restore(value: unknown): Layout {
     width: typeof width === "number" && Number.isFinite(width) ? clamp(width) : initial.width,
   };
 }
+
+/** 状態の遷移。スタンザは useState(initial, actions) で使う。 */
+export const actions = {
+  toggle,
+  resize,
+  nudge,
+  resetWidth,
+  reset,
+  /** 保存した値から戻す。壊れた値なら初期値 */
+  restore: (_layout: Layout, saved: unknown): Layout => restore(saved),
+};

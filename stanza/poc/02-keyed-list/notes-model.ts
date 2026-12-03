@@ -116,3 +116,6 @@ export const finishRename = (st: ListState, title: string | null, now: number): 
     notes: value ? st.notes.map(note => (note.id === id ? { ...note, title: value, updated: now } : note)) : st.notes,
   };
 };
+
+/** 状態の遷移。スタンザは useState(initial, actions) で使う。 */
+export const actions = { add, remove, select, toggleStar, setSort, touch, startRename, finishRename };

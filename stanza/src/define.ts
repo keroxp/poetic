@@ -40,23 +40,26 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
   }
 }
 
-export class RefMarker<E extends Element = Element> {
-  declare readonly __element?: E;
+/** 要素への参照。tag はタグ名の文字列そのもので、JSX の ref はタグ名が一致する要素にしか付けられない。 */
+export class RefMarker<T extends string = string> {
   readonly owner: Def;
   readonly name: string;
-  readonly tag: string;
-  constructor(owner: Def, name: string, tag: string) { this.owner = owner; this.name = name; this.tag = tag; }
+  readonly tag: T;
+  constructor(owner: Def, name: string, tag: T) { this.owner = owner; this.name = name; this.tag = tag; }
 }
 
 // ---- ハンドル ----
 
-export interface StateLive<S> {
+/**
+ * 状態の実体。読むだけ:状態を変えられるのは、useState で一緒に宣言したアクションだけ。
+ * subscribe の関数は、描き直した後に最後の値で呼ばれる。
+ */
+export interface StateView<S> {
   get(): S;
-  set(next: S): void;
   subscribe(listener: (state: S) => void, options?: { signal?: AbortSignal }): () => void;
 }
 
-export type StateHandle<S extends object> = Live<StateLive<S>> & {
+export type StateHandle<S extends object> = Live<StateView<S>> & {
   readonly kind: "state";
   readonly bind: { readonly [K in keyof S]: Binding<S[K]> };
 };
@@ -119,10 +122,9 @@ export type HandleOf<E> =
   : E extends HTMLDialogElement ? DialogHandle
   : ElementHandle;
 
-export type RefsLive<R extends Record<string, Tag>> = { readonly [K in keyof R]: HandleOf<HTMLElementTagNameMap[R[K]]> };
-export type RefsHandle<R extends Record<string, Tag>> = Live<RefsLive<R>> & {
-  readonly [K in keyof R]: RefMarker<HTMLElementTagNameMap[R[K]]>;
-};
+export type ElementOf<T extends string> = T extends Tag ? HTMLElementTagNameMap[T] : HTMLElement;
+/** useRef の戻り値。JSX の ref に書き、connect で use(ref) すると要素の取っ手になる。 */
+export type RefHandle<T extends string> = RefMarker<T> & Live<HandleOf<ElementOf<T>>>;
 
 export type NeedsHandle<T> = Live<T> & { readonly kind: "needs" };
 
@@ -147,9 +149,9 @@ export interface RowsLive {
   /** 行の根の要素 */
   element(key: string): ElementHandle | undefined;
   /** 行の中の ref の要素 */
-  ref<E extends Element>(key: string, ref: RefMarker<E>): HandleOf<E> | undefined;
+  ref<T extends string>(key: string, ref: RefMarker<T>): HandleOf<ElementOf<T>> | undefined;
   /** イベントが起きた行のキー。ref を渡すと、その ref の中で起きたときだけ */
-  keyOf(event: Event, ref?: RefMarker<Element>): string | undefined;
+  keyOf(event: Event, ref?: RefMarker): string | undefined;
 }
 
 /** 一覧の宣言。`rows.map(row => <li>…</li>)` で行のマークアップを書く。 */
@@ -190,14 +192,21 @@ declare const NEEDS: unique symbol;
 declare const EXPOSED: unique symbol;
 export interface Exposed<A> { readonly [EXPOSED]: A }
 
+// use* の道具は React のフックではない。定義関数の最上位で const に代入する宣言で、モジュールを読み込んだときに 1 回だけ動く。
+// 宣言(useXX)を connect の中で use(xx) すると、インスタンスごとの実体になる。
+
 interface CommonTools {
-  State<S extends object>(initial: S): StateHandle<S>;
-  Actions<S extends object, F extends Record<string, (state: S, ...args: any[]) => S>>(state: StateHandle<S>, actions: F): ActionsHandle<F>;
-  Refs<R extends Record<string, Tag>>(refs: R): RefsHandle<R>;
+  /**
+   * 状態と、それを変えるアクションを組で宣言する。アクションは (state, ...args) => 新しい state の純粋な関数。
+   * 状態を変えられるのはアクションだけ(use(state) は読むだけ)。
+   */
+  useState<S extends object, F extends Record<string, (state: S, ...args: any[]) => S>>(initial: S, actions: F): readonly [StateHandle<S>, ActionsHandle<F>];
+  /** 要素への参照。名前は変数名からプラグインが差し込む。タグ名が型になる */
+  useRef<T extends Tag>(tag: T): RefHandle<T>;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
-  Derive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
+  useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
-  Each<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
@@ -207,9 +216,9 @@ interface CommonTools {
 
 /** N は親から受け取る依存の型。定義関数の引数に型注釈 `StanzaTools<{ … }>` を付けて決める。 */
 export interface StanzaTools<N = {}> extends CommonTools {
-  Needs(): NeedsHandle<N>;
+  useNeeds(): NeedsHandle<N>;
   /** 一覧の行(rows.map(row => <X />))に置かれたとき、その行の項目を受け取る。T は親の項目の型 */
-  Item<T extends object>(): ItemHandle<T>;
+  useItem<T extends object>(): ItemHandle<T>;
   expose<A>(fn: (tools: { use: Use }) => A): Exposed<A>;
 }
 
@@ -262,10 +271,11 @@ export const HANDLE = Symbol("poetic.stanza.handle");
 export type HandleInfo =
   | { kind: "state"; owner: Def; index: number }
   | { kind: "actions"; owner: Def; index: number }
-  | { kind: "refs"; owner: Def }
+  | { kind: "ref"; owner: Def; name: string }
   | { kind: "needs"; owner: Def }
   | { kind: "item"; owner: Def }
   | { kind: "each"; owner: Def; index: number };
+
 
 function noNew(name: string, target: unknown, usage: string) {
   if (target) throw new TypeError(`${name} は new なしで呼びます: ${usage}`);
@@ -276,9 +286,9 @@ function createTools(def: Def) {
     if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
   };
 
-  function State<S extends object>(this: unknown, initial: S): StateHandle<S> {
-    noNew("State", new.target, "State(initial)");
-    guard("State");
+  function useState(initial: object, fns: Record<string, (s: any, ...a: any[]) => any>) {
+    guard("useState");
+    if (!fns || typeof fns !== "object") throw new TypeError(`${def.id}: useState には初期値とアクションを渡します:useState(initial, { name: (state, …) => next })`);
     const index = def.states.push({ initial: structuredClone(initial) }) - 1;
     const bind = new Proxy({}, {
       get: (_, key) => {
@@ -287,31 +297,27 @@ function createTools(def: Def) {
         return new Binding(def, String(index), key);
       },
     });
-    return { kind: "state", bind, [HANDLE]: { kind: "state", owner: def, index } } as unknown as StateHandle<S>;
+    const state = { kind: "state", bind, [HANDLE]: { kind: "state", owner: def, index } };
+    const actionIndex = def.actions.push({ state: index, fns }) - 1;
+    const actions: Record<string | symbol, unknown> = { [HANDLE]: { kind: "actions", owner: def, index: actionIndex } };
+    for (const name of Object.keys(fns)) actions[name] = new ActionRef(def, name);
+    return [state, actions] as const;
   }
 
-  function Actions(this: unknown, state: StateHandle<object>, fns: Record<string, (s: any, ...a: any[]) => any>) {
-    noNew("Actions", new.target, "Actions(state, { … })");
-    guard("Actions");
-    const info = handleInfo(state, "state", def);
-    const index = def.actions.push({ state: info.index, fns }) - 1;
-    const handle: Record<string | symbol, unknown> = { [HANDLE]: { kind: "actions", owner: def, index } };
-    for (const name of Object.keys(fns)) handle[name] = new ActionRef(def, name);
-    return handle as never;
+  function useRef(name: unknown, tag?: unknown) {
+    guard("useRef");
+    if (typeof name !== "string" || typeof tag !== "string") {
+      throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") と、定義関数の最上位で const に代入します`);
+    }
+    if (name in def.refs) throw new Error(`${def.id}: ref ${name} はもう宣言しています`);
+    def.refs[name] = tag;
+    const marker = new RefMarker(def, name, tag);
+    Object.defineProperty(marker, HANDLE, { value: { kind: "ref", owner: def, name } });
+    return marker;
   }
 
-  function Refs(this: unknown, refs: Record<string, string>) {
-    noNew("Refs", new.target, "Refs({ name: \"tag\" })");
-    guard("Refs");
-    Object.assign(def.refs, refs);
-    const handle: Record<string | symbol, unknown> = { [HANDLE]: { kind: "refs", owner: def } };
-    for (const [name, tag] of Object.entries(refs)) handle[name] = new RefMarker(def, name, tag);
-    return handle as never;
-  }
-
-  function Each(this: unknown, state: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
-    noNew("Each", new.target, "Each(state, items, key)");
-    guard("Each");
+  function useEach(state: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
+    guard("useEach");
     const index = def.eaches.push({ state: handleInfo(state, "state", def).index, items, key }) - 1;
     const bind = new Proxy({}, {
       get: (_, name) => typeof name === "string" ? new Binding(def, `r${index}`, name) : undefined,
@@ -324,37 +330,33 @@ function createTools(def: Def) {
     } as never;
   }
 
-  function Derive(this: unknown, state: StateHandle<object>, fn: (s: any) => object) {
-    noNew("Derive", new.target, "Derive(state, st => ({ … }))");
-    guard("Derive");
+  function useDerive(state: StateHandle<object>, fn: (s: any) => object) {
+    guard("useDerive");
     const index = def.derives.push({ state: handleInfo(state, "state", def).index, fn }) - 1;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `d${index}`, key) : undefined });
     return { bind } as never;
   }
 
-  function Item(this: unknown) {
-    noNew("Item", new.target, "Item()");
-    guard("Item");
+  function useItem() {
+    guard("useItem");
     def.item = true;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "i", key) : undefined });
     return { kind: "item", bind, [HANDLE]: { kind: "item", owner: def } } as never;
   }
 
-  function Needs(this: unknown) {
-    noNew("Needs", new.target, "Needs()");
-    guard("Needs");
+  function useNeeds() {
+    guard("useNeeds");
     def.needs = true;
     return { kind: "needs", [HANDLE]: { kind: "needs", owner: def } } as never;
   }
 
   const tools = {
-    State,
-    Actions,
-    Refs,
-    Each,
-    Derive,
-    Item,
-    Needs,
+    useState,
+    useRef,
+    useEach,
+    useDerive,
+    useItem,
+    useNeeds,
     write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
       guard("write");
       def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
@@ -396,8 +398,8 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
   };
   const tools = createTools(def);
   if (kind === "page") {
-    delete (tools as Partial<typeof tools>).Needs;
-    delete (tools as Partial<typeof tools>).Item;
+    delete (tools as Partial<typeof tools>).useNeeds;
+    delete (tools as Partial<typeof tools>).useItem;
     delete (tools as Partial<typeof tools>).expose;
   }
   fn(tools);

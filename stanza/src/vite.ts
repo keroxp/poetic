@@ -1,5 +1,6 @@
 // stanza の Vite プラグイン。
 // - Stanza / Page に ID(「モジュールのパス#変数名」)を差し込む
+// - useRef("tag") に変数名を差し込む(useRef("name", "tag"))。use* が定義関数の最上位の const 以外にあればエラー
 // - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
 // - html(…) の中の呼び出しに /* @__PURE__ */ を付ける(rows.map(…) などを束から消せるように)
 // - ブラウザ向けの束では、html(…) と css(…) を標準の tree-shaking で消す(manualPureFunctions)
@@ -182,6 +183,29 @@ export function transformStanza(code: string, file: string, relative: string, fa
       }
     }
     const body = fn.body?.type === "BlockStatement" ? (fn.body.body as Node[]) : [];
+
+    // use* の宣言は、定義関数の最上位で const に代入する。useRef には変数名を差し込む
+    const declaring = new Set(USE_TOOLS.map(tool => locals.get(tool)).filter((name): name is string => Boolean(name)));
+    const placed = new Set<Node>();
+    for (const statement of body) {
+      if (statement.type !== "VariableDeclaration" || statement.kind !== "const") continue;
+      for (const d of statement.declarations as Node[]) {
+        const init = d.init as Node | null;
+        if (init?.type !== "CallExpression" || init.callee.type !== "Identifier" || !declaring.has(init.callee.name)) continue;
+        placed.add(init);
+        if (init.callee.name !== locals.get("useRef")) continue;
+        if (d.id.type !== "Identifier") fail(`${relative}: useRef の戻り値は 1 つの変数に代入します(const button = useRef("button"))`);
+        const first = (init.arguments as Node[])[0];
+        if (!first) fail(`${relative}: useRef にタグ名を渡します(useRef("button"))`);
+        edits.push({ start: first.start, end: first.start, text: `${JSON.stringify(d.id.name)}, ` });
+      }
+    }
+    walk(fn.body, node => {
+      if (node.type === "CallExpression" && node.callee.type === "Identifier" && declaring.has(node.callee.name) && !placed.has(node)) {
+        fail(`${relative}: ${node.callee.name}(…) は定義関数の最上位で const に代入します。React のフックではなく、定義のときに 1 回だけ動く宣言です`);
+      }
+    });
+
     for (const statement of body) {
       if (statement.type !== "ExpressionStatement") continue;
       const e = statement.expression as Node;
@@ -222,6 +246,8 @@ function desugarTagged(code: string, e: Node): string {
   const values = (quasi.expressions as Node[]).map(x => code.slice(x.start, x.end));
   return `${e.tag.name}({ raw: [${raw.join(", ")}] }, ${values.join(", ")})`.replace(/, \)$/, ")");
 }
+
+const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive", "useItem", "useNeeds"];
 
 function isDefineCall(node: Node | null | undefined): node is Node {
   return node?.type === "CallExpression" && node.callee?.type === "Identifier" && (node.callee.name === "Stanza" || node.callee.name === "Page");

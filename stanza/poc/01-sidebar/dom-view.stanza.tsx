@@ -2,9 +2,8 @@ import { Stanza } from "poetic/stanza";
 import { describeRoot } from "../../../lib/poetic.ts";
 
 /** 学習用:<html> に書かれた data-* と CSS 変数を表示する。 */
-export const DomView = Stanza(({ State, Actions, html, css, connect }) => {
-  const state = State({ text: "" });
-  const actions = Actions(state, { show: (_, text: string) => ({ text }) });
+export const DomView = Stanza(({ useState, html, css, connect }) => {
+  const [state, actions] = useState({ text: "" }, { show: (_, text: string) => ({ text }) });
 
   html(<pre class="dom-view">{state.bind.text}</pre>);
 

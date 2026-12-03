@@ -20,6 +20,9 @@ export const showShortcuts = (st: SettingsState): SettingsState => ({ ...st, tab
 export const setMode = (st: SettingsState, mode: Mode): SettingsState => ({ ...st, mode });
 export const setFontSize = (st: SettingsState, fontSize: number): SettingsState => ({ ...st, fontSize });
 
+/** 設定の状態の遷移。スタンザは useState(initial, actions) で使う。 */
+export const actions = { open, close, showGeneral, showAppearance, showShortcuts, setMode, setFontSize };
+
 /** マークアップに写す派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */
 export const view = (st: SettingsState) => ({
   isGeneral: st.tab === "general",
@@ -53,6 +56,9 @@ export const initialShortcuts: ShortcutsState = {
 export const setCombo = (st: ShortcutsState, id: string, combo: string): ShortcutsState => ({
   shortcuts: st.shortcuts.map(s => (s.id === id ? { ...s, combo } : s)),
 });
+
+/** ショートカットの状態の遷移。 */
+export const shortcutActions = { setCombo };
 
 /** キーの組み合わせを文字列にする。修飾キーだけなら null。 */
 export function comboOf(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): string | null {
