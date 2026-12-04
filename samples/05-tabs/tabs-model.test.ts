@@ -1,9 +1,9 @@
 // 実行: npm test(リポジトリのルートで)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { close, emptyTabs, move, open, pin, restore, selectByDigit } from "./tabs-model.js";
+import { close, emptyTabs, move, open, pin, restore, selectByDigit, type TabsState } from "./tabs-model.ts";
 
-const state = (tabs, active = tabs[0] ?? null, preview = null) => ({ tabs, active, preview });
+const state = (tabs: string[], active: string | null = tabs[0] ?? null, preview: string | null = null): TabsState => ({ tabs, active, preview });
 
 test("プレビューで開いた文書は、次のプレビューで同じ位置に置き換わる", () => {
   let s = open(emptyTabs(), "a", { pin: true });

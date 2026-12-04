@@ -5,6 +5,13 @@
   "description": "Poetic パターン(フレームワークなしの DOM プログラミング)の説明とサンプル",
   "scripts": {
     "test": "node --test",
-    "serve": "python3 -m http.server 4310 --bind 127.0.0.1"
+    "typecheck": "tsc",
+    "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
+    "stanza:build": "vite build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }

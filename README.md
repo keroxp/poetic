@@ -184,7 +184,7 @@ JS 側に同じ値を複製すると、ずれが生じる危険のほうが大�
 install 関数の中で判断を書くと、テストできません。「次の状態を決める」部分は、DOM に触れない純粋関数にします。
 
 ```js
-// tabs-model.js：DOM も localStorage も知らない
+// tabs-model.ts：DOM も localStorage も知らない
 export function close(state, id) {
   const index = state.tabs.indexOf(id);
   if (index < 0) return state;
@@ -193,7 +193,7 @@ export function close(state, id) {
   return { tabs, active, preview: state.preview === id ? null : state.preview };
 }
 
-// main.js：入力を関数に渡し、結果を描画するだけ
+// main.ts：入力を関数に渡し、結果を描画するだけ
 close.addEventListener("click", () => update(model.close(state, id)));
 ```
 
@@ -249,7 +249,7 @@ function schedule(id, data) {
 
 ## 5. モジュール間の伝達
 
-`apply()` は**他のモジュールの関数を呼びません**。React のような親子のツリーはなく、install 関数は `main.js` の中で横並びに呼ばれるだけです。伝達の経路は次の 4 つです。
+`apply()` は**他のモジュールの関数を呼びません**。React のような親子のツリーはなく、install 関数は `main.ts` の中で横並びに呼ばれるだけです。伝達の経路は次の 4 つです。
 
 | 経路 | 向き | 仕組み |
 |---|---|---|
@@ -259,7 +259,7 @@ function schedule(id, data) {
 | 返した API | 他のモジュール → このモジュール | `installTools(sidebarApi)` のように引数で渡す |
 
 ```js
-// main.js は配線するだけ。各 install は互いを import しない
+// main.ts は配線するだけ。各 install は互いを import しない
 const sidebar = installSidebar();
 installTools({ panels: sidebar });   // ツールパネルはサイドバーを操作できる
 installStats();                       // 統計パネルは data-* 属性を観測するだけ
@@ -326,9 +326,9 @@ rows.get(id).querySelector(".title").textContent = title;
 
 - install 関数は `root`、`storage`、外部 API を**引数で**受け取る。
 - 判断は**純粋関数**にし、何も変わらないときは**同じ値**を返す。
-- 起動処理(`installXxx()` の呼び出し)は `main.js` に集め、**import しただけでは何も起きない**ようにする。
+- 起動処理(`installXxx()` の呼び出し)は `main.ts` に集め、**import しただけでは何も起きない**ようにする。
 
-サンプル 05 の [`tabs-model.test.js`](samples/05-tabs/tabs-model.test.js) が段階 1 の例です。
+サンプル 05 の [`tabs-model.test.ts`](samples/05-tabs/tabs-model.test.ts) が段階 1 の例です。
 
 ---
 
@@ -349,16 +349,29 @@ rows.get(id).querySelector(".title").textContent = title;
 - install 関数が**大きくなりやすい**(状態・DOM・イベントが 1 つのクロージャに集まるため)。
 - コンポーネントライブラリや DevTools など、**エコシステムの恩恵がない**。
 
+### 向き不向きを分ける 2 つの軸
+
+Poetic も宣言的な書き方をしています(`data-*` から CSS が見た目を導く、状態からリストを毎回作り直す)。向き不向きを分けるのは「宣言的かどうか」ではなく、次の 2 つです。
+
+- **構造がデータで変わるか**:状態で変わるのが見た目だけなら CSS で済む。項目の有無や入れ子がデータで変わるなら、その同期を手で書くことになる。
+- **振る舞いが中心か、データの表示が中心か**:ドラッグ、編集、IME、再生のような過程は「イベントが来たら、こう変える」と書くのが自然で、状態はウィジェットやブラウザの中にある。
+
+|  | 構造が固定(状態で変わるのは見た目だけ) | 構造がデータで変わる |
+|---|---|---|
+| **振る舞いが中心** | エディタの周辺、分割ペイン、リサイズ → **最も得意** | ドラッグできるカンバン、ツリーの編集 → 書けるが差分更新が要る |
+| **データの表示が中心** | 設定のトグル、テーマの切り替え → CSS だけで十分 | 条件付きの項目があるフォーム、入れ子の入力 → **フレームワークが得意** |
+
 ### 向いている場面
 
 - エディタ、地図、描画ツールなど、**中心に命令的なライブラリがある**アプリの周辺 UI
-- UI の大部分がレイアウトや表示の切り替えで、**CSS で表現できる**もの
+- ドラッグ、編集、ジェスチャーのように、**振る舞いが中心**の UI
+- **構造は固定**で、状態によって変わるのは主にレイアウトや表示の切り替えであり、**CSS で表現できる**もの
 - 依存を増やしたくない、長く保守する、**小〜中規模**のアプリ
 - Electron などで、**起動の速さ**とバンドルの小ささが効くもの
 
 ### 向いていない場面
 
-- フォームや一覧、詳細画面が大量にあり、**宣言的な UI の量が多い**業務アプリ
+- フォームや詳細画面が大量にあり、**データによって構造が変わる UI**(条件付きの項目、入れ子の入力)の量が多い業務アプリ。分岐の数に比例して、手で書く同期の処理が増える
 - 多人数で開発し、**書き方の統一や新しい人の慣れ**が重要なチーム
 - 数千件以上のリストを**頻繁に並べ替える**画面(差分更新を自前で書くことになる)
 
@@ -391,19 +404,31 @@ rows.get(id).querySelector(".title").textContent = title;
 
 ### 実行方法
 
-ES モジュールを使うため、`file://` では開けません。ローカルサーバーで配信します。
+サンプルは TypeScript で書いています。ブラウザは `.ts` を直接読めないので、開発サーバー(Vite)で変換しながら配信します。最初に依存を入れます。
+
+```bash
+npm install
+```
 
 ```bash
 npm run serve
 ```
 
-<http://localhost:4310/> を開くと、サンプルの一覧が表示されます。
+<http://127.0.0.1:4310/> を開くと、サンプルの一覧が表示されます。
 
-テスト(サンプル 05 の純粋関数):
+型チェック:
+
+```bash
+npm run typecheck
+```
+
+テスト(サンプル 05 の純粋関数)。Node.js が型注釈を取り除いて `.ts` をそのまま実行するので、ビルドは要りません(型注釈の除去が既定で有効な Node.js が必要です。Node.js 26 で確認しています):
 
 ```bash
 npm test
 ```
+
+この文書の中のコード片は、読みやすさのため型注釈を省いて JavaScript で書いています。型を付けた形はサンプルを見てください。
 
 ### 一覧
 
@@ -423,9 +448,10 @@ npm test
 poetic/
 ├── README.md               この文書
 ├── index.html              サンプルの一覧
-├── package.json            npm test / npm run serve
+├── package.json            npm test / npm run serve / npm run typecheck
+├── tsconfig.json           型チェックの設定(出力はしない。変換は Vite と Node.js が行う)
 ├── lib/
-│   └── poetic.js           $、createStore、perFrame、persisted などの小さな道具
+│   └── poetic.ts           $、createStore、perFrame、persisted などの小さな道具
 └── samples/
     ├── shared.css          サンプル共通の見た目
     ├── 01-sidebar/
@@ -433,9 +459,11 @@ poetic/
     ├── 03-store/
     ├── 04-split-panes/
     └── 05-tabs/
-        ├── tabs-model.js       純粋関数(状態遷移)
-        ├── tabs-model.test.js  node --test で実行するテスト
-        └── main.js             UI(update → render だけ)
+        ├── tabs-model.ts       純粋関数(状態遷移)
+        ├── tabs-model.test.ts  node --test で実行するテスト
+        └── main.ts             UI(update → render だけ)
 ```
 
-`lib/poetic.js` は便利な関数を集めただけで、パターンに必須ではありません。各関数は数行なので、自分のプロジェクトにコピーして使ってかまいません。
+各サンプルのディレクトリには、`index.html`(静的な骨組み)と `main.ts`(install 関数と配線)があります。
+
+`lib/poetic.ts` は便利な関数を集めただけで、パターンに必須ではありません。各関数は数行なので、自分のプロジェクトにコピーして使ってかまいません。

@@ -1,15 +1,21 @@
-import { $, $$, createStore, describeRoot, perFrame } from "../../lib/poetic.js";
+import { $, $$, createStore, describeRoot, perFrame } from "../../lib/poetic.ts";
+
+interface Editor {
+  section: HTMLElement;
+  name: string;
+  textarea: HTMLTextAreaElement;
+}
 
 // 共有ストア: 操作対象のエディタ。どのモジュールも互いを import せず、これだけを介してつながる。
-// 実アプリでは独立したモジュール(active-editor.js など)に置く。
-const activeEditor = createStore(undefined);   // { name, textarea } | undefined
+// 実アプリでは独立したモジュール(active-editor.ts など)に置く。
+const activeEditor = createStore<Editor | undefined>(undefined);
 
 /** エディタ群。フォーカスされたら activeEditor に書く。自分の見た目は data-active で表す。 */
 function installEditors() {
-  const editors = $$("[data-editor]").map(section => ({
+  const editors = $$("[data-editor]").map((section): Editor => ({
     section,
-    name: section.querySelector("h2").textContent,
-    textarea: section.querySelector("textarea"),
+    name: $("h2", section).textContent ?? "",
+    textarea: $<HTMLTextAreaElement>("textarea", section),
   }));
   for (const editor of editors) {
     editor.textarea.addEventListener("focus", () => activeEditor.set(editor));
@@ -23,8 +29,8 @@ function installEditors() {
 
 /** ステータスバー。エディタのモジュールを知らず、ストアだけを見る。 */
 function installStatus() {
-  const name = $("[data-status-name]");
-  const length = $("[data-status-length]");
+  const name = $<HTMLOutputElement>("[data-status-name]");
+  const length = $<HTMLOutputElement>("[data-status-length]");
   let unlisten = () => {};
   const render = () => {
     const current = activeEditor.get();
@@ -61,7 +67,7 @@ function installStatsToggle({ root = document.documentElement } = {}) {
  */
 function installStats({ root = document.documentElement } = {}) {
   const list = $("[data-stats-list]");
-  const count = $("[data-stats-count]");
+  const count = $<HTMLOutputElement>("[data-stats-count]");
   let computed = 0;
   let shownKey = "";
   const isOpen = () => root.dataset.statsOpen === "true";
@@ -69,7 +75,7 @@ function installStats({ root = document.documentElement } = {}) {
   const render = perFrame(() => {
     if (!isOpen()) return;
     const text = activeEditor.get()?.textarea.value ?? "";
-    const counts = new Map();
+    const counts = new Map<string, number>();
     for (const char of text.replace(/[\s、。]/g, "")) counts.set(char, (counts.get(char) ?? 0) + 1);
     const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8);
     count.value = String(++computed);
