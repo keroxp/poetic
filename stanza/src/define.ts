@@ -27,17 +27,23 @@ export class Binding<T = unknown> {
   get path() { return `${this.source}.${this.key}`; }
 }
 
+/**
+ * 操作への参照。via が "action" なら自分の useState のアクション、"need" なら置き場所で受け取った依存(useNeeds)の関数。
+ */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
   readonly arg: Binding | undefined;
-  constructor(owner: Def, name: string, arg?: Binding) { this.owner = owner; this.name = name; this.arg = arg; }
+  readonly via: "action" | "need";
+  constructor(owner: Def, name: string, arg?: Binding, via: "action" | "need" = "action") { this.owner = owner; this.name = name; this.arg = arg; this.via = via; }
   /** 引数を 1 つ取る操作に、束縛した値を渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く */
   with<T>(this: ActionRef<[T]>, arg: Binding<T>): ActionRef<[]> {
     if (this.arg) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう引数を渡しています`);
-    return new ActionRef(this.owner, this.name, arg);
+    return new ActionRef(this.owner, this.name, arg, this.via);
   }
+  /** data-on と data-stanza-needs に書く名前。依存の関数は @ を付ける */
+  get target() { return this.via === "need" ? `@${this.name}` : this.name; }
 }
 
 /** 要素への参照。tag はタグ名の文字列そのもので、JSX の ref はタグ名が一致する要素にしか付けられない。 */
@@ -126,7 +132,13 @@ export type ElementOf<T extends string> = T extends Tag ? HTMLElementTagNameMap[
 /** useRef の戻り値。JSX の ref に書き、connect で use(ref) すると要素の取っ手になる。 */
 export type RefHandle<T extends string> = RefMarker<T> & Live<HandleOf<ElementOf<T>>>;
 
-export type NeedsHandle<T> = Live<T> & { readonly kind: "needs" };
+/**
+ * 置き場所で受け取る依存。connect で use(deps) すると実体になる。
+ * 関数の依存は、マークアップでも操作として書ける(onClick={deps.select.with(item.bind.path)}、<Child select={deps.select} />)。
+ */
+export type NeedsHandle<T> = Live<T> & { readonly kind: "needs" } & {
+  readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never;
+};
 
 /** 状態から計算した値。`view.bind.x` で束縛する(テキスト、属性、active / present、.with の引数)。 */
 export interface DeriveHandle<D> {
@@ -212,6 +224,8 @@ interface CommonTools {
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  /** 一覧の行に置かれたスタンザが、受け取った項目から一覧を作る(木を再帰で描く) */
+  useEach<T extends object, I extends object>(item: ItemHandle<T>, items: (item: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
@@ -259,7 +273,8 @@ export interface Def {
   refs: Record<string, string>;
   needs: boolean;
   writes: WriteEntry[];
-  eaches: { state: number; items: (state: any) => readonly object[]; key: (item: any) => string }[];
+  /** state が "item" なら、置かれた一覧の行の項目から作る */
+  eaches: { state: number | "item"; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: number; fn: (state: any) => object }[];
   item: boolean;
   tree?: JSX.Element;
@@ -267,6 +282,15 @@ export interface Def {
   connects: ((tools: ConnectTools) => void)[];
   expose?: (tools: { use: Use }) => unknown;
   sealed: boolean;
+}
+
+/** 定義関数を、初めて使われるときに動かす(スタンザが自分自身を html に置けるように)。 */
+const pending = new WeakMap<Def, () => void>();
+
+export function ensureDefined(def: Def): Def {
+  const run = pending.get(def);
+  if (run) { pending.delete(def); run(); }
+  return def;
 }
 
 /** ID → 定義。ブラウザで data-stanza から定義を引くのに使う。 */
@@ -322,9 +346,12 @@ function createTools(def: Def) {
     return marker;
   }
 
-  function useEach(state: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
+  function useEach(source: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
     guard("useEach");
-    const index = def.eaches.push({ state: handleInfo(state, "state", def).index, items, key }) - 1;
+    const info = (source as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
+    if (info?.kind === "item" && info.owner !== def) throw new Error(`${def.id}: 別のスタンザの項目です`);
+    const from = info?.kind === "item" ? "item" as const : handleInfo(source, "state", def).index;
+    const index = def.eaches.push({ state: from, items, key }) - 1;
     const bind = new Proxy({}, {
       get: (_, name) => typeof name === "string" ? new Binding(def, `r${index}`, name) : undefined,
     });
@@ -353,7 +380,11 @@ function createTools(def: Def) {
   function useNeeds() {
     guard("useNeeds");
     def.needs = true;
-    return { kind: "needs", [HANDLE]: { kind: "needs", owner: def } } as never;
+    const info = { kind: "needs", owner: def };
+    // deps.x は、受け取った関数をマークアップで呼ぶための参照
+    return new Proxy({ kind: "needs" }, {
+      get: (target, key) => key === HANDLE ? info : typeof key === "symbol" || key === "kind" ? (target as Record<string | symbol, unknown>)[key] : new ActionRef(def, key, undefined, "need"),
+    }) as never;
   }
 
   const tools = {
@@ -401,14 +432,18 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
   const def: Def = {
     id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], connects: [], sealed: false,
   };
-  const tools = createTools(def);
-  if (kind === "page") {
-    delete (tools as Partial<typeof tools>).useNeeds;
-    delete (tools as Partial<typeof tools>).useItem;
-    delete (tools as Partial<typeof tools>).expose;
-  }
-  fn(tools);
-  def.sealed = true;
+  // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
+  // そのため html の中で、後ろで定義したスタンザや自分自身を置ける
+  pending.set(def, () => {
+    const tools = createTools(def);
+    if (kind === "page") {
+      delete (tools as Partial<typeof tools>).useNeeds;
+      delete (tools as Partial<typeof tools>).useItem;
+      delete (tools as Partial<typeof tools>).expose;
+    }
+    (fn as (tools: unknown) => void)(tools);
+    def.sealed = true;
+  });
   // ID はパスと変数名から決まるので重複しない。同じ ID が来るのは、開発中にモジュールを評価し直したときだけ
   registry.set(id, def);
   return def;
@@ -438,5 +473,5 @@ export function Page(this: unknown, id: unknown, fn?: unknown): unknown {
 export function defOf(value: unknown): Def {
   const def = (value as { [DEF]?: Def } | null)?.[DEF];
   if (!def) throw new TypeError("スタンザではありません");
-  return def;
+  return ensureDefined(def);
 }

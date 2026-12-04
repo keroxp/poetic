@@ -1,7 +1,7 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import type { ActionRef, Binding, Def, DEF, PlaceProps, RefMarker, StanzaValue } from "./define.ts";
+import { Binding, type ActionRef, type Def, type DEF, type PlaceProps, type RefMarker, type StanzaValue } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -27,7 +27,31 @@ export interface EachNode {
   readonly row: Child;
 }
 
-export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | Binding | readonly Child[];
+/** `{state.bind.open && <ul>…</ul>}`:条件が true の間だけ、要素を DOM ごと置く。プラグインが when(…) に書き換える。 */
+export interface WhenNode {
+  readonly kind: "when";
+  readonly condition: Binding;
+  readonly child: ElementNode;
+}
+
+export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | WhenNode | Binding | readonly Child[];
+
+/**
+ * html の中の `条件 && <X />`。条件が束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは present)。
+ * 束縛でなければ、ふつうの && と同じ。
+ */
+export function when(condition: unknown, child: Child): Child {
+  if (!(condition instanceof Binding)) return condition ? child : null;
+  const node = child as ElementNode | PlaceNode | null;
+  if (node && typeof node === "object" && !Array.isArray(node) && node.kind === "place") {
+    if (node.props.active || node.props.present) throw new Error(`${condition.owner.id}: 条件 && <X /> のスタンザに active / present は付けられません`);
+    return { ...node, props: { ...node.props, present: condition as Binding<boolean> } };
+  }
+  if (!node || typeof node !== "object" || Array.isArray(node) || node.kind !== "element") {
+    throw new Error(`${condition.owner.id}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
+  }
+  return { kind: "when", condition, child: node };
+}
 
 function flatten(children: unknown): Child[] {
   if (children === undefined) return [];

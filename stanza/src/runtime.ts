@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { defOf, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { defOf, ensureDefined, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -161,7 +161,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
 function defById(id: string): Def {
   const def = registry.get(id);
   if (!def) throw new Error(`スタンザ ${id} の定義が読み込まれていません`);
-  return def;
+  return ensureDefined(def);
 }
 
 /** root が直接持つ子のスタンザの根の要素。 */
@@ -169,7 +169,16 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => el.parentElement?.closest("[data-stanza]") === root);
 }
 
-interface NeedSpec { action?: string; arg?: string; state?: number; stanza?: string; value?: unknown }
+interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; stanza?: string; value?: unknown }
+
+/** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
+function operation(inst: Instance, target: string): (...args: unknown[]) => void {
+  const fn = target.startsWith("@")
+    ? (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)]
+    : inst.actions.map(a => a[target]).find(Boolean);
+  if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
+  return fn as (...args: unknown[]) => void;
+}
 
 /**
  * 子の根の要素の data-stanza-needs(置き場所の属性)から、子に渡す依存を作る。
@@ -181,9 +190,8 @@ function resolveDeps(inst: Instance, el: Element, ensure: (def: Def) => void = (
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of Object.entries(spec)) {
-    if (need.action !== undefined) {
-      const action = inst.actions.map(a => a[need.action!]).find(Boolean);
-      if (!action) throw new Error(`${inst.def.id}: アクション ${need.action} がありません`);
+    if (need.action !== undefined || need.need !== undefined) {
+      const action = operation(inst, need.action ?? `@${need.need}`);
       deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
@@ -424,7 +432,10 @@ function writeSlot(channel: ChannelValue<Shape>, key: string, value: unknown) {
  */
 function reconcile(inst: Instance) {
   inst.def.eaches.forEach((each, index) => {
-    const items = each.items(inst.states[each.state]!.get());
+    const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
+    // 一覧が「条件 && <X />」の中にあって、いまは置かれていない
+    if (!template) { inst.rows[index] = new Map(); return; }
+    const items = each.items(each.state === "item" ? hostItem(inst) : inst.states[each.state]!.get());
     const rows = new Map<string, object>();
     for (const item of items) {
       const key = each.key(item);
@@ -432,9 +443,11 @@ function reconcile(inst: Instance) {
       rows.set(key, item);
     }
     inst.rows[index] = rows;
-    const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
-    if (!template) throw new Error(`${inst.def.id}: 一覧 ${index} のテンプレートが見つかりません`);
     const container = template.parentElement!;
+    // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)を複製する
+    const rowStanza = template.getAttribute("data-row-stanza");
+    const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
+    const needs = template.getAttribute("data-stanza-needs");
     const existing = new Map<string, Element>();
     for (const el of container.children) {
       const key = el.getAttribute("data-key");
@@ -445,8 +458,9 @@ function reconcile(inst: Instance) {
       let el = existing.get(key);
       existing.delete(key);
       if (!el) {
-        el = (template.content.firstElementChild!.cloneNode(true)) as Element;
+        el = (source.content.firstElementChild!.cloneNode(true)) as Element;
         el.setAttribute("data-key", key);
+        if (needs !== null) el.setAttribute("data-stanza-needs", needs);
         container.insertBefore(el, cursor.nextSibling);
       } else if (cursor.nextElementSibling !== el) {
         // moveBefore は要素の状態(フォーカスなど)を保ったまま動かす。ない環境では insertBefore
@@ -457,8 +471,7 @@ function reconcile(inst: Instance) {
       cursor = el;
     }
     for (const el of existing.values()) {
-      inst.attached.get(el)?.stop();
-      inst.attached.delete(el);
+      stopInside(inst, el);
       el.remove();
     }
     // 行がスタンザなら(attach)、行ごとにインスタンスを作る。項目が変わったら描き直す
@@ -472,6 +485,54 @@ function reconcile(inst: Instance) {
       inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, host: { parent: inst, index, key } }));
     }
   });
+}
+
+const stanzaTemplates = new Map<string, HTMLTemplateElement>();
+
+function stanzaTemplate(id: string): HTMLTemplateElement {
+  let template = stanzaTemplates.get(id);
+  if (!template) {
+    template = [...document.querySelectorAll("template[data-stanza-template]")].find(t => t.getAttribute("data-stanza-template") === id) as HTMLTemplateElement | undefined;
+    if (!template) throw new Error(`スタンザ ${id} のテンプレートが見つかりません`);
+    stanzaTemplates.set(id, template);
+  }
+  return template;
+}
+
+/** el(とその中)にある、inst が置いたインスタンスを止めて忘れる。 */
+function stopInside(inst: Instance, el: Element) {
+  for (const [rowEl, child] of inst.attached) {
+    if (el.contains(rowEl)) { child.stop(); inst.attached.delete(rowEl); }
+  }
+  for (const [childDef, child] of inst.children) {
+    if (el.contains(child.root)) { child.stop(); inst.children.delete(childDef); }
+  }
+}
+
+/**
+ * 「条件 && <X />」:条件を見て、要素を複製して置く・外す。置いた要素の中に固定で置いたスタンザは、ここで動かす
+ * (一覧の行は、続く reconcile が作る)。置いた要素の中の条件も、続けて見る。
+ */
+function whens(inst: Instance, scope: Element = inst.root) {
+  const templates = [...scope.querySelectorAll("template[data-when]")].filter(t => ownerElement(t) === inst.root) as HTMLTemplateElement[];
+  for (const template of templates) {
+    const next = template.nextElementSibling;
+    const shown = next?.hasAttribute("data-when-shown") ? next : null;
+    const want = Boolean(valueAt(inst, template, template.getAttribute("data-when")!));
+    if (want && !shown) {
+      const el = template.content.firstElementChild!.cloneNode(true) as Element;
+      template.after(el);
+      for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
+        if (!childEl.hasAttribute("data-stanza") || childEl.parentElement?.closest("[data-stanza]") !== inst.root || childEl.hasAttribute("data-key")) continue;
+        const childDef = defById(childEl.getAttribute("data-stanza")!);
+        inst.children.set(childDef, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst }));
+      }
+      whens(inst, el);
+    } else if (!want && shown) {
+      stopInside(inst, shown);
+      shown.remove();
+    }
+  }
 }
 
 /** active と present:条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。 */
@@ -528,6 +589,7 @@ function valueAt(inst: Instance, el: Element, path: string): unknown {
 }
 
 function render(inst: Instance) {
+  whens(inst);
   reconcile(inst);
   for (const write of inst.def.writes) {
     const values = write.map(inst.states[write.state]!.get());
@@ -588,13 +650,14 @@ function borrow(inst: Instance, channel: ChannelValue<Shape>, key: string, signa
 /** data-on の操作を、document に付けた 1 つのリスナーで配る。 */
 function delegate(signal: AbortSignal) {
   const types = new Set<string>();
-  // 一覧の行のテンプレートの中も見る(最初は行が 1 つもないことがある)
-  const sources = [document, ...[...document.querySelectorAll("template")].map(t => t.content)];
-  for (const source of sources) {
+  // テンプレートの中も(入れ子のテンプレートまで)見る。最初は行も条件の要素も 1 つもないことがある
+  const scan = (source: Document | DocumentFragment) => {
     for (const el of source.querySelectorAll("[data-on]")) {
       for (const entry of el.getAttribute("data-on")!.split(" ")) types.add(entry.split(":")[0]!);
     }
-  }
+    for (const template of source.querySelectorAll("template")) scan(template.content);
+  };
+  scan(document);
   for (const type of types) {
     document.addEventListener(type, event => {
       for (let el = event.target as Element | null; el; el = el.parentElement) {
@@ -604,8 +667,7 @@ function delegate(signal: AbortSignal) {
         const inst = owner && instances.get(owner);
         if (!inst) return;
         const [name, arg] = entry.slice(type.length + 1).split("=") as [string, string | undefined];
-        const action = inst.actions.map(a => a[name]).find(Boolean);
-        if (!action) throw new Error(`${inst.def.id}: 操作 ${name} がありません`);
+        const action = operation(inst, name);
         if (arg) action(valueAt(inst, el, arg));
         else action();
         return;

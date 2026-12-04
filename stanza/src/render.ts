@@ -1,7 +1,7 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
 import { ActionRef, Binding, DEF, defOf, HANDLE, RefMarker, type Def, type HandleInfo, type PageValue } from "./define.ts";
-import type { Child, EachNode, ElementNode, PlaceNode } from "./jsx-runtime.ts";
+import type { Child, EachNode, ElementNode, PlaceNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -22,6 +22,10 @@ interface Context {
   rootAttrs: Map<string, string>;
   rootVars: Map<string, string>;
   writers: Map<string, Def>;
+  /** 一覧の行に置くスタンザのテンプレート(ID → マークアップ)。<body> の最後に 1 回ずつ書く */
+  templates: Map<string, string>;
+  /** テンプレートを描いている深さ。0 より大きい間は、一覧の初期の行を書かない(複製したときに描く) */
+  templating: number;
 }
 
 export function renderPage(page: PageValue): { html: string; css: string } {
@@ -31,9 +35,14 @@ export function renderPage(page: PageValue): { html: string; css: string } {
   if (!tree || typeof tree !== "object" || Array.isArray(tree) || (tree as ElementNode).kind !== "element" || (tree as ElementNode).tag !== "html") {
     throw new Error(`${def.id}: Page の html は <html> 要素 1 つにします`);
   }
-  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), writers: new Map() };
+  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), writers: new Map(), templates: new Map(), templating: 0 };
   visitDef(def, ctx);
-  const body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true });
+  let body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true });
+  if (ctx.templates.size) {
+    const templates = [...ctx.templates].map(([id, html]) => `<template data-stanza-template="${escapeAttr(id)}">${html}</template>`).join("");
+    if (!body.includes("</body>")) throw new Error(`${def.id}: <body> がありません`);
+    body = body.replace(/<\/body>(?![\s\S]*<\/body>)/, templates + "</body>");
+  }
   const css = ctx.css.map(scopedCss).filter(Boolean).join("\n");
   return { html: "<!doctype html>\n" + body, css };
 }
@@ -66,11 +75,12 @@ function renderChild(child: Child, owner: Def, ctx: Context, placed: Set<Def>, r
   if (typeof child === "string" || typeof child === "number") return escapeText(String(child));
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, placed, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
-  const node = child as ElementNode | PlaceNode | EachNode;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode;
   if (node.kind === "place") {
-    if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません(PoC 2)`);
-    return renderPlace(node, owner, ctx, placed);
+    if (row && !row.host) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
+    return renderPlace(node, owner, ctx, placed, row);
   }
+  if (node.kind === "when") return renderWhen(node, owner, ctx, placed, row);
   if (node.kind === "each") throw new Error(`${owner.id}: rows.map(…) は、要素のただ 1 つの子にします(<ul>{rows.map(…)}</ul>)`);
   return renderElement(node, owner, ctx, { placed, row });
 }
@@ -109,7 +119,7 @@ function stanzaRoot(def: Def): ElementNode {
  * ブラウザでは、キー(data-key)で行を使い回し、新しい項目だけテンプレートを複製する。
  */
 function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): string {
-  if (row) throw new Error(`${owner.id}: 一覧の入れ子はまだ扱えません(PoC 2)`);
+  if (row && !row.host) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
   if (node.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの一覧です`);
   const each = owner.eaches[node.index]!;
   const roots = (Array.isArray(node.row) ? node.row : [node.row]).filter(c => !(typeof c === "string" && c.trim() === ""));
@@ -118,17 +128,37 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     throw new Error(`${owner.id}: 一覧の行は根の要素(またはスタンザ)を 1 つにします`);
   }
   // 行がスタンザなら(attach)、行ごとにそのスタンザのインスタンスができる。スタンザは item.bind.x で項目を読む
-  const renderRow = (item: Record<string, unknown> | null, key?: string) => {
-    if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item }, key });
-    const def = defOf(root.stanza);
+  const def = root.kind === "place" ? defOf(root.stanza) : undefined;
+  if (root.kind === "place") {
     if (root.props.active || root.props.present) throw new Error(`${owner.id}: 一覧の行のスタンザに active / present は付けられません`);
-    if (!def.item) throw new Error(`${def.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
-    visitDef(def, ctx);
-    const extra = needsAttr(root, owner, def, { index: node.index, item });
-    return renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, row: { index: node.index, item, host: true }, key, extra });
+    if (!def!.item) throw new Error(`${def!.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
+    visitDef(def!, ctx);
+    stanzaTemplate(def!, ctx);
+  }
+  const renderRow = (item: Record<string, unknown>, key: string) => {
+    if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item }, key });
+    const extra = needsAttr(root, owner, def!, { index: node.index, item });
+    return renderElement(stanzaRoot(def!), def!, ctx, { stanza: def!.id, row: { index: node.index, item, host: true }, key, extra });
   };
-  const template = renderRow(null);
-  const items = each.items(owner.states[each.state]!.initial);
+  // 行のテンプレート。スタンザの行は、そのスタンザのテンプレート(<body> の最後)を ID で指す(自分自身を置いても有限になる)
+  let template: string;
+  if (root.kind === "element") {
+    ctx.templating++;
+    template = `<template data-each="${node.index}">${renderElement(root, owner, ctx, { row: { index: node.index, item: null } })}</template>`;
+    ctx.templating--;
+  } else {
+    const needs = needsAttr(root, owner, def!, { index: node.index, item: null })?.get("data-stanza-needs");
+    template = `<template data-each="${node.index}" data-row-stanza="${escapeAttr(def!.id)}"${needs ? ` data-stanza-needs="${escapeAttr(needs)}"` : ""}></template>`;
+  }
+  if (ctx.templating) return template;
+  let source: object;
+  if (each.state === "item") {
+    if (!row?.host || !row.item) return template;   // 項目のない行のテンプレート
+    source = row.item;
+  } else {
+    source = owner.states[each.state]!.initial;
+  }
+  const items = each.items(source);
   const keys = new Set<string>();
   const rows = items.map(item => {
     const key = each.key(item);
@@ -136,10 +166,34 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     keys.add(key);
     return renderRow(item as Record<string, unknown>, key);
   });
-  return `<template data-each="${node.index}">${template}</template>${rows.join("")}`;
+  return template + rows.join("");
 }
 
-function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>): string {
+/** 一覧の行に置くスタンザのテンプレートを、1 回だけ作る(項目のない行として描く)。 */
+function stanzaTemplate(def: Def, ctx: Context) {
+  if (ctx.templates.has(def.id)) return;
+  ctx.templates.set(def.id, "");   // 自分自身を置いていても、ここで止まる
+  ctx.templating++;
+  ctx.templates.set(def.id, renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, row: { index: -1, item: null, host: true } }));
+  ctx.templating--;
+}
+
+/**
+ * `条件 && <X />`:<template data-when> に要素を 1 つ書き、条件が true なら続けて描いた要素を置く。
+ * ブラウザでは、条件が変わるたびに複製して置く・外す。置いた要素には data-when-shown が付く。
+ */
+function renderWhen(node: WhenNode, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
+  const current = valueOf(node.condition, owner, row);
+  const extra = new Map([["data-when-shown", ""]]);
+  ctx.templating++;
+  const template = renderElement(node.child, owner, ctx, { placed: new Set(placed), row, extra });
+  ctx.templating--;
+  const open = `<template data-when="${node.condition.path}">${template}</template>`;
+  if (ctx.templating || !current || !current.value) return open;
+  return open + renderElement(node.child, owner, ctx, { placed, row, extra });
+}
+
+function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
   const def = defOf(node.stanza);
   if (def.kind !== "stanza") throw new Error(`${owner.id}: Page は配置できません`);
   if (placed.has(def)) throw new Error(`${owner.id}: ${def.id} を 2 回置いています。同じスタンザは 1 つの親に 1 回だけ置けます`);
@@ -151,15 +205,15 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
   let initial = true;
   if (condition !== undefined) {
     if (!(condition instanceof Binding)) throw new Error(`${owner.id}: active / present には束縛を渡します`);
-    initial = Boolean(valueOf(condition, owner, undefined)!.value);
+    initial = Boolean(valueOf(condition, owner, row)?.value);
   }
   visitDef(def, ctx);
-  const extra = needsAttr(node, owner, def, undefined) ?? new Map<string, string>();
+  const extra = needsAttr(node, owner, def, row) ?? new Map<string, string>();
   if (active) extra.set("data-stanza-active", active.path);
   const html = renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra });
   // active:DOM はいつもある。親が描画のたびに条件を見て、子の振る舞い(connect)を動かしたり止めたりする
   // present:DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
-  if (present) return `<template data-stanza-present="${present.path}">${html}</template>${initial ? html : ""}`;
+  if (present) return `<template data-stanza-present="${present.path}">${html}</template>${initial && !ctx.templating ? html : ""}`;
   return html;
 }
 
@@ -181,7 +235,8 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
     if (value instanceof ActionRef) {
       if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザのアクションを渡しています`);
       if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
-      spec[name] = value.arg ? { action: value.name, arg: value.arg.path } : { action: value.name };
+      // 自分のアクションか、自分が受け取った依存の関数(そのまま子に渡す)
+      spec[name] = { [value.via]: value.name, ...(value.arg ? { arg: value.arg.path } : {}) };
     } else if (info?.kind === "state") {
       if (info.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザの状態を渡しています`);
       spec[name] = { state: info.index };
@@ -231,7 +286,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       if (!(value instanceof ActionRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルを渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
       if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
-      events.push(`${name.slice(2).toLowerCase()}:${value.name}${value.arg ? `=${value.arg.path}` : ""}`);
+      events.push(`${name.slice(2).toLowerCase()}:${value.target}${value.arg ? `=${value.arg.path}` : ""}`);
       continue;
     }
     if (name === "focus") {

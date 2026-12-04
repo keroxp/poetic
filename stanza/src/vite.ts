@@ -164,6 +164,7 @@ export function transformStanza(code: string, file: string, relative: string, fa
   }
 
   const edits: { start: number; end: number; text: string }[] = [];
+  let usesWhen = false;
   walk(program, node => {
     if (!isDefineCall(node)) return;
     const name = allowed.get(node);
@@ -210,7 +211,15 @@ export function transformStanza(code: string, file: string, relative: string, fa
       if (statement.type !== "ExpressionStatement") continue;
       const e = statement.expression as Node;
       if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === locals.get("html")) {
-        checkConditions(e, relative, fail);
+        const whens = checkConditions(e, relative, fail);
+        // `束縛 && <X />` を when(束縛, <X />) にする。条件が束縛なら、実行中に出し入れする
+        for (const logical of whens) {
+          const op = code.indexOf("&&", logical.left.end);
+          edits.push({ start: logical.start, end: logical.start, text: `/* @__PURE__ */ ${WHEN}(` });
+          edits.push({ start: op, end: op + 2, text: "," });
+          edits.push({ start: logical.end, end: logical.end, text: ")" });
+          usesWhen = true;
+        }
         // html(…) の中の呼び出し(rows.map(…)、actions.x.with(…))に純粋の注釈を付ける。意味は変わらない。
         // 付けないと、バンドラはメソッドの呼び出しに副作用があり得るとみなし、行のマークアップを束に残す
         const marked = new Set<number>();
@@ -227,9 +236,12 @@ export function transformStanza(code: string, file: string, relative: string, fa
     }
   });
 
-  edits.sort((a, b) => b.start - a.start);
+  // 同じ位置への挿入は、後に積んだものを内側にする(when( の内側に @__PURE__ の注釈が来るように)
+  const order = new Map(edits.map((edit, i) => [edit, i]));
+  edits.sort((a, b) => b.start - a.start || order.get(b)! - order.get(a)!);
   let out = code;
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  if (usesWhen) out = `import { when as ${WHEN} } from "poetic/stanza/jsx-runtime";\n` + out;
   return out;
 }
 
@@ -253,18 +265,33 @@ function isDefineCall(node: Node | null | undefined): node is Node {
   return node?.type === "CallExpression" && node.callee?.type === "Identifier" && (node.callee.name === "Stanza" || node.callee.name === "Page");
 }
 
-/** html(…) の中で、状態の束縛(xxx.bind.yyy)を条件式に使っていないかを確かめる。 */
-function checkConditions(call: Node, relative: string, fail: (message: string) => never) {
+const WHEN = "__stanzaWhen";
+
+const isBinding = (n: Node) => n.type === "MemberExpression" && n.object?.type === "MemberExpression" && n.object.property?.name === "bind";
+
+/**
+ * html(…) の中の条件式を調べる。`束縛 && <X />` は実行中に出し入れするので、書き換える式として返す。
+ * それ以外の形で束縛を条件に使っていたら(否定、比較、三項演算子、||)、束縛は値ではないのでエラーにする。
+ */
+function checkConditions(call: Node, relative: string, fail: (message: string) => never): Node[] {
+  const whens: Node[] = [];
   walk(call, node => {
+    if (node.type === "LogicalExpression" && node.operator === "&&" && isBinding(node.left)) {
+      const right = node.right.type === "ParenthesizedExpression" ? node.right.expression : node.right;
+      if (right.type !== "JSXElement") fail(`${relative}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
+      whens.push(node);
+      return;
+    }
     const tests = node.type === "LogicalExpression" ? [node.left] : node.type === "ConditionalExpression" ? [node.test] : [];
     for (const test of tests) {
       walk(test, n => {
-        if (n.type === "MemberExpression" && n.object?.type === "MemberExpression" && n.object.property?.name === "bind") {
-          fail(`${relative}: html の中で状態の束縛を条件式に使っています。束縛は値ではないので、条件はいつも成り立ちます。表示は CSS か hidden={…} で、寿命は active / present で書きます`);
+        if (isBinding(n)) {
+          fail(`${relative}: html の中で状態の束縛を条件式に使っています。条件で出し入れするときは「束縛 && <X />」と、束縛をそのまま左に書きます(否定や比較は useDerive で値にします)`);
         }
       });
     }
   });
+  return whens;
 }
 
 function walk(node: unknown, visit: (node: Node) => void) {
