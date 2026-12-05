@@ -1,7 +1,7 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type PlaceProps, type RefMarker, type StanzaValue } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type RefMarker, type StanzaValue } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -17,8 +17,8 @@ export interface ElementNode {
 export interface PlaceNode {
   readonly kind: "place";
   readonly stanza: StanzaValue<unknown>;
-  /** active と、子の props に渡す値 */
-  readonly props: PlaceProps & Record<string, unknown>;
+  /** 子の props と ref に渡す値 */
+  readonly props: Record<string, unknown>;
   /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
   readonly when?: Binding<boolean>;
   /** 子の差し込み口(<Slot />)に描く中身。持ち主は置いた側 */
@@ -90,7 +90,8 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
   }
   if (typeof type === "function") {
     if ("present" in rest) throw new Error("present はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
-    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps & Record<string, unknown>, children: flatten(children) };
+    if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
+    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest, children: flatten(children) };
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }

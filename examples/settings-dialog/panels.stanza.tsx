@@ -3,29 +3,29 @@ import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
 /**
- * 一般のパネル。active で置かれ、タブを開いている間だけ connect が動く。
- * 開いている秒数を数えるタイマーは、閉じると signal で止まる。
+ * タブを開くたびに秒数を 0 から数える。開いた累計は親が持つ。
  */
-export const GeneralPanel = Stanza(({ useState, html, css, connect }) => {
-  const [state, actions] = useState({ seconds: 0, activations: 0 }, {
-    activated: st => ({ seconds: 0, activations: st.activations + 1 }),
-    tick: st => ({ ...st, seconds: st.seconds + 1 }),
+export const GeneralPanel = Stanza(({ props, useState, html, css, connect }: StanzaTools<{
+  visits: number;
+  visit: () => void;
+}>) => {
+  const [state, actions] = useState({ seconds: 0 }, {
+    tick: st => ({ seconds: st.seconds + 1 }),
   });
 
   html(
     <section class="panel general-panel" aria-label="一般">
       <h2>一般</h2>
       <p>このタブを開いてから <output>{state.bind.seconds}</output> 秒(タブを開いている間だけ数える)</p>
-      <p>有効になった回数: <output>{state.bind.activations}</output></p>
+      <p>開いた回数: <output>{props.bind.visits}</output></p>
     </section>
   );
 
   css`output { font-variant-numeric: tabular-nums; font-weight: 600; }`;
 
   connect(({ use, signal }) => {
-    const live = use(actions);
-    live.activated();
-    const timer = setInterval(live.tick, 1000);
+    use(props).visit();
+    const timer = setInterval(use(actions).tick, 1000);
     signal.addEventListener("abort", () => clearInterval(timer), { once: true });
   });
 });
@@ -149,15 +149,17 @@ export const ShortcutRow = Stanza(({ props, useState, html, css, connect }: Stan
 /**
  * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
  */
-export const ShortcutsPanel = Stanza(({ useState, useEach, html, css }) => {
-  const [state, actions] = useState(model.initialShortcuts, model.shortcutActions);
-  const rows = useEach(state, st => st.shortcuts, s => s.id);
+export const ShortcutsPanel = Stanza(({ props, useEach, html, css }: StanzaTools<{
+  shortcuts: model.Shortcut[];
+  setCombo: ShortcutRowProps["setCombo"];
+}>) => {
+  const rows = useEach(props, p => p.shortcuts, s => s.id);
 
   html(
     <section class="panel shortcuts-panel" aria-label="ショートカット">
       <h2>ショートカット</h2>
       <ul class="shortcuts">
-        {rows.map(row => <ShortcutRow id={row.bind.id} label={row.bind.label} combo={row.bind.combo} setCombo={actions.setCombo} />)}
+        {rows.map(row => <ShortcutRow id={row.bind.id} label={row.bind.label} combo={row.bind.combo} setCombo={props.setCombo} />)}
       </ul>
     </section>
   );

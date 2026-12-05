@@ -261,7 +261,7 @@ export type PropsHandle<T> = Live<T> & { readonly kind: "needs" } & {
 };
 
 /**
- * 状態または props から計算した値。`view.bind.x` で束縛する(テキスト、属性、条件、active、.with の引数)。
+ * 状態または props から計算した値。`view.bind.x` で束縛する(テキスト、属性、条件、.with の引数)。
  * connect で use(view) すると get() と subscribe()。subscribe は、描き直した後に値が(浅く比べて)変わったときに呼ばれる。
  */
 export type DeriveHandle<D> = Live<StateView<D>> & {
@@ -372,16 +372,11 @@ export interface StanzaTools<N = {}> extends CommonTools {
 
 export type PageTools = CommonTools;
 
-export interface PlaceProps {
-  /** 状態が true の間だけ、子と子孫の connect / expose を動かす。DOM ごと出し入れするときは {条件 && <X />} と書く */
-  active?: Binding<boolean>;
-}
-
 /**
  * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
- * 置き場所の属性は、active と、子が props で受け取る依存(N)。
+ * 置き場所では ref と、子が props で受け取る依存(N)を渡せる。
  */
-export type StanzaValue<A, N = {}> = ((props: PlaceProps & NeedsProps<N> & {
+export type StanzaValue<A, N = {}> = ((props: NeedsProps<N> & {
   /** このインスタンスを指す参照(useRef(X))。同じスタンザを何か所に置くときに区別する */
   ref?: StanzaRef<A>;
   /** 差し込み口(<Slot />)に描く中身。持ち主は書いた側 */

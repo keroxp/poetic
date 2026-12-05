@@ -3,14 +3,33 @@
 export type Tab = "general" | "appearance" | "shortcuts";
 export type Mode = "light" | "dark";
 
+export interface Shortcut {
+  id: string;
+  label: string;
+  combo: string;
+}
+
 export interface SettingsState {
   open: boolean;
   tab: Tab;
   mode: Mode;
   fontSize: number;
+  generalVisits: number;
+  shortcuts: Shortcut[];
 }
 
-export const initial: SettingsState = { open: false, tab: "general", mode: "light", fontSize: 16 };
+export const initial: SettingsState = {
+  open: false,
+  tab: "general",
+  mode: "light",
+  fontSize: 16,
+  generalVisits: 0,
+  shortcuts: [
+    { id: "toggle", label: "サイドバーを開閉", combo: "Mod+B" },
+    { id: "search", label: "検索", combo: "Mod+K" },
+    { id: "save", label: "保存", combo: "Mod+S" },
+  ],
+};
 
 export const open = (st: SettingsState): SettingsState => ({ ...st, open: true });
 export const close = (st: SettingsState): SettingsState => (st.open ? { ...st, open: false } : st);
@@ -19,46 +38,24 @@ export const showAppearance = (st: SettingsState): SettingsState => ({ ...st, ta
 export const showShortcuts = (st: SettingsState): SettingsState => ({ ...st, tab: "shortcuts" });
 export const setMode = (st: SettingsState, mode: Mode): SettingsState => ({ ...st, mode });
 export const setFontSize = (st: SettingsState, fontSize: number): SettingsState => ({ ...st, fontSize });
+export const visitGeneral = (st: SettingsState): SettingsState => ({ ...st, generalVisits: st.generalVisits + 1 });
+export const setCombo = (st: SettingsState, id: string, combo: string): SettingsState => ({
+  ...st,
+  shortcuts: st.shortcuts.map(s => (s.id === id ? { ...s, combo } : s)),
+});
 
 /** 設定の状態の遷移。スタンザは useState(initial, actions) で使う。 */
-export const actions = { open, close, showGeneral, showAppearance, showShortcuts, setMode, setFontSize };
+export const actions = { open, close, showGeneral, showAppearance, showShortcuts, setMode, setFontSize, visitGeneral, setCombo };
 
 /** マークアップに写す派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */
 export const view = (st: SettingsState) => ({
   isGeneral: st.tab === "general",
   isAppearance: st.tab === "appearance",
   isShortcuts: st.tab === "shortcuts",
-  generalActive: st.open && st.tab === "general",
-  appearanceActive: st.open && st.tab === "appearance",
-  shortcutsActive: st.open && st.tab === "shortcuts",
+  generalOpen: st.open && st.tab === "general",
+  appearanceOpen: st.open && st.tab === "appearance",
+  shortcutsOpen: st.open && st.tab === "shortcuts",
 });
-
-// ---- ショートカット ----
-
-export interface Shortcut {
-  id: string;
-  label: string;
-  combo: string;
-}
-
-export interface ShortcutsState {
-  shortcuts: Shortcut[];
-}
-
-export const initialShortcuts: ShortcutsState = {
-  shortcuts: [
-    { id: "toggle", label: "サイドバーを開閉", combo: "Mod+B" },
-    { id: "search", label: "検索", combo: "Mod+K" },
-    { id: "save", label: "保存", combo: "Mod+S" },
-  ],
-};
-
-export const setCombo = (st: ShortcutsState, id: string, combo: string): ShortcutsState => ({
-  shortcuts: st.shortcuts.map(s => (s.id === id ? { ...s, combo } : s)),
-});
-
-/** ショートカットの状態の遷移。 */
-export const shortcutActions = { setCombo };
 
 /** キーの組み合わせを文字列にする。修飾キーだけなら null。 */
 export function comboOf(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): string | null {

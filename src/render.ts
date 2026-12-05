@@ -161,7 +161,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   // 行がスタンザなら、行ごとにインスタンスができ、置き場所から props を受け取る
   const def = root.kind === "place" ? defOf(root.stanza) : undefined;
   if (root.kind === "place") {
-    if (root.props.active || root.when) throw new Error(`${owner.id}: 一覧の行のスタンザに active や条件は付けられません(行を出し入れするのは一覧の項目です)`);
+    if (root.when) throw new Error(`${owner.id}: 一覧の行のスタンザに条件は付けられません(行を出し入れするのは一覧の項目です)`);
     if (root.children.some(c => !(typeof c === "string" && c.trim() === ""))) throw new Error(`${owner.id}: 一覧の行のスタンザに子要素は渡せません`);
     visitDef(def!, ctx);
     stanzaTemplate(def!, ctx);
@@ -323,7 +323,6 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
     const slots = countSlots(def.tree);
     if (slots === 0) throw new Error(`${owner.id}: ${def.id} は <Slot /> を持たないので、子要素は渡せません`);
     if (slots > 1) throw new Error(`${def.id}: <Slot /> は 1 つだけ書けます`);
-    if (node.props.active) throw new Error(`${owner.id}: 子要素を渡したスタンザ(${def.id})に active は付けられません(中身の持ち主は置いた側なので、止まる範囲が決まっていません)`);
     if (containsSlot(children)) throw new Error(`${owner.id}: 置いたスタンザの子要素の中に Slot は書けません(差し込み口を先へ渡すことはできません)`);
     ctx.slotOwners.add(owner);
     slotStack.push({ host: def, owner, children, placed, row });
@@ -333,15 +332,11 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
 }
 
 function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
-  const { active } = node.props;
   const condition = node.when;
-  // 条件(&&)は DOM があるか、active は振る舞いが動くか。両方書けば「あるときだけ、さらに条件つきで動く」
-  if (active !== undefined && !(active instanceof Binding)) throw new Error(`${owner.id}: active には束縛を渡します`);
   const initial = condition ? Boolean(valueOf(condition, owner, row)?.value) : true;
   visitDef(def, ctx);
   const needs = needsAttr(node, owner, def, row);
   const extra = needs?.attrs ?? new Map<string, string>();
-  if (active) extra.set("data-stanza-active", active.path);
   const ref = stanzaRefName(node, owner, def);
   if (ref) {
     // 同じ ref を 2 か所に付けると、どちらを指すか決まらない(条件の両側に付けるのは、片方しかないのでよい)
@@ -352,7 +347,6 @@ function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, p
     extra.set("data-stanza-ref", ref);
   }
   const html = withNeeds(def, ctx.templating ? null : needs?.values ?? null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra }));
-  // active:DOM はいつもある。親が描画のたびに条件を見て、子の振る舞い(connect)を動かしたり止めたりする
   // 条件(&&):DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
   if (condition) return `<template data-stanza-when="${condition.path}">${html}</template>${initial && !ctx.templating ? html : ""}`;
   return html;
@@ -376,7 +370,7 @@ function stanzaRefName(node: PlaceNode, owner: Def, def: Def): string | undefine
  * 渡せるのは名前で指せる値だけ:親のアクション、親の状態(読むだけ)、同じ親に置いたスタンザ、文字列・数値・真偽値。
  */
 function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined): { attrs: Map<string, string>; values: Record<string, { value: unknown } | null> } | undefined {
-  const { active: _active, ref: _ref, ...needs } = node.props as Record<string, unknown>;
+  const { ref: _ref, ...needs } = node.props;
   const entries = Object.entries(needs);
   if (!def.needs) {
     if (entries.length) throw new Error(`${owner.id}: ${def.id} は定義関数の引数で props を受け取っていないので、属性(${entries.map(([k]) => k).join("、")})は渡せません`);

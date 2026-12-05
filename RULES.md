@@ -129,7 +129,6 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **条件で出し入れする**:`{state.bind.open && <ul>…</ul>}` と書くと、条件が true の間だけ要素を DOM ごと置く(React と同じ)。右がスタンザでも同じ(`{state.bind.open && <Panel />}`)。DOM ごと出し入れする書き方はこれだけで、`present` 属性はない。
   - `{item.bind.kind.is("image") ? <ImageView /> : <DocView />}` と三項演算子でも書ける(条件と反転した条件の 2 つになる)。片方は `null` でよい。種類が 3 つ以上なら、`.is(…) &&` を並べる。
   - 左(三項演算子の条件)は束縛か、`.is(…)` / `.not()` を付けた束縛だけ。`||` は使えない(ビルドエラー)。
-  - 右のスタンザには `active` も付けられる(DOM があるのは条件の間、動くのはさらに `active` の間):`{item.bind.kind.is("image") && <ImageView active={item.bind.active} />}`。
   - 外すと、中のスタンザのインスタンスは捨てられる。置き直すと初期状態から。
   - 見せる/隠すだけなら、CSS か `hidden={…}` で書く(DOM と状態が残る)。
 - **テキストの束縛**:`<span>{state.bind.x}</span>`。束縛は**要素のただ 1 つの子**にする(他のテキストや要素と並べるとビルドエラー)。
@@ -145,8 +144,8 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
-- **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件、`active` に使える。`connect` で `textContent` を書かない。
-- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` と、子が定義関数の引数で `props` として受け取る依存だけ。子要素(children)は、子が `<Slot />` を持つときだけ渡せる(8 章)。
+- **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件に使える。`connect` で `textContent` を書かない。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref` と、子が定義関数の引数で `props` として受け取る依存だけ。子要素(children)は、子が `<Slot />` を持つときだけ渡せる(8 章)。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 
 ---
@@ -329,7 +328,7 @@ export const Header = Stanza(({ props, html, connect }: StanzaTools<{ sidebar: A
 |---|---|---|
 | 関数 | 自分のアクション(`actions.x`、`actions.x.with(row.bind.id)`)、または自分が受け取った関数(`props.x`。子にそのまま渡す) | その関数を呼ぶ関数 |
 | `StateView<S>` | 自分の状態(`state`) | 読むだけの状態(`get`、`subscribe`) |
-| `Api<typeof X>` | 同じ親に置いたスタンザ(`X`) | その API。止まっている間は `undefined`。依存される側が先に動く |
+| `Api<typeof X>` | 同じ親に置いたスタンザ(`X`) | その API。対象が置かれていない間は `undefined`。依存される側が先に動く |
 | 文字列、数、真偽値、`null` | その値、または自分の束縛(`title={row.bind.title}`、`fontSize={state.bind.fontSize}`、`props.bind.x`) | その値。束縛なら、値が変わったときに子も描き直す |
 | オブジェクト | 自分の束縛(`item={row.value}`、`doc={row.bind.doc}`、`doc={cur.bind.doc}`、`doc={props.bind.doc}`) | そのオブジェクト。子は `props.bind.doc.bind.title` と欄を束縛する |
 
@@ -382,7 +381,7 @@ html(
 - `<Slot />` は `<div data-slot data-slot-owner="置いた側の ID">` になる。書けるのは `class` だけ。中身の並べ方(`display: grid`、`gap`)は、枠がこの要素に書く。
 - `<Slot />` は 1 つのスタンザに 1 つだけ。**条件で出し入れする要素と一覧の行の中には置けない**(出し入れは、置いた側が中身に条件を書くか、枠を条件で置く)。置いたスタンザの children の中にも書けない(差し込み口を先へ渡せない)。どれもビルドエラー。
 - `<Slot />` のないスタンザに子要素を渡すとビルドエラー。`<Slot />` があって子要素を渡さなければ、空の差し込み口になる。
-- children を渡したスタンザに `active` は付けられない(中身の持ち主は置いた側なので、止まる範囲が決まっていない。未決)。条件(`{x && <Card>…</Card>}`)はよい。外すと、中身に置いたスタンザも止まる。
+- children を渡したスタンザも条件つきで置ける(`{x && <Card>…</Card>}`)。外すと、中身に置いたスタンザも止まる。
 - 一覧の行のスタンザ(`rows.map(() => <X>…</X>)`)には子要素を渡せない。
 - 枠の中に枠を入れ子にしてよい。中身はどの深さでも書いた側のもの。
 
@@ -409,7 +408,7 @@ connect(({ use, signal }) => {
 ```
 
 - `useRef(X)` の `ref` は `<X />` にしか付けられない(型エラー)。同じ ref を 2 か所に固定で付けるとビルドエラー(条件の両側に付けるのはよい)。
-- `use(ref)` と `use(rows).ref(key, ref)` は、**いま置かれていて動いているインスタンス**の API を返す。いなければ `undefined`(型も `Api | undefined`)。条件や行の削除で入れ替わるので、取っておかずに使うたびに引く。
+- `use(ref)` と `use(rows).ref(key, ref)` は、**いま置かれているインスタンス**の API を返す。いなければ `undefined`(型も `Api | undefined`)。条件や行の削除で入れ替わるので、取っておかずに使うたびに引く。
 - 一覧の行に付けた ref は `use(rows).ref(key, ref)` で引く。`use(ref)` は例外になる(型では止まらない)。
 - 兄弟に渡すときは `a={draftA}` と ref を渡す。何か所にも置いたスタンザを、スタンザそのもの(`a={Note}`)では渡せない(動き始めるときに例外。型とビルドでは止まらない)。
 - 子の API はマークアップから呼べない(`onClick` に書けるのはアクションと受け取った関数だけ)。ボタンから子の API を呼ぶときは、ボタンに ref を付けて `connect` で書く。
@@ -424,19 +423,16 @@ connect(({ use, signal }) => {
 
 ---
 
-### 子の寿命:`active`、条件、一覧の行(attach)
+### 子の寿命と条件付きの配置
 
 | 書き方 | DOM | 振る舞い(`connect`、`expose`) | 状態 |
 |---|---|---|---|
 | `<X />` | いつもある | 親と同じ寿命 | 保つ |
-| `<X active={view.bind.flag} />` | いつもある | 条件が true の間だけ。false になると `signal` が中断され、`use(X)` は `undefined`。**子孫もすべて止まる** | 保つ |
 | `{view.bind.flag && <X />}` | 条件が true の間だけ | 条件が true の間だけ | 外すと捨てる。置き直すと初期状態から |
-| `{view.bind.flag && <X active={view.bind.on} />}` | 条件が true の間だけ | 条件と `active` が両方 true の間だけ | 外すと捨てる |
 | `rows.map(() => <X />)` | 行の数だけ | 行ごとのインスタンス | 行ごと |
 
-- 既定は CSS で隠す。`active` は「開いている間だけ購読やタイマーを動かしたい」もの(タブのパネル)に、条件(`&&`)は「隠しても重い・存在するだけで効く・開くたびに初期状態に戻したい」ものに使う。
-- `active` は子孫に伝わる(React の Activity と同じ)。動くのは、自分と祖先の条件がすべて true のときだけ。動かすときは子から、止めるときは親から。
-- `active` が false の間も、DOM の束縛と `onClick` などの操作は動く。止まるのは `connect` と `expose` だけ(未決)。
+- 条件が false になると DOM を外し、子孫の `connect` に渡した `signal` も中断する。あとで表示を戻したときに要る値は、置く側の状態に持ち、属性で渡す。
+- DOM を保ったまま表示を切り替えるときは `hidden` や CSS を使う。
 - **一覧の行に置くスタンザ**も、置き場所の属性で `props` を受け取る。表示などに必要な欄は `rows.map(row => <Row title={row.bind.title} />)`、項目全体が要る場合は `rows.map(row => <TreeNode item={row.value} />)` と書く。属性の型は TypeScript で確認できる。
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `useState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - 操作に行のキーが要るなら、`id={row.bind.id}` と渡し、子で `props.pick.with(props.bind.id)` と書く。置く側で `pick={actions.pick.with(row.bind.id)}` と引数を束縛してもよい。

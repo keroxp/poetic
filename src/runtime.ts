@@ -11,10 +11,6 @@ interface Instance {
   def: Def;
   root: Element;
   signal: AbortSignal;
-  /** 置いた親。active は親から子孫へ伝わる */
-  parent: Instance | undefined;
-  /** 自分の active の条件(なければ true)。動くのは、自分と祖先がすべて true のとき */
-  enabled: boolean;
   /** 最初の描画を終えたか(focus の束縛は、最初の描画では動かさない) */
   mounted: boolean;
   states: StateCell<object>[];
@@ -27,8 +23,6 @@ interface Instance {
   rows: Map<string, object>[];
   /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
   attached: Map<Element, Instance>;
-  /** connect と expose が動いている間の寿命。active が false の間は null */
-  activation: AbortController | null;
   api: unknown;
   /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
   rendering: boolean;
@@ -38,12 +32,6 @@ interface Instance {
   /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
   stop(): void;
-}
-
-interface StartOptions {
-  /** false なら、DOM と状態はあるが connect / expose を動かさない */
-  active?: boolean;
-  parent?: Instance;
 }
 
 const instances = new WeakMap<Element, Instance>();
@@ -128,16 +116,16 @@ function placementOwner(stanzaRoot: Element): Element | null {
   return ownerElement(parent);
 }
 
-function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, options: StartOptions = {}): Instance {
+function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined): Instance {
   const own = new AbortController();
   const inst: Instance = {
     def, root, deps,
     signal: AbortSignal.any([parentSignal, own.signal]),
-    parent: options.parent, enabled: options.active !== false, mounted: false,
+    mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
-    activation: null, api: undefined, rendering: false, dirty: false,
+    api: undefined, rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
-    stop: () => { deactivate(inst); own.abort(); },
+    stop: () => own.abort(),
   };
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
@@ -146,7 +134,10 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   });
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   instances.set(root, inst);
-  inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
+  inst.signal.addEventListener("abort", () => {
+    inst.api = undefined;
+    instances.delete(root);
+  }, { once: true });
 
   // 1. 子を動かす(依存される側を先に)
   // 子の根の要素は自分自身が data-stanza を持つので、親の要素から持ち主をたどる。一覧の行の子(data-key)は描画で動かす
@@ -161,7 +152,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
       if (!childEls.includes(depEl)) throw new Error(`${def.id}: ${childDef.id} に渡したスタンザは、このスタンザに固定で置かれていません`);
       startChild(depEl);   // 依存される側を先に動かす
     });
-    inst.children.set(el, start(childDef, el, inst.signal, resolved, { parent: inst, active: activeAt(inst, el) }));
+    inst.children.set(el, start(childDef, el, inst.signal, resolved));
     visiting.delete(el);
   };
   for (const el of childEls) startChild(el);
@@ -169,10 +160,10 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と条件の子もここで動く
   update(inst);
   inst.mounted = true;
-  if (options.parent) inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
+  inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
 
-  // 3, 4. connect と expose(自分か祖先の active が false なら、true になるまで待つ)
-  if (isEnabled(inst)) activate(inst);
+  // 3, 4. connect と expose は最初の描画後に動かす
+  connectInstance(inst);
   return inst;
 }
 
@@ -268,34 +259,10 @@ function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void 
   return Object.freeze(deps);
 }
 
-/** 自分と祖先の active がすべて true か。 */
-function isEnabled(inst: Instance): boolean {
-  for (let at: Instance | undefined = inst; at; at = at.parent) if (!at.enabled) return false;
-  return true;
-}
-
-/** 子孫(置いた子、条件の子、一覧の行のスタンザ)。 */
-function descendants(inst: Instance): Instance[] {
-  return [...inst.children.values(), ...inst.attached.values()];
-}
-
-/**
- * active を子孫まで揃える(React の Activity と同じく再帰的に止める)。
- * 動かすときは子から(親の connect が子の API を使えるように)、止めるときは親から。
- */
-function syncActive(inst: Instance) {
-  const on = isEnabled(inst);
-  if (!on) deactivate(inst);
-  for (const child of descendants(inst)) syncActive(child);
-  if (on) activate(inst);
-}
-
-/** 振る舞いを動かす:connect を呼び、expose で API を作る。止めると connect の signal が中断され、API は undefined になる。 */
-function activate(inst: Instance) {
-  if (inst.activation || inst.signal.aborted) return;
-  const activation = new AbortController();
-  inst.activation = activation;
-  const signal = AbortSignal.any([inst.signal, activation.signal]);
+/** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
+function connectInstance(inst: Instance) {
+  const { signal } = inst;
+  if (signal.aborted) return;
   userCode(() => {
     for (const connect of inst.def.connects) {
       connect({
@@ -307,13 +274,6 @@ function activate(inst: Instance) {
     }
     if (inst.def.expose) inst.api = inst.def.expose({ use: handle => useIn(inst, handle, "expose") });
   });
-}
-
-function deactivate(inst: Instance) {
-  if (!inst.activation) return;
-  inst.activation.abort();
-  inst.activation = null;
-  inst.api = undefined;
 }
 
 function safeDef(value: unknown): Def | undefined {
@@ -604,7 +564,7 @@ function reconcile(inst: Instance) {
       const child = inst.attached.get(el);
       if (child) { updateIfChanged(child); continue; }
       const childDef = defById(id);
-      const started = start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst });
+      const started = start(childDef, el, inst.signal, resolveDeps(inst, el));
       inst.attached.set(el, started);
     }
   });
@@ -648,7 +608,7 @@ function whens(inst: Instance, scope: Element = inst.root) {
       for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
         if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
         const childDef = defById(childEl.getAttribute("data-stanza")!);
-        inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst, active: activeAt(inst, childEl) }));
+        inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl)));
       }
       whens(inst, el);
     } else if (!want && shown) {
@@ -659,20 +619,11 @@ function whens(inst: Instance, scope: Element = inst.root) {
 }
 
 /**
- * active と条件(&&):条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。
+ * 条件(&&)を見て、子のスタンザを DOM ごと置く・外す。
  * 置いた子の差し込み口に自分の中身(children)があれば、その中のスタンザと条件もここで動かす。置いたら true を返す(中身の束縛を描き直す)。
  */
 function lifecycle(inst: Instance): boolean {
   let placed = false;
-  for (const el of ownedStanzas(inst.root)) {
-    const condition = el.getAttribute("data-stanza-active");
-    const child = condition === null ? undefined : instances.get(el);
-    if (!child) continue;
-    const enabled = Boolean(valueAt(inst, el, condition!));
-    if (child.enabled === enabled) continue;
-    child.enabled = enabled;
-    syncActive(child);
-  }
   for (const template of owned(inst.root, "template[data-stanza-when]") as HTMLTemplateElement[]) {
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
     const next = template.nextElementSibling;
@@ -682,28 +633,20 @@ function lifecycle(inst: Instance): boolean {
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
-      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, active: activeAt(inst, el) }));
+      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
       // 差し込み口の中身にある、自分が置いたスタンザと条件
       for (const childEl of el.querySelectorAll("[data-stanza]")) {
         if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
-        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst, active: activeAt(inst, childEl) }));
+        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl)));
       }
       whens(inst, el);
       placed = true;
     } else if (!want && current) {
       stopInside(inst, next!);   // 差し込み口の中身に自分が置いたスタンザ
-      current.stop();
       next!.remove();
-      inst.children.delete(next!);
     }
   }
   return placed;
-}
-
-/** 子の根の要素の active の条件(なければ true)。 */
-function activeAt(inst: Instance, el: Element): boolean {
-  const condition = el.getAttribute("data-stanza-active");
-  return condition === null || Boolean(valueAt(inst, el, condition));
 }
 
 /** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */

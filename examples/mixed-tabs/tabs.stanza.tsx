@@ -7,17 +7,19 @@ import * as model from "./tabs-model.ts";
 interface DocNeeds {
   id: string;
   text: string;
+  draft: string;
   chars: number;
-  setText: (change: { id: string; text: string }) => void;
+  setDraft: (change: model.TextChange) => void;
+  setText: (change: model.TextChange) => void;
 }
 
-/** 文書。本文は親の項目から束縛で受け取り(props)、確定したら親に返す。入力中の値はブラウザが持つ */
+/** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
 export const DocView = Stanza(({ props, useRef, html, css, connect }: StanzaTools<DocNeeds>) => {
   const area = useRef("textarea");
 
   html(
     <div class="doc">
-      <textarea ref={area} aria-label="本文">{props.bind.text}</textarea>
+      <textarea ref={area} aria-label="本文">{props.bind.draft}</textarea>
       <p class="meta"><span>{props.bind.chars}</span> 文字(確定した本文)</p>
     </div>
   );
@@ -29,31 +31,32 @@ export const DocView = Stanza(({ props, useRef, html, css, connect }: StanzaTool
 
   connect(({ use, signal }) => {
     const field = use(area);
-    const save = () => {
-      const d = use(props);
-      if (field.value !== d.text) d.setText({ id: d.id, text: field.value });
-    };
-    field.addEventListener("change", save, { signal });
+    const doc = use(props);
+    field.addEventListener("input", () => {
+      if (field.value !== doc.draft) doc.setDraft({ id: doc.id, text: field.value });
+    }, { signal });
+    field.addEventListener("change", () => {
+      if (field.value !== doc.text || field.value !== doc.draft) doc.setText({ id: doc.id, text: field.value });
+    }, { signal });
   });
 });
 
 interface ImageNeeds {
   src: string;
   title: string;
+  zoomed: boolean;
+  toggles: number;
+  toggle: () => void;
 }
 
-/** 画像。拡大はインスタンスごとの状態。z キーで拡大を切り替える(見えていないタブでは active で止める) */
-export const ImageView = Stanza(({ props, useState, html, css, connect }: StanzaTools<ImageNeeds>) => {
-  const [state, actions] = useState({ zoomed: false, toggles: 0 }, {
-    toggle: s => ({ zoomed: !s.zoomed, toggles: s.toggles + 1 }),
-  });
-
+/** 画像。拡大状態は親が持つ。画像を置いている間だけ z キーを受け取る。 */
+export const ImageView = Stanza(({ props, html, css, connect }: StanzaTools<ImageNeeds>) => {
   html(
-    <figure class="image" data-zoomed={state.bind.zoomed}>
+    <figure class="image" data-zoomed={props.bind.zoomed}>
       <img src={props.bind.src} alt={props.bind.title} />
       <figcaption>
-        <button type="button" onClick={actions.toggle}>拡大 / 縮小(z)</button>
-        <span class="count">切り替えた回数: <b>{state.bind.toggles}</b></span>
+        <button type="button" onClick={props.toggle}>拡大 / 縮小(z)</button>
+        <span class="count">切り替えた回数: <b>{props.bind.toggles}</b></span>
       </figcaption>
     </figure>
   );
@@ -67,9 +70,9 @@ export const ImageView = Stanza(({ props, useState, html, css, connect }: Stanza
   `;
 
   connect(({ use, signal }) => {
-    const live = use(actions);
+    const { toggle } = use(props);
     window.addEventListener("keydown", event => {
-      if (event.key === "z" && !(event.target instanceof HTMLTextAreaElement)) live.toggle();
+      if (event.key === "z" && !(event.target instanceof HTMLTextAreaElement)) toggle();
     }, { signal });
   });
 });
@@ -99,28 +102,35 @@ export const SettingsView = Stanza(({ props, html, css }: StanzaTools<SettingsNe
 
 // ---- タブの行 ----
 
-interface BodyProps extends Omit<model.TabView, "active"> {
-  selected: boolean;
+interface BodyProps extends model.TabView {
   fontSize: number;
-  setText: (change: { id: string; text: string }) => void;
+  setDraft: (change: model.TextChange) => void;
+  setText: (change: model.TextChange) => void;
+  toggleZoom: (id: string) => void;
   fontUp: () => void;
   fontDown: () => void;
 }
 
-/** タブ 1 つの中身。項目の kind で、置くスタンザを選ぶ(項目が変われば、同じ行のまま入れ替わる) */
+/** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
 export const TabBody = Stanza(({ props, html, css }: StanzaTools<BodyProps>) => {
   html(
-    <section class="body" role="tabpanel" hidden={props.bind.selected.not()}>
-      {props.bind.kind.is("doc") && <DocView id={props.bind.id} text={props.bind.text} chars={props.bind.chars} setText={props.setText} />}
-      {props.bind.kind.is("image")
-        ? <ImageView active={props.bind.selected} src={props.bind.src} title={props.bind.title} />
-        : null}
-      {props.bind.kind.is("settings") && <SettingsView fontSize={props.bind.fontSize} fontUp={props.fontUp} fontDown={props.fontDown} />}
-    </section>
+    <div class="body">
+      {props.bind.selected && (
+        <section role="tabpanel">
+          {props.bind.kind.is("doc") && (
+            <DocView id={props.bind.id} text={props.bind.text} draft={props.bind.draft} chars={props.bind.chars} setDraft={props.setDraft} setText={props.setText} />
+          )}
+          {props.bind.kind.is("image") && (
+            <ImageView src={props.bind.src} title={props.bind.title} zoomed={props.bind.zoomed} toggles={props.bind.toggles} toggle={props.toggleZoom.with(props.bind.id)} />
+          )}
+          {props.bind.kind.is("settings") && <SettingsView fontSize={props.bind.fontSize} fontUp={props.fontUp} fontDown={props.fontDown} />}
+        </section>
+      )}
+    </div>
   );
 
   css`
-    :scope { padding: 12px; }
+    :scope > section { padding: 12px; }
   `;
 });
 
@@ -145,7 +155,7 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, write, html, cs
       </div>
       <ul class="strip" role="tablist">
         {strip.map(row => (
-          <li data-kind={row.bind.kind} aria-selected={row.bind.active}>
+          <li data-kind={row.bind.kind} aria-selected={row.bind.selected}>
             <button type="button" role="tab" class="title" onClick={actions.select.with(row.bind.id)}>{row.bind.title}</button>
             <button type="button" class="close" aria-label="閉じる" onClick={actions.close.with(row.bind.id)}>×</button>
           </li>
@@ -158,11 +168,16 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, write, html, cs
             kind={row.bind.kind}
             title={row.bind.title}
             text={row.bind.text}
+            draft={row.bind.draft}
             src={row.bind.src}
+            zoomed={row.bind.zoomed}
+            toggles={row.bind.toggles}
             chars={row.bind.chars}
-            selected={row.bind.active}
+            selected={row.bind.selected}
             fontSize={state.bind.fontSize}
+            setDraft={actions.setDraft}
             setText={actions.setText}
+            toggleZoom={actions.toggleZoom}
             fontUp={actions.fontUp}
             fontDown={actions.fontDown}
           />
