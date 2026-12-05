@@ -240,6 +240,8 @@ function stanzaTemplate(def: Def, ctx: Context) {
  * ブラウザでは、条件が変わるたびに複製して置く・外す。置いた要素には data-when-shown が付く。
  */
 function renderWhen(node: WhenNode, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
+  // 条件で置き直した島は、connect が動き直さないので中身が空のままになる。島を持つスタンザを条件で置く
+  if (containsIsland(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Island は置けません。Island を持つスタンザを条件で置きます({open && <Editor />})`);
   const current = valueOf(node.condition, owner, row);
   const extra = new Map([["data-when-shown", ""]]);
   ctx.templating++;
@@ -248,6 +250,45 @@ function renderWhen(node: WhenNode, owner: Def, ctx: Context, placed: Set<Def>, 
   const open = `<template data-when="${node.condition.path}">${template}</template>`;
   if (ctx.templating || !current || !current.value) return open;
   return open + renderElement(node.child, owner, ctx, { placed, row, extra });
+}
+
+function containsIsland(child: Child): boolean {
+  if (Array.isArray(child)) return child.some(containsIsland);
+  if (!child || typeof child !== "object" || child instanceof Binding) return false;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode;
+  if (node.kind === "element") return Boolean(node.island) || node.children.some(containsIsland);
+  if (node.kind === "when") return containsIsland(node.child);
+  if (node.kind === "each") return containsIsland(node.row);
+  return false;   // 置いたスタンザの中は、そのスタンザの connect が受け持つ
+}
+
+/**
+ * 島:<div data-island data-ref="名前">。中身は書かない(connect で外のライブラリが作る)。
+ * 島そのものの属性も、外のライブラリが書きうるので、束縛とイベントは書けない。
+ */
+function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string; key?: string; extra?: Map<string, string> }): string {
+  if (options.stanza || options.key !== undefined) throw new Error(`${owner.id}: Island はスタンザや一覧の行の根にはできません。要素で包みます`);
+  const attrs = new Map<string, string>([["data-island", ""]]);
+  let ref: RefMarker | undefined;
+  for (const [name, value] of Object.entries(node.props)) {
+    if (name === "ref") {
+      if (!(value instanceof RefMarker) || value.tag !== "island") throw new Error(`${owner.id}: Island の ref には useRef(Island) を渡します`);
+      if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの ref です`);
+      ref = value;
+      continue;
+    }
+    if (name === "style") throw new Error(`${owner.id}: style 属性は書けません。見た目は css で書きます`);
+    if (value instanceof Binding || value instanceof ActionRef || name === "focus" || /^on[A-Z]/.test(name)) {
+      throw new Error(`${owner.id}: Island には束縛もイベントも書けません(${name})。中はランタイムの外なので、connect で受け持ちます`);
+    }
+    if ((typeof value === "object" && value !== null) || typeof value === "function") throw new Error(`${owner.id}: 属性 ${name} に書けない値です`);
+    const text = attrText(name, value);
+    if (text !== null) attrs.set(name, text);
+  }
+  if (!ref) throw new Error(`${owner.id}: Island には ref を付けます(const body = useRef(Island)、<Island ref={body} />)`);
+  attrs.set("data-ref", ref.name);
+  for (const [name, value] of options.extra ?? []) attrs.set(name, value);
+  return `<div${[...attrs].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}></div>`;
 }
 
 function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
@@ -342,6 +383,7 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
 }
 
 function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; isRoot?: boolean; placed?: Set<Def>; row?: Row; key?: string; extra?: Map<string, string> }): string {
+  if (node.island) return renderIsland(node, owner, options);
   // 子を先に書き出す(<html> の属性に、子のチャネルの初期値を集めるため)
   const placed = options.stanza ? new Set<Def>() : options.placed ?? new Set<Def>();
   const row = options.row;

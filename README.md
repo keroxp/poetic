@@ -10,7 +10,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 |---|---|
 | [RULES.md](RULES.md) | スタンザを書く人のための規則 |
 | `src/` | ランタイムと Vite のプラグイン(`import … from "poetic/stanza"`) |
-| `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧) |
+| `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄) |
 | `experiments/porting/` | AI に既存のサンプルを移植させたテストの記録 |
 | `notes/` | 設計のノート。未決は [notes/stanza/open-questions.md](notes/stanza/open-questions.md)、経緯は [notes/stanza/log.md](notes/stanza/log.md)([notes/README.md](notes/README.md)) |
 

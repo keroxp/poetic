@@ -127,6 +127,26 @@ export class RefMarker<T extends string = string> {
   constructor(owner: Def, name: string, tag: T) { this.owner = owner; this.name = name; this.tag = tag; }
 }
 
+// ---- 島 ----
+
+/**
+ * 島:中の DOM をランタイムの外に置く要素。外のライブラリや contenteditable のように、ランタイム以外が構造を作る部分に使う。
+ * `const body = useRef(Island)`、`<Island ref={body} />` と書き、connect で `use(body)` すると生の要素を受け取る。
+ * 中にはランタイムが何も描かず(束縛・イベント・子を書けない)、開発時の見張りも入らない。
+ */
+export const ISLAND = Symbol("poetic.stanza.island");
+/** 島の属性。書けるのは ref と、束縛でない値(class、contenteditable、aria-* など)だけ */
+export interface IslandProps {
+  ref: IslandRef;
+  children?: never;
+  [attribute: string]: string | number | boolean | undefined | IslandRef;
+}
+export type IslandRef = RefMarker<"island"> & Live<HTMLElement>;
+export const Island = Object.assign(
+  (_props: IslandProps): never => { throw new Error("Island は html(…) の中に <Island ref={…} /> と書きます"); },
+  { [ISLAND]: true as const },
+);
+
 // ---- ハンドル ----
 
 /**
@@ -272,6 +292,8 @@ export interface RowsLive {
   /** 行に置いたスタンザ(rows.map(() => <X ref={x} />))の API。止まっているか、行がなければ undefined */
   ref<A>(key: string, ref: StanzaRef<A>): A | undefined;
   /** 行の中の ref の要素 */
+  /** 行の中の島:生の要素 */
+  ref(key: string, ref: IslandRef): HTMLElement | undefined;
   ref<T extends string>(key: string, ref: RefMarker<T>): HandleOf<ElementOf<T>> | undefined;
   /** イベントが起きた行のキー。ref を渡すと、その ref の中で起きたときだけ */
   keyOf(event: Event, ref?: RefMarker): string | undefined;
@@ -332,6 +354,8 @@ interface CommonTools {
   useState<S extends object, F extends Record<string, (state: S, ...args: any[]) => S>>(initial: S, actions: F): readonly [StateHandle<S>, ActionsHandle<F>];
   /** 要素への参照。名前は変数名からプラグインが差し込む。タグ名が型になる */
   useRef<T extends Tag>(tag: T): RefHandle<T>;
+  /** 島への参照:`const body = useRef(Island)`、`<Island ref={body} />`。use(body) は生の要素(中はランタイムの外) */
+  useRef(island: typeof Island): IslandRef;
   /** スタンザのインスタンスへの参照:`const left = useRef(Editor)`、`<Editor ref={left} />`。同じスタンザを何か所に置いても、ref で区別する */
   useRef<S extends { readonly [DEF]: Def }>(stanza: S): StanzaRef<Api<S>>;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
@@ -478,12 +502,12 @@ function createTools(def: Def) {
   function useRef(name: unknown, tag?: unknown) {
     guard("useRef");
     // スタンザへの参照は tag を "stanza:<ID>" にする(定義はまだ動かさない。自分自身を指してもよい)
-    const stanzaId = typeof tag === "function" ? (tag as { [DEF]?: Def })[DEF]?.id : undefined;
-    if (typeof name !== "string" || (typeof tag !== "string" && !stanzaId)) {
+    const stanzaId = typeof tag === "function" && tag !== Island ? (tag as { [DEF]?: Def })[DEF]?.id : undefined;
+    if (typeof name !== "string" || (typeof tag !== "string" && !stanzaId && tag !== Island)) {
       throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") / useRef(Stanza) と、定義関数の最上位で const に代入します`);
     }
     if (name in def.refs) throw new Error(`${def.id}: ref ${name} はもう宣言しています`);
-    const resolved = stanzaId ? `stanza:${stanzaId}` : tag as string;
+    const resolved = tag === Island ? "island" : stanzaId ? `stanza:${stanzaId}` : tag as string;
     def.refs[name] = resolved;
     const marker = new RefMarker(def, name, resolved);
     Object.defineProperty(marker, HANDLE, { value: { kind: "ref", owner: def, name } });

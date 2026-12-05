@@ -84,7 +84,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | 道具 | 書き方 | 意味 |
 |---|---|---|
 | `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
-| `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章) |
+| `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `useNeeds` | `const deps = useNeeds()` | 置き場所の属性で受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。一覧の行に置かれたスタンザは、状態の代わりに `useItem` の項目から作れる(`useEach(item, it => it.children, c => c.path)`) |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。状態の代わりに、項目(`useDerive(item, …)`)、受け取った値(`useDerive(deps, …)`)、共有状態(`useDerive(lib, …)`)からも計算できる。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
@@ -256,6 +256,39 @@ lease.release();                            // 返すと、write が確定した
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
 - 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。
 - **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
+### 島:`Island`
+
+外のライブラリ(コードエディタ、地図、リッチテキスト)や `contenteditable` のように、**ランタイム以外が DOM の構造を作る部分**は、島に置く。
+
+```tsx
+import { Island } from "poetic/stanza";
+
+const body = useRef(Island);
+
+html(
+  <div class="editor">
+    <Island ref={body} class="body" contenteditable="true" role="textbox" aria-label="本文" />
+  </div>
+);
+
+connect(({ use, signal }) => {
+  const el = use(body);                                   // 生の HTMLElement
+  el.innerHTML = sanitize(use(deps).body);                 // 中は自由に書いてよい
+  el.addEventListener("input", () => use(actions).edited(count(el)), { signal });
+  use(save).addEventListener("click", () => use(deps).commit(sanitize(el.innerHTML)), { signal });
+});
+```
+
+- `<Island />` は `<div data-island>` になる。中身はビルドで書かれず、空で始まる。
+- **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作る、`innerHTML` を書く)。島の外の要素は、これまでどおり書いてはいけない。
+- 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーかビルドエラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
+- **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
+- 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`{x && <div>…</div>}`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`{open && <Editor />}`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
+- 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
+- スタンザの `css` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、ページに置く。
+- 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外す。
+- HTML の文字列を表示するだけでも島を使う(束縛はテキストしか書けない)。
+
 - **単発のクリックやキーは `connect` ではなく、アクションと `onClick` で書く。**依存(`useNeeds`)で受け取った関数も `onClick={deps.x}` と書ける。受け取ったスタンザの API を呼ぶ操作は、`connect` のリスナーで書く。
 - 子の DOM に触りたくなったら、子が `expose` した API を呼ぶ。
 - 動く順序:子(依存される側が先)→ 自分の最初の描画 → `connect` → `expose`。

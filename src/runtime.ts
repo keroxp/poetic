@@ -103,10 +103,10 @@ function createState<S extends object>(initial: S, onChange: () => void): StateC
   return cell;
 }
 
-/** root の中で、自分(root のスタンザ)が持つ要素だけを集める。入れ子のスタンザの中は含めない。 */
+/** root の中で、自分(root のスタンザ)が持つ要素だけを集める。入れ子のスタンザと、島(Island)の中は含めない。 */
 function owned(root: Element, selector: string): Element[] {
   const all = [...(root.matches(selector) ? [root] : []), ...root.querySelectorAll(selector)];
-  return all.filter(el => ownerElement(el) === root);
+  return all.filter(el => ownerElement(el) === root && !el.parentElement?.closest("[data-island]"));
 }
 
 function ownerElement(el: Element): Element | null {
@@ -358,6 +358,15 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     case "each": return rowsLive(inst, info.index) as never;
     case "ref": {
       const tag = inst.def.refs[info.name]!;
+      if (tag === "island") {
+        // 島は生の要素を渡す。中はランタイムの外で、外のライブラリが自由に書いてよい
+        if (owned(inst.root, "template[data-each]").some(t => (t as HTMLTemplateElement).content.querySelector(`[data-island][data-ref="${info.name}"]`))) {
+          throw new Error(`${inst.def.id}: 島 ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
+        }
+        const el = owned(inst.root, `[data-island][data-ref="${info.name}"]`)[0];
+        if (!el) throw new Error(`${inst.def.id}: 島 ${info.name} の要素が見つかりません`);
+        return el as never;
+      }
       if (tag.startsWith("stanza:")) {
         // スタンザへの参照:いま置かれていて動いているインスタンスの API。一覧の行に付けた ref は use(rows).ref(key, x) で引く
         if (owned(inst.root, "template[data-row-ref]").some(t => t.getAttribute("data-row-ref") === info.name)) {
@@ -461,6 +470,7 @@ function rowsLive(inst: Instance, index: number): RowsLive {
       }
       const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
         .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
+      if (el && ref.tag === "island") return el as never;   // 島は生の要素
       return (el && handleOf(el)) as never;
     },
     keyOf(event, ref) {
@@ -861,6 +871,7 @@ function report(records: MutationRecord[]) {
   for (const record of records) {
     const target = record.target instanceof Element ? record.target : record.target.parentElement;
     if (!target || target.closest("head")) continue;   // 開発サーバーが足すスタイルなど
+    if (target.closest("[data-island]")) continue;   // 島の中はランタイムの外(外のライブラリや contenteditable が書く)
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
