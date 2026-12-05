@@ -211,13 +211,23 @@ export function transformStanza(code: string, file: string, relative: string, fa
       if (statement.type !== "ExpressionStatement") continue;
       const e = statement.expression as Node;
       if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === locals.get("html")) {
-        const whens = checkConditions(e, relative, fail);
+        const { whens, chooses } = checkConditions(e, relative, fail);
         // `束縛 && <X />` を when(束縛, <X />) にする。条件が束縛なら、実行中に出し入れする
         for (const logical of whens) {
           const op = code.indexOf("&&", logical.left.end);
           edits.push({ start: logical.start, end: logical.start, text: `/* @__PURE__ */ ${WHEN}(` });
           edits.push({ start: op, end: op + 2, text: "," });
           edits.push({ start: logical.end, end: logical.end, text: ")" });
+          usesWhen = true;
+        }
+        // `束縛 ? <A /> : <B />` を choose(束縛, <A />, <B />) にする(when を 2 つ、条件を反転して並べる)
+        for (const conditional of chooses) {
+          const question = code.indexOf("?", conditional.test.end);
+          const colon = code.indexOf(":", conditional.consequent.end);
+          edits.push({ start: conditional.start, end: conditional.start, text: `/* @__PURE__ */ ${CHOOSE}(` });
+          edits.push({ start: question, end: question + 1, text: "," });
+          edits.push({ start: colon, end: colon + 1, text: "," });
+          edits.push({ start: conditional.end, end: conditional.end, text: ")" });
           usesWhen = true;
         }
         // html(…) の中の呼び出し(rows.map(…)、actions.x.with(…))に純粋の注釈を付ける。意味は変わらない。
@@ -241,7 +251,7 @@ export function transformStanza(code: string, file: string, relative: string, fa
   edits.sort((a, b) => b.start - a.start || order.get(b)! - order.get(a)!);
   let out = code;
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
-  if (usesWhen) out = `import { when as ${WHEN} } from "poetic/stanza/jsx-runtime";\n` + out;
+  if (usesWhen) out = `import { when as ${WHEN}, choose as ${CHOOSE} } from "poetic/stanza/jsx-runtime";\n` + out;
   return out;
 }
 
@@ -266,32 +276,47 @@ function isDefineCall(node: Node | null | undefined): node is Node {
 }
 
 const WHEN = "__stanzaWhen";
+const CHOOSE = "__stanzaChoose";
 
-const isBinding = (n: Node) => n.type === "MemberExpression" && n.object?.type === "MemberExpression" && n.object.property?.name === "bind";
+/** `x.bind.y`、または比べた束縛 `x.bind.y.is(…)`、`x.bind.y.not()` */
+const isBinding = (n: Node): boolean =>
+  (n.type === "MemberExpression" && n.object?.type === "MemberExpression" && n.object.property?.name === "bind")
+  || (n.type === "CallExpression" && n.callee?.type === "MemberExpression" && ["is", "not"].includes(n.callee.property?.name) && isBinding(n.callee.object));
+
+const unwrap = (n: Node): Node => (n.type === "ParenthesizedExpression" ? unwrap(n.expression) : n);
+const isMarkup = (n: Node): boolean => {
+  const inner = unwrap(n);
+  return inner.type === "JSXElement" || inner.type === "JSXFragment" || (inner.type === "Literal" && inner.value === null);
+};
 
 /**
  * html(…) の中の条件式を調べる。`束縛 && <X />` は実行中に出し入れするので、書き換える式として返す。
  * それ以外の形で束縛を条件に使っていたら(否定、比較、三項演算子、||)、束縛は値ではないのでエラーにする。
  */
-function checkConditions(call: Node, relative: string, fail: (message: string) => never): Node[] {
+function checkConditions(call: Node, relative: string, fail: (message: string) => never): { whens: Node[]; chooses: Node[] } {
   const whens: Node[] = [];
+  const chooses: Node[] = [];
   walk(call, node => {
-    if (node.type === "LogicalExpression" && node.operator === "&&" && isBinding(node.left)) {
-      const right = node.right.type === "ParenthesizedExpression" ? node.right.expression : node.right;
-      if (right.type !== "JSXElement") fail(`${relative}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
+    if (node.type === "LogicalExpression" && node.operator === "&&" && isBinding(unwrap(node.left))) {
+      if (unwrap(node.right).type !== "JSXElement") fail(`${relative}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
       whens.push(node);
       return;
     }
-    const tests = node.type === "LogicalExpression" ? [node.left] : node.type === "ConditionalExpression" ? [node.test] : [];
+    if (node.type === "ConditionalExpression" && isBinding(unwrap(node.test))) {
+      if (!isMarkup(node.consequent) || !isMarkup(node.alternate)) fail(`${relative}: 束縛 ? A : B の A と B には、要素かスタンザを 1 つ(または null)書きます`);
+      chooses.push(node);
+      return;
+    }
+    const tests = node.type === "LogicalExpression" ? [node.left] : node.type === "ConditionalExpression" ? [node.test] : node.type === "UnaryExpression" || node.type === "BinaryExpression" ? [node] : [];
     for (const test of tests) {
       walk(test, n => {
         if (isBinding(n)) {
-          fail(`${relative}: html の中で状態の束縛を条件式に使っています。条件で出し入れするときは「束縛 && <X />」と、束縛をそのまま左に書きます(否定や比較は useDerive で値にします)`);
+          fail(`${relative}: html の中で状態の束縛を式に使っています。束縛は値ではありません。比べるときは .is(値)、反転は .not() を使い、条件で出し入れするときは「束縛 && <X />」か「束縛 ? <A /> : <B />」と書きます`);
         }
       });
     }
   });
-  return whens;
+  return { whens, chooses };
 }
 
 function walk(node: unknown, visit: (node: Node) => void) {

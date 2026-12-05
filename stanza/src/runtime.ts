@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { defOf, ensureDefined, HANDLE, registry, type Def, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -20,7 +20,8 @@ interface Instance {
   states: StateCell<object>[];
   actions: Record<string, (...args: unknown[]) => void>[];
   deps: Record<string, unknown> | undefined;
-  children: Map<Def, Instance>;
+  /** 固定で置いた子(present と条件の子を含む)。根の要素 → インスタンス。同じスタンザを何度置いてもよい */
+  children: Map<Element, Instance>;
   leases: Set<string>;
   /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
   rows: Map<string, object>[];
@@ -34,6 +35,12 @@ interface Instance {
   /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
   rendering: boolean;
   dirty: boolean;
+  /** useContext で受け取った共有状態(番号 → provide した祖先の状態とアクション) */
+  contexts: { state: StateCell<object>; actions: Record<string, (...args: unknown[]) => void> }[];
+  /** use(derive) で購読された派生の値(前の値と、知らせる先) */
+  derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
+  /** 親から受け取った入力(項目と束縛)の前の値。変わったときだけ描き直す */
+  inputs: unknown[] | undefined;
   stop(): void;
 }
 
@@ -114,8 +121,21 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     parent: options.parent, enabled: options.active !== false, mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
     host: options.host, activation: null, api: undefined, rendering: false, dirty: false,
+    contexts: [], derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stop: () => { deactivate(inst); own.abort(); },
   };
+  // 共有状態は、いちばん近い祖先から引く。変わったら自分を描き直す
+  inst.contexts = def.contexts.map(({ context, reads }) => {
+    for (let at = options.parent; at; at = at.parent) {
+      const provided = at.def.provides.find(p => p.context === context);
+      if (!provided) continue;
+      const state = at.states[provided.state]!;
+      // 値を読まない(アクションだけ使う)なら購読しない。読むなら、変わるたびに描き直す
+      if (reads) state.subscribe(() => update(inst), { signal: inst.signal });
+      return { state, actions: at.actions[provided.actions]! };
+    }
+    throw new Error(`${def.id}: 共有状態 ${context.name} を provide している祖先がありません`);
+  });
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
@@ -129,29 +149,25 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   // 1. 子を動かす(依存される側を先に)
   // 子の根の要素は自分自身が data-stanza を持つので、親の要素から持ち主をたどる。一覧の行の子(data-key)は描画で動かす
   const childEls = ownedStanzas(root).filter(el => !el.hasAttribute("data-key"));
-  const pending = new Map<Def, Element>();
-  for (const el of childEls) pending.set(defById(el.getAttribute("data-stanza")!), el);
-  const visiting = new Set<Def>();
-  const startChild = (childDef: Def): Instance => {
-    if (inst.children.has(childDef)) return inst.children.get(childDef)!;
-    if (visiting.has(childDef)) throw new Error(`${def.id}: 子の依存が循環しています(${childDef.id})`);
-    visiting.add(childDef);
-    const el = pending.get(childDef)!;
-    const resolved = resolveDeps(inst, el, depDef => {
-      if (!pending.has(depDef)) throw new Error(`${def.id}: ${childDef.id} に渡した ${depDef.id} は、このスタンザに置かれていません`);
-      startChild(depDef);   // 依存される側を先に動かす
+  const visiting = new Set<Element>();
+  const startChild = (el: Element): void => {
+    if (inst.children.has(el)) return;
+    const childDef = defById(el.getAttribute("data-stanza")!);
+    if (visiting.has(el)) throw new Error(`${def.id}: 子の依存が循環しています(${childDef.id})`);
+    visiting.add(el);
+    const resolved = resolveDeps(inst, el, depEl => {
+      if (!childEls.includes(depEl)) throw new Error(`${def.id}: ${childDef.id} に渡したスタンザは、このスタンザに固定で置かれていません`);
+      startChild(depEl);   // 依存される側を先に動かす
     });
-    const condition = el.getAttribute("data-stanza-active");
-    const child = start(childDef, el, inst.signal, resolved, { parent: inst, active: condition === null || Boolean(valueAt(inst, el, condition)) });
-    inst.children.set(childDef, child);
-    visiting.delete(childDef);
-    return child;
+    inst.children.set(el, start(childDef, el, inst.signal, resolved, { parent: inst, active: activeAt(inst, el) }));
+    visiting.delete(el);
   };
-  for (const childDef of pending.keys()) startChild(childDef);
+  for (const el of childEls) startChild(el);
 
   // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と present の子もここで動く
   update(inst);
   inst.mounted = true;
+  if (options.parent) inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
 
   // 3, 4. connect と expose(自分か祖先の active が false なら、true になるまで待つ)
   if (isEnabled(inst)) activate(inst);
@@ -169,13 +185,57 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => el.parentElement?.closest("[data-stanza]") === root);
 }
 
-interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; stanza?: string; value?: unknown }
+interface NeedSpec { action?: string; need?: string; context?: [number, string]; arg?: string; state?: number; stanza?: string; ref?: string; bind?: string; value?: unknown }
+
+/** 固定で置いた子のうち、ref={name} の付いたもの。 */
+function childElementByRef(inst: Instance, name: string): Element | undefined {
+  return ownedStanzas(inst.root).find(el => !el.hasAttribute("data-key") && el.getAttribute("data-stanza-ref") === name);
+}
+
+/** 固定で置いた子のうち、スタンザ def のもの。何か所にも置いていれば、どれか決められないので ref を使う。 */
+function childElementByDef(inst: Instance, def: Def): Element | undefined {
+  const found = ownedStanzas(inst.root).filter(el => !el.hasAttribute("data-key") && el.getAttribute("data-stanza") === def.id);
+  if (found.length > 1) throw new Error(`${inst.def.id}: ${def.id} を ${found.length} か所に置いているので、スタンザでは指せません。useRef(${def.id.split("#")[1]}) と ref={…} で指します`);
+  return found[0];
+}
+
+/** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。要素ごとに覚える。 */
+const boundCache = new WeakMap<Element, string[]>();
+function boundNeeds(el: Element): string[] {
+  let names = boundCache.get(el);
+  if (!names) {
+    const text = el.getAttribute("data-stanza-needs");
+    names = text === null ? [] : Object.entries(JSON.parse(text) as Record<string, NeedSpec>).filter(([, need]) => need.bind !== undefined).map(([name]) => name);
+    boundCache.set(el, names);
+  }
+  return names;
+}
+
+/** 子が親から受け取る入力:行の項目の欄と、束縛で受け取った値。浅く比べる。 */
+function inputsOf(child: Instance): unknown[] {
+  const inputs: unknown[] = [];
+  if (child.host) for (const [k, v] of Object.entries(hostItem(child))) inputs.push(k, v);
+  for (const name of boundNeeds(child.root)) inputs.push(child.deps?.[name]);
+  return inputs;
+}
+
+/** 入力が前と変わっていれば描き直す。 */
+function updateIfChanged(child: Instance) {
+  const next = inputsOf(child);
+  const prev = child.inputs;
+  if (prev && prev.length === next.length && prev.every((v, i) => Object.is(v, next[i]))) return;
+  child.inputs = next;
+  update(child);
+}
 
 /** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
-  const fn = target.startsWith("@")
-    ? (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)]
-    : inst.actions.map(a => a[target]).find(Boolean);
+  let fn: unknown;
+  if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
+  else if (target.startsWith("^")) {
+    const dot = target.indexOf(".");
+    fn = inst.contexts[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
+  } else fn = inst.actions.map(a => a[target]).find(Boolean);
   if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
   return fn as (...args: unknown[]) => void;
 }
@@ -184,21 +244,27 @@ function operation(inst: Instance, target: string): (...args: unknown[]) => void
  * 子の根の要素の data-stanza-needs(置き場所の属性)から、子に渡す依存を作る。
  * アクションは呼べる関数、状態は読むだけの実体、スタンザはその API(読むたびに引くので、止まっている間は undefined)。
  */
-function resolveDeps(inst: Instance, el: Element, ensure: (def: Def) => void = () => {}): Record<string, unknown> | undefined {
+function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void = () => {}): Record<string, unknown> | undefined {
   const text = el.getAttribute("data-stanza-needs");
   if (text === null) return undefined;
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of Object.entries(spec)) {
-    if (need.action !== undefined || need.need !== undefined) {
-      const action = operation(inst, need.action ?? `@${need.need}`);
+    if (need.action !== undefined || need.need !== undefined || need.context !== undefined) {
+      const action = operation(inst, need.context ? `^${need.context[0]}.${need.context[1]}` : need.action ?? `@${need.need}`);
       deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
-    } else if (need.stanza !== undefined) {
-      const depDef = defById(need.stanza);
-      ensure(depDef);
-      Object.defineProperty(deps, name, { enumerable: true, get: () => inst.children.get(depDef)?.api });
+    } else if (need.bind !== undefined) {
+      // 親の束縛(props)。読むたびに親のいまの値を引く
+      Object.defineProperty(deps, name, { enumerable: true, get: () => valueAt(inst, el, need.bind!) });
+    } else if (need.stanza !== undefined || need.ref !== undefined) {
+      // 依存されるインスタンス。読むたびに引く(present で入れ替わっても、止まっていれば undefined)
+      const find = () => need.ref !== undefined ? childElementByRef(inst, need.ref) : childElementByDef(inst, defById(need.stanza!));
+      const depEl = find();
+      if (!depEl && need.ref !== undefined && !inst.def.refs[need.ref]) throw new Error(`${inst.def.id}: ref ${need.ref} がありません`);
+      if (depEl) ensure(depEl);
+      Object.defineProperty(deps, name, { enumerable: true, get: () => { const at = find(); return at && inst.children.get(at)?.api; } });
     } else {
       deps[name] = need.value;
     }
@@ -263,11 +329,8 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
   if (!info) {
     const childDef = safeDef(handle);
     if (!childDef) throw new TypeError(`${inst.def.id}: use に渡せない値です`);
-    const child = inst.children.get(childDef);
-    if (!child) {
-      throw new Error(`${inst.def.id}: ${childDef.id} はこのスタンザに置かれていません`);
-    }
-    return child.api as never;
+    const el = childElementByDef(inst, childDef);
+    return (el && inst.children.get(el)?.api) as never;
   }
   if (info.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザ(${info.owner.id})のハンドルを use しています`);
   switch (info.kind) {
@@ -275,9 +338,34 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
     case "item": return { get: () => hostItem(inst) } as never;
+    case "context": {
+      const { state, actions } = inst.contexts[info.index]!;
+      return Object.freeze({ get: state.get, subscribe: state.subscribe, actions }) as never;
+    }
+    case "derive": {
+      const cell = inst.derived[info.index]!;
+      return Object.freeze({
+        get: () => deriveAt(inst, info.index),
+        subscribe(listener: (value: object) => void, options?: { signal?: AbortSignal }) {
+          if (cell.last === undefined) cell.last = deriveAt(inst, info.index);
+          cell.listeners.add(listener);
+          const off = () => { cell.listeners.delete(listener); };
+          options?.signal?.addEventListener("abort", off, { once: true });
+          return off;
+        },
+      }) as never;
+    }
     case "each": return rowsLive(inst, info.index) as never;
     case "ref": {
       const tag = inst.def.refs[info.name]!;
+      if (tag.startsWith("stanza:")) {
+        // スタンザへの参照:いま置かれていて動いているインスタンスの API。一覧の行に付けた ref は use(rows).ref(key, x) で引く
+        if (owned(inst.root, "template[data-row-ref]").some(t => t.getAttribute("data-row-ref") === info.name)) {
+          throw new Error(`${inst.def.id}: ref ${info.name} は一覧の行に付いています。use(rows).ref(key, ${info.name}) で引きます`);
+        }
+        const el = childElementByRef(inst, info.name);
+        return (el && inst.children.get(el)?.api) as never;
+      }
       // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く
       for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
         const inRow = [...template.content.querySelectorAll(`[data-ref="${info.name}"]`)].some(el => !el.closest("[data-stanza]"));
@@ -330,6 +418,8 @@ function handleOf(el: Element): ElementHandle {
   });
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     property("value", true);
+    property("selectionStart", false);
+    property("selectionEnd", false);
     handle.select = () => el.select();
     handle.setSelectionRange = (start: number | null, end: number | null, direction?: "forward" | "backward" | "none") => el.setSelectionRange(start, end, direction);
   }
@@ -361,13 +451,17 @@ function rowsLive(inst: Instance, index: number): RowsLive {
       const el = rowElement(key);
       return el && handleOf(el);
     },
-    ref(key, ref) {
+    ref(key: string, ref: RefMarker): never {
       checkRef(ref);
       const row = rowElement(key);
-      if (!row) return undefined;
+      if (!row) return undefined as never;
+      if (ref.tag.startsWith("stanza:")) {
+        if (row.getAttribute("data-stanza-ref") !== ref.name) throw new Error(`${inst.def.id}: 一覧の行に ref ${ref.name} は付いていません`);
+        return inst.attached.get(row)?.api as never;
+      }
       const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
         .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
-      return el && handleOf(el) as never;
+      return (el && handleOf(el)) as never;
     },
     keyOf(event, ref) {
       if (ref) checkRef(ref);
@@ -409,7 +503,34 @@ function update(inst: Instance) {
     inst.rendering = false;
   }
   flushFocus();
+  if (import.meta.env.DEV) renders[inst.def.id] = (renders[inst.def.id] ?? 0) + 1;
   for (const state of inst.states) if (state.changed) state.notify();
+  // 購読された派生の値は、浅く比べて変わったときだけ知らせる
+  inst.derived.forEach((cell, index) => {
+    if (!cell.listeners.size) return;
+    const next = deriveAt(inst, index);
+    if (cell.last && shallowEqual(cell.last, next)) return;
+    cell.last = next;
+    for (const listener of [...cell.listeners]) userCode(() => listener(next));
+  });
+}
+
+function shallowEqual(a: object, b: object): boolean {
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every(k => Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** 一覧と派生の値の出どころの、いまの値。 */
+function sourceAt(inst: Instance, source: Source): object {
+  if (typeof source === "number") return inst.states[source]!.get();
+  if (source === "item") return hostItem(inst);
+  if (source === "needs") return inst.deps ?? {};
+  return inst.contexts[Number(source.slice(1))]!.state.get();
+}
+
+function deriveAt(inst: Instance, index: number): object {
+  const derive = inst.def.derives[index]!;
+  return derive.fn(sourceAt(inst, derive.state));
 }
 
 function flushFocus() {
@@ -435,7 +556,7 @@ function reconcile(inst: Instance) {
     const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
     // 一覧が「条件 && <X />」の中にあって、いまは置かれていない
     if (!template) { inst.rows[index] = new Map(); return; }
-    const items = each.items(each.state === "item" ? hostItem(inst) : inst.states[each.state]!.get());
+    const items = each.items(sourceAt(inst, each.state));
     const rows = new Map<string, object>();
     for (const item of items) {
       const key = each.key(item);
@@ -448,6 +569,7 @@ function reconcile(inst: Instance) {
     const rowStanza = template.getAttribute("data-row-stanza");
     const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
     const needs = template.getAttribute("data-stanza-needs");
+    const rowRef = template.getAttribute("data-row-ref");
     const existing = new Map<string, Element>();
     for (const el of container.children) {
       const key = el.getAttribute("data-key");
@@ -461,6 +583,7 @@ function reconcile(inst: Instance) {
         el = (source.content.firstElementChild!.cloneNode(true)) as Element;
         el.setAttribute("data-key", key);
         if (needs !== null) el.setAttribute("data-stanza-needs", needs);
+        if (rowRef !== null) el.setAttribute("data-stanza-ref", rowRef);
         container.insertBefore(el, cursor.nextSibling);
       } else if (cursor.nextElementSibling !== el) {
         // moveBefore は要素の状態(フォーカスなど)を保ったまま動かす。ない環境では insertBefore
@@ -480,9 +603,10 @@ function reconcile(inst: Instance) {
       const id = el.getAttribute("data-stanza");
       if (key === null || id === null) continue;
       const child = inst.attached.get(el);
-      if (child) { update(child); continue; }
+      if (child) { updateIfChanged(child); continue; }
       const childDef = defById(id);
-      inst.attached.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, host: { parent: inst, index, key } }));
+      const started = start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, host: { parent: inst, index, key } });
+      inst.attached.set(el, started);
     }
   });
 }
@@ -504,8 +628,8 @@ function stopInside(inst: Instance, el: Element) {
   for (const [rowEl, child] of inst.attached) {
     if (el.contains(rowEl)) { child.stop(); inst.attached.delete(rowEl); }
   }
-  for (const [childDef, child] of inst.children) {
-    if (el.contains(child.root)) { child.stop(); inst.children.delete(childDef); }
+  for (const [childEl, child] of inst.children) {
+    if (el.contains(childEl)) { child.stop(); inst.children.delete(childEl); }
   }
 }
 
@@ -525,7 +649,7 @@ function whens(inst: Instance, scope: Element = inst.root) {
       for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
         if (!childEl.hasAttribute("data-stanza") || childEl.parentElement?.closest("[data-stanza]") !== inst.root || childEl.hasAttribute("data-key")) continue;
         const childDef = defById(childEl.getAttribute("data-stanza")!);
-        inst.children.set(childDef, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst }));
+        inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst, active: activeAt(inst, childEl) }));
       }
       whens(inst, el);
     } else if (!want && shown) {
@@ -555,13 +679,19 @@ function lifecycle(inst: Instance) {
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
-      inst.children.set(childDef, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst }));
+      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, active: activeAt(inst, el) }));
     } else if (!want && current) {
       current.stop();
       next!.remove();
-      inst.children.delete(childDef);
+      inst.children.delete(next!);
     }
   }
+}
+
+/** 子の根の要素の active の条件(なければ true)。 */
+function activeAt(inst: Instance, el: Element): boolean {
+  const condition = el.getAttribute("data-stanza-active");
+  return condition === null || Boolean(valueAt(inst, el, condition));
 }
 
 function hostItem(inst: Instance): object {
@@ -571,21 +701,28 @@ function hostItem(inst: Instance): object {
   return item;
 }
 
-/** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。 */
+/** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */
 function valueAt(inst: Instance, el: Element, path: string): unknown {
-  const [source, key] = path.split(".") as [string, string];
-  if (source === "i") return (hostItem(inst) as Record<string, unknown>)[key];
-  if (source.startsWith("d")) {
-    const derive = inst.def.derives[Number(source.slice(1))]!;
-    return (derive.fn(inst.states[derive.state]!.get()) as Record<string, unknown>)[key];
+  const parsed = parsePath(path);
+  return applyTest(parsed, rawValueAt(inst, el, parsed.source, parsed.key, path));
+}
+
+function rawValueAt(inst: Instance, el: Element, source: string, key: string, path: string): unknown {
+  if (source === "n") {
+    const dot = key.indexOf(".");
+    const value = inst.deps?.[dot < 0 ? key : key.slice(0, dot)];
+    return dot < 0 ? value : dig(value, key.slice(dot + 1));
   }
+  if (source === "i") return dig(hostItem(inst), key);
+  if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
+  if (source.startsWith("c")) return dig(inst.contexts[Number(source.slice(1))]!.state.get(), key);
   if (source.startsWith("r")) {
     const row = el.closest("[data-key]");
     const item = row && inst.rows[Number(source.slice(1))]?.get(row.getAttribute("data-key")!);
     if (!item) throw new Error(`${inst.def.id}: 行の項目が見つかりません(${path})`);
-    return (item as Record<string, unknown>)[key];
+    return dig(item, key);
   }
-  return (inst.states[Number(source)]!.get() as Record<string, unknown>)[key];
+  return dig(inst.states[Number(source)]!.get(), key);
 }
 
 function render(inst: Instance) {
@@ -621,6 +758,8 @@ function render(inst: Instance) {
     }
   }
   lifecycle(inst);
+  // 親の束縛を受け取っている子は、その値が変わったときだけ描き直す(一覧の行の子は reconcile が見ている)
+  for (const child of inst.children.values()) if (boundNeeds(child.root).length) updateIfChanged(child);
 }
 
 /** focus の束縛の、前の値。 */
@@ -659,6 +798,8 @@ function delegate(signal: AbortSignal) {
   };
   scan(document);
   for (const type of types) {
+    // 泡立たないイベント(focus、blur、mouseenter など)は、document まで上がってこないので捕獲で受ける
+    const capture = NON_BUBBLING.has(type);
     document.addEventListener(type, event => {
       for (let el = event.target as Element | null; el; el = el.parentElement) {
         const entry = el.getAttribute("data-on")?.split(" ").find(e => e.startsWith(type + ":"));
@@ -666,15 +807,19 @@ function delegate(signal: AbortSignal) {
         const owner = ownerElement(el);
         const inst = owner && instances.get(owner);
         if (!inst) return;
-        const [name, arg] = entry.slice(type.length + 1).split("=") as [string, string | undefined];
+        const spec = entry.slice(type.length + 1);
+        const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
+        const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
         const action = operation(inst, name);
         if (arg) action(valueAt(inst, el, arg));
         else action();
         return;
       }
-    }, { signal });
+    }, { signal, capture });
   }
 }
+
+const NON_BUBBLING = new Set(["focus", "blur", "mouseenter", "mouseleave", "pointerenter", "pointerleave", "load", "error", "scroll", "toggle", "invalid"]);
 
 // ---- 開発時の見張り ----
 // DOM を書いてよいのはランタイムの描き直しだけ。それ以外の変化(connect の中で属性やテキストを書くなど)を見つけて知らせ、
@@ -684,11 +829,13 @@ let observer: MutationObserver | null = null;
 /** ランタイムが書いている最中の深さ。0 のときの変化は、ランタイム以外のもの */
 let depth = 0;
 const violations: Record<string, number> = {};
+/** スタンザごとの描き直しの回数(開発時だけ) */
+const renders: Record<string, number> = {};
 
 function watch(signal: AbortSignal) {
   observer = new MutationObserver(report);
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-  (globalThis as { __stanza?: unknown }).__stanza = { violations };
+  (globalThis as { __stanza?: unknown }).__stanza = { violations, renders };
   signal.addEventListener("abort", () => { observer?.disconnect(); observer = null; }, { once: true });
 }
 

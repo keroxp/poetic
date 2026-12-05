@@ -1,4 +1,4 @@
-# stanza の書き方(PoC 2 まで)
+# stanza の書き方
 
 stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位である。Vite のプラグインがファイルを HTML、CSS、ブラウザ向けの JS に分ける。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
 
@@ -87,7 +87,9 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章) |
 | `useNeeds` | `const deps = useNeeds()` | 置き場所の属性で受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。一覧の行に置かれたスタンザは、状態の代わりに `useItem` の項目から作れる(`useEach(item, it => it.children, c => c.path)`) |
-| `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章) |
+| `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。状態の代わりに、項目(`useDerive(item, …)`)、受け取った値(`useDerive(deps, …)`)、共有状態(`useDerive(lib, …)`)からも計算できる。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
+| `useContext` | `const lib = useContext(libraryContext)` | いちばん近い祖先が `provide` した共有状態を受け取る(8 章) |
+| `provide` | `provide(libraryContext, state, actions)` | 自分の状態とアクションを、子孫に共有状態として渡す(8 章) |
 | `useItem` | `const item = useItem<Shortcut>()` | 一覧の行に置かれたスタンザが、その行の項目を受け取る(8 章) |
 | `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
@@ -95,7 +97,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `connect` | `connect(({ use, signal, borrow, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 | `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
 
-書く順序:ハンドル(`useItem` → `useState` → `useDerive` → `useRef` → `useEach` → `useNeeds`)→ `write` → `html` → `css` → `connect` → `return expose`。
+書く順序:ハンドル(`useItem` → `useContext` → `useState` → `useDerive` → `useRef` → `useEach` → `useNeeds`)→ `provide` → `write` → `html` → `css` → `connect` → `return expose`。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
@@ -123,11 +125,14 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`tabindex`、`aria-*`)。
 - 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
 - **`style` 属性は書けない。**見た目は `css` に、値はチャネルで渡す。
-- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。置き場所で受け取った関数(`useNeeds`)も同じように書ける:`onClick={deps.select.with(item.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。
+- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。置き場所で受け取った関数(`useNeeds`)も同じように書ける:`onClick={deps.select.with(item.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
+- **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー、`!` はビルドエラー)。`x.bind.kind.is("doc")` で等しいか、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `useDerive` で値にする。
 - **条件で出し入れする**:`{state.bind.open && <ul>…</ul>}` と書くと、条件が true の間だけ要素を DOM ごと置く(React と同じ)。右がスタンザなら `<X present={…} />` と同じ。
-  - 左は束縛そのもの(`x.bind.y`)だけ。否定や比較は `useDerive` で真偽値にしてから書く。三項演算子と `||` はまだ使えない(ビルドエラー)。
+  - `{item.bind.kind.is("image") ? <ImageView /> : <DocView />}` と三項演算子でも書ける(条件と反転した条件の 2 つになる)。片方は `null` でよい。種類が 3 つ以上なら、`.is(…) &&` を並べる。
+  - 左(三項演算子の条件)は束縛か、`.is(…)` / `.not()` を付けた束縛だけ。`||` は使えない(ビルドエラー)。
+  - 右のスタンザには `active` も付けられる(DOM があるのは条件の間、動くのはさらに `active` の間):`{item.bind.kind.is("image") && <ImageView active={item.bind.active} />}`。
   - 外すと、中のスタンザのインスタンスは捨てられる。置き直すと初期状態から。
   - 見せる/隠すだけなら、CSS か `hidden={…}` で書く(DOM と状態が残る)。
 - **テキストの束縛**:`<span>{state.bind.x}</span>`。束縛は**要素のただ 1 つの子**にする(他のテキストや要素と並べるとビルドエラー)。
@@ -144,7 +149,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、`active` / `present` に使える。`connect` で `textContent` を書かない。
-- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザは 1 つの親に 1 回だけ置ける。子に渡せる属性は `active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素は渡せない(8 章)。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素は渡せない。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 
 ---
@@ -238,7 +243,7 @@ lease.release();                            // 返すと、write が確定した
 | 取っ手 | 操作 |
 |---|---|
 | すべての要素 | `addEventListener`(`signal` 必須)、`focus`、`blur`、`scrollIntoView`、`getBoundingClientRect`、`setPointerCapture` / `releasePointerCapture` / `hasPointerCapture`、`contains` |
-| `input`、`textarea` | 上に加えて `value`、`select()`、`setSelectionRange()`(`input` は `checked` も) |
+| `input`、`textarea` | 上に加えて `value`、`selectionStart` / `selectionEnd`(読むだけ)、`select()`、`setSelectionRange()`(`input` は `checked` も) |
 | `select` | 上に加えて `value` |
 | `dialog` | 上に加えて `showModal()`、`close()`、`open`(読むだけ) |
 
@@ -284,17 +289,82 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 | 関数 | 自分のアクション(`actions.x`、`actions.x.with(row.bind.id)`)、または自分が受け取った関数(`deps.x`。子にそのまま渡す) | その関数を呼ぶ関数 |
 | `StateView<S>` | 自分の状態(`state`) | 読むだけの状態(`get`、`subscribe`) |
 | `Api<typeof X>` | 同じ親に置いたスタンザ(`X`) | その API。止まっている間は `undefined`。依存される側が先に動く |
-| 文字列、数、真偽値、`null` | その値 | その値 |
+| 文字列、数、真偽値、`null` | その値、または自分の束縛(`title={item.bind.title}`、`fontSize={state.bind.fontSize}`、`deps.bind.x`) | その値。束縛なら、値が変わったときに子も描き直す |
+| オブジェクト | 自分の束縛(`doc={row.bind.doc}`、`doc={cur.bind.doc}`、`doc={deps.bind.doc}`) | そのオブジェクト。子は `deps.bind.doc.bind.title` と欄を束縛する |
 
-- 渡せるのはこの 4 つだけ。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
+- 渡せるのはこの 5 つだけ。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
 - 他のスタンザのハンドルや、自分自身は渡せない(ビルドエラー)。
 - `useNeeds` を宣言したのに属性がない、宣言していないのに属性がある、はどちらもビルドエラー。
+- **受け取った値をマークアップで束縛する(props)**:`<span>{deps.bind.title}</span>`、`<img src={deps.bind.src} />`、オブジェクトなら欄まで下りて `{deps.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(deps).title` で今の値を読める(読むたびに親の値を引く)。
+- 受け取った値から計算するときは `useDerive(deps, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
+- 条件(`present`)の中に置いても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
+
+### 描き直しの差分
+
+親が描き直したとき、子(一覧の行のスタンザと、束縛を受け取った子)は**入力が変わったときだけ**描き直す。入力は、行の項目の各欄と、束縛で受け取った各値で、`Object.is` で比べる(浅い比較)。
+
+- **モデルは、変えていないオブジェクトをそのまま返す。**変えた項目だけ `{ ...doc, title }` と作り直す。すべてを作り直すと(`docs.map(d => ({ ...d }))`)、すべての子が描き直される(型でもビルドでも止まらない)。
+- 一覧の項目は、描くたびに作り直してよい(`docs.map(doc => ({ id: doc.id, doc, selected }))`)。欄が同じなら同じとみなす。
+- 開発時は `window.__stanza.renders` にスタンザごとの描き直しの回数が出る。
+
+### 共有状態:`Context`、`provide`、`useContext`
+
+```ts
+// library.context.ts:契約(型と名前)だけ
+export const libraryContext = Context<LibraryState, typeof actions>("library");
+```
+
+```tsx
+// ページ(またはスタンザ)が持って渡す
+const [state, actions] = useState(model.initial, model.actions);
+provide(libraryContext, state, actions);
+
+// 子孫が受け取る(何段下でも、いちばん近い祖先のもの)
+const lib = useContext(libraryContext);
+const sum = useDerive(lib, model.summary);
+const rows = useEach(lib, model.rows, row => row.id);
+html(<button onClick={lib.actions.select.with(item.bind.id)}>{sum.bind.count}</button>);
+```
+
+- 束縛(`lib.bind.x`)、派生、一覧で値を読むスタンザは購読し、共有状態が変わると描き直す(どの欄が変わっても)。アクションだけ使うスタンザは購読しない。
+- `lib.actions.x` は自分のアクションと同じく、`onClick` に書け、子にも渡せる。
+- `connect` では `use(lib)` で `get`、`subscribe`、`actions`。
+- 祖先に `provide` がないと、値を読むものはビルドエラー、アクションだけのものは動き始めるときの例外。
+- アプリ全体の状態はページが `provide` する。部分木だけで共有するなら、その根のスタンザが `provide` する。
+
+### インスタンスを指す:`useRef(X)`
+
+```tsx
+const editor = useRef(Editor);   // 一覧の行に置いたインスタンス
+const draftA = useRef(Note);     // 固定で置いたインスタンス
+const draftB = useRef(Note);
+
+html(<div>
+  <div class="panes">{panes.map(() => <Editor ref={editor} focus={actions.focus} />)}</div>
+  <Note ref={draftA} label="下書き A" />
+  <Note ref={draftB} label="下書き B" />
+  <DraftTools a={draftA} b={draftB} />
+</div>);
+
+connect(({ use, signal }) => {
+  use(upper).addEventListener("click", () => {
+    use(panes).ref(use(state).get().focused, editor)?.uppercase();   // 行のインスタンスはキーで引く
+    use(draftA)?.setText("");                                         // 固定のインスタンス
+  }, { signal });
+});
+```
+
+- `useRef(X)` の `ref` は `<X />` にしか付けられない(型エラー)。同じ ref を 2 か所に固定で付けるとビルドエラー(条件の両側に付けるのはよい)。
+- `use(ref)` と `use(rows).ref(key, ref)` は、**いま置かれていて動いているインスタンス**の API を返す。いなければ `undefined`(型も `Api | undefined`)。`present` や行の削除で入れ替わるので、取っておかずに使うたびに引く。
+- 一覧の行に付けた ref は `use(rows).ref(key, ref)` で引く。`use(ref)` は例外になる(型では止まらない)。
+- 兄弟に渡すときは `a={draftA}` と ref を渡す。何か所にも置いたスタンザを、スタンザそのもの(`a={Note}`)では渡せない(動き始めるときに例外。型とビルドでは止まらない)。
+- 子の API はマークアップから呼べない(`onClick` に書けるのはアクションと受け取った関数だけ)。ボタンから子の API を呼ぶときは、ボタンに ref を付けて `connect` で書く。
 
 ### 兄弟で状態を共有する
 
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
 - 分けるときは、状態を共通の親(ページでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。兄弟の `expose` を購読させるより、持ち主が 1 つにはっきりする。
-- 子は受け取った状態を自分のマークアップで直接束縛できない(未決)。今は `connect` で `get()` して描き、`subscribe` で自分の状態に写す。
+- 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `deps.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
 
 ---
 
@@ -307,6 +377,7 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 | `<X present={view.bind.flag} />` | 条件が true の間だけ | 条件が true の間だけ | 外すと捨てる。置き直すと初期状態から |
 | `rows.map(() => <X />)` | 行の数だけ | 行ごとのインスタンス | 行ごと |
 | `{view.bind.flag && <X />}` | `present` と同じ | `present` と同じ | `present` と同じ |
+| `{view.bind.flag && <X active={view.bind.on} />}`、`<X present={…} active={…} />` | 条件が true の間だけ | 条件と `active` が両方 true の間だけ | `present` と同じ |
 
 - 既定は CSS で隠す。`active` は「開いている間だけ購読やタイマーを動かしたい」もの(タブのパネル)に、`present` は「隠しても重い・存在するだけで効く・開くたびに初期状態に戻したい」ものに使う。
 - `active` は子孫に伝わる(React の Activity と同じ)。動くのは、自分と祖先の条件がすべて true のときだけ。動かすときは子から、止めるときは親から。

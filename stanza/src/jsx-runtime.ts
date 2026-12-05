@@ -44,13 +44,19 @@ export function when(condition: unknown, child: Child): Child {
   if (!(condition instanceof Binding)) return condition ? child : null;
   const node = child as ElementNode | PlaceNode | null;
   if (node && typeof node === "object" && !Array.isArray(node) && node.kind === "place") {
-    if (node.props.active || node.props.present) throw new Error(`${condition.owner.id}: 条件 && <X /> のスタンザに active / present は付けられません`);
+    if (node.props.present) throw new Error(`${condition.owner.id}: 条件 && <X /> のスタンザに present は付けられません(条件が present になります)`);
     return { ...node, props: { ...node.props, present: condition as Binding<boolean> } };
   }
   if (!node || typeof node !== "object" || Array.isArray(node) || node.kind !== "element") {
     throw new Error(`${condition.owner.id}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
   }
   return { kind: "when", condition, child: node };
+}
+
+/** html の中の `条件 ? <A /> : <B />`。条件が束縛なら、条件と反転した条件の when を並べる。 */
+export function choose(condition: unknown, yes: Child, no: Child): Child {
+  if (!(condition instanceof Binding)) return condition ? yes : no;
+  return [when(condition, yes), no === null || no === undefined ? null : when(condition.not(), no)];
 }
 
 function flatten(children: unknown): Child[] {
