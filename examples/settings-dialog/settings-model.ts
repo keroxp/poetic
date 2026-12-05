@@ -9,11 +9,20 @@ export interface Shortcut {
   combo: string;
 }
 
+export interface Appearance {
+  mode: Mode;
+  fontSize: number;
+}
+
+export const appearanceInitial: Appearance = { mode: "light", fontSize: 16 };
+export const appearanceActions = {
+  setMode: (st: Appearance, mode: Mode): Appearance => ({ ...st, mode }),
+  setFontSize: (st: Appearance, fontSize: number): Appearance => ({ ...st, fontSize }),
+};
+
 export interface SettingsState {
   open: boolean;
   tab: Tab;
-  mode: Mode;
-  fontSize: number;
   generalVisits: number;
   shortcuts: Shortcut[];
 }
@@ -21,8 +30,6 @@ export interface SettingsState {
 export const initial: SettingsState = {
   open: false,
   tab: "general",
-  mode: "light",
-  fontSize: 16,
   generalVisits: 0,
   shortcuts: [
     { id: "toggle", label: "サイドバーを開閉", combo: "Mod+B" },
@@ -36,8 +43,6 @@ export const close = (st: SettingsState): SettingsState => (st.open ? { ...st, o
 export const showGeneral = (st: SettingsState): SettingsState => ({ ...st, tab: "general" });
 export const showAppearance = (st: SettingsState): SettingsState => ({ ...st, tab: "appearance" });
 export const showShortcuts = (st: SettingsState): SettingsState => ({ ...st, tab: "shortcuts" });
-export const setMode = (st: SettingsState, mode: Mode): SettingsState => ({ ...st, mode });
-export const setFontSize = (st: SettingsState, fontSize: number): SettingsState => ({ ...st, fontSize });
 export const visitGeneral = (st: SettingsState): SettingsState => ({ ...st, generalVisits: st.generalVisits + 1 });
 export const setCombo = (st: SettingsState, id: string, combo: string): SettingsState => ({
   ...st,
@@ -45,7 +50,7 @@ export const setCombo = (st: SettingsState, id: string, combo: string): Settings
 });
 
 /** 設定の状態の遷移。スタンザは useState(initial, actions) で使う。 */
-export const actions = { open, close, showGeneral, showAppearance, showShortcuts, setMode, setFontSize, visitGeneral, setCombo };
+export const actions = { open, close, showGeneral, showAppearance, showShortcuts, visitGeneral, setCombo };
 
 /** マークアップに写す派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */
 export const view = (st: SettingsState) => ({

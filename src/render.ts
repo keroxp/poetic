@@ -19,7 +19,6 @@ interface Context {
   css: Def[];
   rootAttrs: Map<string, string>;
   rootVars: Map<string, string>;
-  writers: Map<string, Def>;
   /** 一覧の行に置くスタンザのテンプレート(ID → マークアップ)。<body> の最後に 1 回ずつ書く */
   templates: Map<string, string>;
   /** テンプレートを描いている深さ。0 より大きい間は、一覧の初期の行を書かない(複製したときに描く) */
@@ -35,8 +34,9 @@ export function renderPage(page: PageValue): { html: string; css: string } {
   if (!tree || typeof tree !== "object" || Array.isArray(tree) || (tree as ElementNode).kind !== "element" || (tree as ElementNode).tag !== "html") {
     throw new Error(`${def.id}: Page の html は <html> 要素 1 つにします`);
   }
-  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), writers: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
+  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
   visitDef(def, ctx);
+  writeRootValues(def, ctx);
   let body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true });
   if (ctx.templates.size) {
     const templates = [...ctx.templates].map(([id, html]) => `<template data-stanza-template="${escapeAttr(id)}">${html}</template>`).join("");
@@ -48,14 +48,12 @@ export function renderPage(page: PageValue): { html: string; css: string } {
 }
 
 function visitDef(def: Def, ctx: Context) {
-  if (ctx.css.includes(def)) return;   // 一覧の行に置いたスタンザは何度も描くが、CSS とチャネルは 1 回
-  ctx.css.push(def);
-  // チャネルの初期値を <html> に書く(ちらつかないように)
+  if (!ctx.css.includes(def)) ctx.css.push(def);
+}
+
+/** Page のチャネルの初期値を <html> に書く。 */
+function writeRootValues(def: Def, ctx: Context) {
   for (const write of def.writes) {
-    const name = write.channel.name;
-    const other = ctx.writers.get(name);
-    if (other) throw new Error(`チャネル ${name} に 2 つのスタンザが write しています: ${other.id}, ${def.id}`);
-    ctx.writers.set(name, def);
     const values = write.map(def.states[write.state]!.initial);
     for (const [key, domain] of Object.entries(write.channel.shape)) {
       const slot = write.channel.slot(key);
@@ -413,7 +411,6 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
 
 function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; isRoot?: boolean; placed?: Set<Def>; row?: Row; key?: string; extra?: Map<string, string> }): string {
   if (node.island) return renderIsland(node, owner, options);
-  // 子を先に書き出す(<html> の属性に、子のチャネルの初期値を集めるため)
   const placed = options.stanza ? new Set<Def>() : options.placed ?? new Set<Def>();
   const row = options.row;
   const binds: string[] = [];

@@ -1,16 +1,18 @@
-import { Stanza, type Api, type Lease, type StanzaTools } from "poetic/stanza";
-import { persisted } from "../support.ts";
+import { Stanza, type StanzaTools } from "poetic/stanza";
 import { sidebarChannel } from "./sidebar.channel.ts";
-import * as model from "./sidebar-model.ts";
 
-/** サイドバー本体と、幅を変えるつまみ。開閉と幅をチャネルに書く。 */
-export const Sidebar = Stanza(({ useState, useRef, write, html, css, connect, expose }) => {
-  const [state, actions] = useState(model.initial, model.actions);
+interface SidebarProps {
+  startResize: () => void;
+  previewResize: (width: number) => void;
+  finishResize: () => void;
+  resetWidth: () => void;
+  nudge: (delta: number) => void;
+}
+
+/** サイドバー本体と、幅を変えるつまみ。 */
+export const Sidebar = Stanza(({ props, useRef, html, css, connect }: StanzaTools<SidebarProps>) => {
   const sidebar = useRef("aside");
   const resizer = useRef("div");
-
-  // ドラッグ中かどうかは確定した状態ではないので、写しはいつも false。ドラッグ中は borrow で上書きする
-  write(sidebarChannel, state, st => ({ open: st.open, width: st.width, resizing: false }));
 
   html(
     <aside class="sidebar" aria-label="サイドバー" ref={sidebar}>
@@ -29,7 +31,7 @@ export const Sidebar = Stanza(({ useState, useRef, write, html, css, connect, ex
         tabindex={0}
         title="ドラッグで幅を変更(ダブルクリックで元に戻す、←→キーでも変更)"
         ref={resizer}
-        onDblClick={actions.resetWidth}
+        onDblClick={props.resetWidth}
       />
     </aside>
   );
@@ -43,41 +45,32 @@ export const Sidebar = Stanza(({ useState, useRef, write, html, css, connect, ex
     .resizer:hover, ${sidebarChannel.is("resizing", true)} .resizer { background: var(--accent-soft); }
   `;
 
-  connect(({ use, signal, borrow }) => {
+  connect(({ use, signal }) => {
     const aside = use(sidebar);
     const handle = use(resizer);
-    const live = use(actions);
-    const current = use(state);
+    const live = use(props);
 
-    // 保存:復元してから、確定した変更のたびに書く(ドラッグ中は状態が変わらないので書かない)
-    const saved = persisted<unknown>(localStorage, "poetic-stanza-01-sidebar", null);
-    live.restore(saved.read());
-    current.subscribe(layout => saved.write(layout), { signal });
-
-    // ドラッグ:幅と「ドラッグ中」を借りて直接書き、離したら確定して返す
-    let drag: { width: Lease<number>; resizing: Lease<boolean>; value: number | null } | null = null;
+    let dragPointer: number | null = null;
     handle.addEventListener("pointerdown", event => {
       event.preventDefault();
-      release();   // 前のドラッグの pointerup が届いていなければ、ここで確定して返す(二重に借りない)
+      if (dragPointer !== null && handle.hasPointerCapture(dragPointer)) return;
+      live.finishResize();
       handle.setPointerCapture(event.pointerId);
-      drag = { width: borrow(sidebarChannel, "width"), resizing: borrow(sidebarChannel, "resizing"), value: null };
-      drag.resizing.set(true);
+      dragPointer = event.pointerId;
+      live.startResize();
     }, { signal });
     handle.addEventListener("pointermove", event => {
-      if (!drag || !handle.hasPointerCapture(event.pointerId)) return;
-      drag.value = event.clientX - aside.getBoundingClientRect().left;
-      drag.width.set(drag.value);
+      if (event.pointerId !== dragPointer || !handle.hasPointerCapture(event.pointerId)) return;
+      live.previewResize(event.clientX - aside.getBoundingClientRect().left);
     }, { signal });
-    const release = () => {
-      if (!drag) return;
-      if (drag.value !== null) live.resize(drag.value);
-      drag.width.release();
-      drag.resizing.release();
-      drag = null;
+    const finishResize = (event: PointerEvent) => {
+      if (event.pointerId !== dragPointer) return;
+      dragPointer = null;
+      live.finishResize();
     };
-    handle.addEventListener("pointerup", release, { signal });
-    handle.addEventListener("pointercancel", release, { signal });
-    handle.addEventListener("lostpointercapture", release, { signal });
+    handle.addEventListener("pointerup", finishResize, { signal });
+    handle.addEventListener("pointercancel", finishResize, { signal });
+    handle.addEventListener("lostpointercapture", finishResize, { signal });
 
     handle.addEventListener("keydown", event => {
       const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[event.key];
@@ -86,52 +79,21 @@ export const Sidebar = Stanza(({ useState, useRef, write, html, css, connect, ex
       live.nudge(step);
     }, { signal });
 
-    window.addEventListener("keydown", event => {
-      if (event.isComposing || document.querySelector("dialog[open]")) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        live.toggle();
-      }
-    }, { signal });
-  });
-
-  return expose(({ use }) => {
-    const current = use(state);
-    const live = use(actions);
-    return {
-      isOpen: () => current.get().open,
-      toggle: live.toggle,
-      reset: live.reset,
-      onChange: (listener: (open: boolean) => void, signal: AbortSignal) => current.subscribe(st => listener(st.open), { signal }),
-    };
   });
 });
 
-/** 本文の上の操作ボタン。サイドバーの API に依存する。 */
-export const Toolbar = Stanza(({ props, useState, useRef, html, css, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
-  // サイドバーの開閉を、自分の状態に写す(aria-pressed は状態から描く)
-  const [state, actions] = useState({ open: true }, { reflect: (_, open: boolean) => ({ open }) });
-  const toggle = useRef("button");
-  const reset = useRef("button");
-
+/** 本文の上の操作ボタン。 */
+export const Toolbar = Stanza(({ props, html, css }: StanzaTools<{
+  open: boolean;
+  toggle: () => void;
+  reset: () => void;
+}>) => {
   html(
     <div class="actions">
-      <button type="button" aria-pressed={state.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" ref={toggle}>サイドバー</button>
-      <button type="button" ref={reset}>保存した状態を消す</button>
+      <button type="button" aria-pressed={props.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" onClick={props.toggle}>サイドバー</button>
+      <button type="button" onClick={props.reset}>保存した状態を消す</button>
     </div>
   );
 
   css`:scope { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }`;
-
-  connect(({ use, signal }) => {
-    const { sidebar } = use(props);
-
-    // 他のスタンザの状態は、購読して自分の状態に写す。属性はランタイムが描く
-    const live = use(actions);
-    live.reflect(sidebar.isOpen());
-    sidebar.onChange(live.reflect, signal);
-    // 依存の API を呼ぶ操作は Actions で書けないので、リスナーで書く(未決 A3)
-    use(toggle).addEventListener("click", () => sidebar.toggle(), { signal });
-    use(reset).addEventListener("click", () => sidebar.reset(), { signal });
-  });
 });

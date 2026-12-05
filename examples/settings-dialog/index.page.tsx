@@ -1,8 +1,13 @@
 import { Page } from "poetic/stanza";
 import { settingsChannel } from "./settings.channel.ts";
+import { appearanceActions, appearanceInitial } from "./settings-model.ts";
 import { Settings } from "./settings.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default Page(({ useState, write, html, css }) => {
+  const [appearance, actions] = useState(appearanceInitial, appearanceActions);
+
+  write(settingsChannel, appearance, st => ({ mode: st.mode, fontSize: st.fontSize }));
+
   html(
     <html lang="ja">
       <head>
@@ -13,14 +18,14 @@ export default Page(({ html, css }) => {
       </head>
       <body>
         <header class="sample-header">
-          <h1>設定ダイアログ:active / 条件 / attach</h1>
-          <p>パネルはタブを開いている間だけ動き(active)、プレビューは見た目のタブを開いている間だけ DOM ごとある(&&)。ショートカットの行は行ごとにインスタンスができる(attach)。<a href="/index.html">一覧へ</a></p>
+          <h1>設定ダイアログ</h1>
+          <p>選んだタブのパネルだけを表示します。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
-          <Settings />
+          <Settings mode={appearance.bind.mode} fontSize={appearance.bind.fontSize} setMode={actions.setMode} setFontSize={actions.setFontSize} />
           <article class="preview">
             <h2>本文</h2>
-            <p>設定の「見た目」で変えた配色と文字の大きさが、この本文に写ります。値は Settings がチャネルに書き、ページは CSS で読むだけです。</p>
+            <p>設定の「見た目」で変えた配色と文字の大きさが、この本文にも反映されます。</p>
           </article>
         </main>
       </body>

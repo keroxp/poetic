@@ -1,9 +1,20 @@
 import { Page } from "poetic/stanza";
-import { DomView } from "./dom-view.stanza.tsx";
 import { sidebarChannel } from "./sidebar.channel.ts";
+import { persisted } from "../support.ts";
+import { DomView } from "./dom-view.stanza.tsx";
+import * as model from "./sidebar-model.ts";
 import { Sidebar, Toolbar } from "./sidebar.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default Page(({ useState, useDerive, write, html, css, connect }) => {
+  const [state, actions] = useState(model.initial, model.actions);
+  const layout = useDerive(state, st => st.layout);
+
+  write(sidebarChannel, state, st => ({
+    open: st.layout.open,
+    width: st.drag?.width ?? st.layout.width,
+    resizing: st.drag !== null,
+  }));
+
   html(
     <html lang="ja">
       <head>
@@ -14,14 +25,20 @@ export default Page(({ html, css }) => {
       </head>
       <body>
         <header class="sample-header">
-          <h1>サイドバー:チャネル、借りて書くドラッグ、保存</h1>
-          <p>状態はスタンザの中にあり、チャネルを通して data-* と CSS 変数に写る。<a href="/index.html">一覧へ</a></p>
+          <h1>サイドバー</h1>
+          <p>ページが開閉と幅を持ち、チャネルを通して CSS に渡します。<a href="/index.html">一覧へ</a></p>
         </header>
-        <Sidebar />
+        <Sidebar
+          startResize={actions.startResize}
+          previewResize={actions.previewResize}
+          finishResize={actions.finishResize}
+          resetWidth={actions.resetWidth}
+          nudge={actions.nudge}
+        />
         <main>
           <h2 class="main-title">本文</h2>
-          <Toolbar sidebar={Sidebar} />
-          <p>境界をドラッグすると幅が変わります。ドラッグ中は幅を借りて直接書き、離したときに確定します。</p>
+          <Toolbar open={layout.bind.open} toggle={actions.toggle} reset={actions.reset} />
+          <p>境界をドラッグすると幅が変わり、離すとその幅が保存されます。</p>
           <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
         </main>
         <DomView />
@@ -29,7 +46,6 @@ export default Page(({ html, css }) => {
     </html>
   );
 
-  // ページの配置と、文書全体の見た目。サイドバーのチャネルを読むだけで、書かない
   css`
     body {
       --left-size: ${sidebarChannel.var("width")};
@@ -45,4 +61,19 @@ export default Page(({ html, css }) => {
     main { padding: 12px 16px; overflow: auto; }
     .main-title { font-size: 15px; margin: 0 0 8px; }
   `;
+
+  connect(({ use, signal }) => {
+    const live = use(actions);
+    const saved = persisted<unknown>(localStorage, "poetic-stanza-01-sidebar", null);
+    live.restore(saved.read());
+    use(layout).subscribe(saved.write, { signal });
+
+    window.addEventListener("keydown", event => {
+      if (event.isComposing || document.querySelector("dialog[open]")) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        live.toggle();
+      }
+    }, { signal });
+  });
 });

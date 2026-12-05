@@ -16,8 +16,6 @@ export interface Freq {
 export interface WorkspaceState {
   /** 操作対象のエディタ */
   active: EditorId;
-  /** 頻出語パネルの開閉 */
-  statsOpen: boolean;
   /** 操作対象の文字数(ステータスバー) */
   length: number;
   /** 操作対象の頻出語(開いているときだけ計算する) */
@@ -26,7 +24,7 @@ export interface WorkspaceState {
   computed: number;
 }
 
-export const initial: WorkspaceState = { active: "a", statsOpen: false, length: 0, top: [], computed: 0 };
+export const initial: WorkspaceState = { active: "a", length: 0, top: [], computed: 0 };
 
 /** 頻出する文字。空白と読点・句点は数えない。同数なら先に出た文字を先にする。 */
 export function frequencies(text: string): Freq[] {
@@ -41,7 +39,6 @@ export function frequencies(text: string): Freq[] {
 export const activate = (st: WorkspaceState, id: EditorId): WorkspaceState =>
   st.active === id ? st : { ...st, active: id };
 
-export const toggleStats = (st: WorkspaceState): WorkspaceState => ({ ...st, statsOpen: !st.statsOpen });
 
 /**
  * 操作対象の測定結果を写す。top が null なら頻出語は計算していない(パネルが閉じている)ので触らない。
@@ -59,4 +56,4 @@ export const view = (st: WorkspaceState) => ({
   activeName: NAMES[st.active],
 });
 
-export const actions = { activate, toggleStats, measure };
+export const actions = { activate, measure };

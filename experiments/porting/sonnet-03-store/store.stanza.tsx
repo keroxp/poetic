@@ -1,23 +1,17 @@
 import { Stanza } from "poetic/stanza";
-import type { Api, StanzaTools } from "poetic/stanza";
+import type { Api, StanzaTools, StateView } from "poetic/stanza";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./store-model.ts";
 
-/** 頻出語パネルの開閉。<html> の data-stats-open に書くだけで、誰が見ているかは知らない。 */
-export const StatsToggle = Stanza(({ useState, write, html, css, expose }) => {
-  const [state, actions] = useState(model.toggleInitial, model.toggleActions);
-
-  write(statsChannel, state, st => ({ open: st.open }));
-
+/** ページが持つ頻出語パネルの開閉を切り替える。 */
+export const StatsToggle = Stanza(({ props, html, css }: StanzaTools<{ open: boolean; toggle: () => void }>) => {
   html(
     <div class="toolbar">
-      <button type="button" aria-pressed={state.bind.open} onClick={actions.toggle}>頻出語パネル</button>
+      <button type="button" aria-pressed={props.bind.open} onClick={props.toggle}>頻出語パネル</button>
     </div>
   );
 
   css`:scope { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }`;
-
-  return expose(({ use }) => ({ state: use(state) }));
 });
 
 /**
@@ -98,9 +92,9 @@ export const Status = Stanza(({ props, useState, html, css, connect }: StanzaToo
 
 /**
  * 頻出語パネル。重い計算なので、開いているときだけ行う。
- * 開閉は StatsToggle の状態を購読して知る。見た目の出し分けは <html> の属性(チャネル)を CSS が読む。
+ * 開閉はページから受け取った状態を購読して知る。見た目の出し分けは <html> の属性(チャネル)を CSS が読む。
  */
-export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors>; toggle: Api<typeof StatsToggle> }>) => {
+export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors>; toggle: StateView<model.ToggleState> }>) => {
   const [state, actions] = useState(model.statsInitial, model.statsActions);
   const rows = useEach(state, st => st.top, row => row.char);
 
@@ -127,10 +121,10 @@ export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: S
     const { editors, toggle } = use(props);
     if (!editors || !toggle) return;
     const render = () => {
-      if (!toggle.state.get().open) return;
+      if (!toggle.get().open) return;
       live.show(model.top(editors.text()));
     };
-    toggle.state.subscribe(render, { signal });
+    toggle.subscribe(render, { signal });
     editors.state.subscribe(render, { signal });
     render();
   });

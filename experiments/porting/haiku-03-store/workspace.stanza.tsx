@@ -1,4 +1,4 @@
-import { Stanza } from "poetic/stanza";
+import { Stanza, type StanzaTools } from "poetic/stanza";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./workspace-model.ts";
 
@@ -6,7 +6,10 @@ import * as model from "./workspace-model.ts";
  * 作業領域。エディタ 2 つ、頻出語パネル、ステータスバーを 1 つの状態に持つ。
  * 操作対象のエディタは状態に、文字数と頻出語は測ったものを状態に入れる(入力の値そのものは textarea が持つ)。
  */
-export const Workspace = Stanza(({ useState, useDerive, useRef, useEach, write, html, css, connect }) => {
+export const Workspace = Stanza(({ props, useState, useDerive, useRef, useEach, html, css, connect }: StanzaTools<{
+  statsOpen: boolean;
+  toggleStats: () => void;
+}>) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const rows = useEach(state, st => st.top, item => item.char);
@@ -14,12 +17,10 @@ export const Workspace = Stanza(({ useState, useDerive, useRef, useEach, write, 
   const areaA = useRef("textarea");
   const areaB = useRef("textarea");
 
-  write(statsChannel, state, st => ({ open: st.statsOpen }));
-
   html(
     <div class="app">
       <div class="toolbar">
-        <button type="button" aria-pressed={state.bind.statsOpen} ref={toggle}>頻出語パネル</button>
+        <button type="button" aria-pressed={props.bind.statsOpen} ref={toggle}>頻出語パネル</button>
       </div>
       <div class="workspace">
         <section class="editor" data-editor="a" data-active={view.bind.aActive}>
@@ -65,6 +66,7 @@ export const Workspace = Stanza(({ useState, useDerive, useRef, useEach, write, 
   connect(({ use, signal }) => {
     const live = use(actions);
     const current = use(state);
+    const page = use(props);
     const button = use(toggle);
     const a = use(areaA);
     const b = use(areaB);
@@ -75,11 +77,11 @@ export const Workspace = Stanza(({ useState, useDerive, useRef, useEach, write, 
     const remeasure = () => {
       const st = current.get();
       const text = areas[st.active].value;
-      live.measure(text.length, st.statsOpen ? model.frequencies(text) : null);
+      live.measure(text.length, page.statsOpen ? model.frequencies(text) : null);
     };
 
     button.addEventListener("click", () => {
-      live.toggleStats();
+      page.toggleStats();
       remeasure();
     }, { signal });
 

@@ -1,7 +1,13 @@
 import { Page } from "poetic/stanza";
+import { editorChannel } from "./editor.channel.ts";
+import { fontSizeActions, fontSizeInitial } from "./tabs-model.ts";
 import { Workspace } from "./tabs.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default Page(({ useState, write, html, css }) => {
+  const [font, actions] = useState(fontSizeInitial, fontSizeActions);
+
+  write(editorChannel, font, st => ({ fontSize: st.fontSize }));
+
   html(
     <html lang="ja">
       <head>
@@ -16,7 +22,7 @@ export default Page(({ html, css }) => {
           <p>タブの行のスタンザが、項目の kind で中身のスタンザ(文書・画像・設定)を選ぶ。中身には項目の値を束縛で渡す。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
-          <Workspace />
+          <Workspace fontSize={font.bind.fontSize} fontUp={actions.fontUp} fontDown={actions.fontDown} />
           <p class="log">「文書 ⇄ 画像」は、選んでいるタブの種類を入れ替える。画像は z キーで拡大する。</p>
         </main>
       </body>

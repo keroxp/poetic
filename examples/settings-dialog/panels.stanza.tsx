@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools, type StateView } from "poetic/stanza";
+import { Stanza, type StanzaTools } from "poetic/stanza";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
@@ -30,14 +30,13 @@ export const GeneralPanel = Stanza(({ props, useState, html, css, connect }: Sta
   });
 });
 
-interface AppearanceNeeds {
-  settings: StateView<model.SettingsState>;
+interface AppearanceProps extends model.Appearance {
   setMode(mode: model.Mode): void;
   setFontSize(size: number): void;
 }
 
-/** 見た目のパネル。値は親(Settings)の状態にあり、置き場所で渡された状態とアクションで読み書きする。 */
-export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: StanzaTools<AppearanceNeeds>) => {
+/** 見た目のパネル。ページが持つ配色と文字サイズを編集する。 */
+export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: StanzaTools<AppearanceProps>) => {
   const light = useRef("input");
   const dark = useRef("input");
   const size = useRef("input");
@@ -60,15 +59,14 @@ export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: St
   `;
 
   connect(({ use, signal }) => {
-    const { settings, setMode, setFontSize } = use(props);
+    const { mode, fontSize, setMode, setFontSize } = use(props);
     const lightRadio = use(light);
     const darkRadio = use(dark);
     const slider = use(size);
     // フォームの値はブラウザが持つ状態。開くたびに、いまの設定から入れ直す
-    const current = settings.get();
-    lightRadio.checked = current.mode === "light";
-    darkRadio.checked = current.mode === "dark";
-    slider.value = String(current.fontSize);
+    lightRadio.checked = mode === "light";
+    darkRadio.checked = mode === "dark";
+    slider.value = String(fontSize);
     for (const radio of [lightRadio, darkRadio]) {
       radio.addEventListener("change", () => setMode(radio.value as model.Mode), { signal });
     }

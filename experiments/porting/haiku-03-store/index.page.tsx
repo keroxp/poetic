@@ -1,8 +1,12 @@
 import { Page } from "poetic/stanza";
+import { statsChannel } from "./stats.channel.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import { Workspace } from "./workspace.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default Page(({ useState, write, html, css }) => {
+  const [stats, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
+  write(statsChannel, stats, st => ({ open: st.open }));
+
   html(
     <html lang="ja">
       <head>
@@ -14,9 +18,9 @@ export default Page(({ html, css }) => {
       <body>
         <header class="sample-header">
           <h1>03 共有ストアと属性の観測:stanza で書いた版</h1>
-          <p>操作対象の状態は作業領域に 1 つだけ持ち、頻出語パネルの開閉は &lt;html&gt; の data-* にチャネルで写す。<a href="/index.html">一覧へ</a></p>
+          <p>操作対象の状態は作業領域が持ち、頻出語パネルの開閉はページが持つ。<a href="/index.html">一覧へ</a></p>
         </header>
-        <Workspace />
+        <Workspace statsOpen={stats.bind.open} toggleStats={actions.toggle} />
         <DomView />
       </body>
     </html>

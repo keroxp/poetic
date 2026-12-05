@@ -23,7 +23,6 @@ export interface TextChange {
 export interface TabsState {
   tabs: Tab[];
   active: string | null;
-  fontSize: number;
   next: number;
 }
 
@@ -44,7 +43,6 @@ export const initial: TabsState = {
     { id: "t2", kind: "image", title: "夕焼け", text: "", draft: "", src: svg("#d9480f", "夕焼け"), zoomed: false, toggles: 0 },
   ],
   active: "t1",
-  fontSize: 15,
   next: 3,
 };
 
@@ -97,8 +95,12 @@ export const actions = {
     ...state,
     tabs: state.tabs.map(t => (t.id === id ? { ...t, zoomed: !t.zoomed, toggles: t.toggles + 1 } : t)),
   }),
-  fontUp: (state: TabsState): TabsState => ({ ...state, fontSize: Math.min(28, state.fontSize + 1) }),
-  fontDown: (state: TabsState): TabsState => ({ ...state, fontSize: Math.max(10, state.fontSize - 1) }),
+};
+
+export const fontSizeInitial = { fontSize: 15 };
+export const fontSizeActions = {
+  fontUp: (state: typeof fontSizeInitial) => ({ fontSize: Math.min(28, state.fontSize + 1) }),
+  fontDown: (state: typeof fontSizeInitial) => ({ fontSize: Math.max(10, state.fontSize - 1) }),
 };
 
 export const view = (state: TabsState) => ({

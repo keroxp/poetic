@@ -1,18 +1,18 @@
-import { Stanza } from "poetic/stanza";
+import { Stanza, type StanzaTools } from "poetic/stanza";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.stanza.tsx";
-import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
 /**
  * 開いているタブのパネルだけを置き、再表示するときに使う状態は設定側が持つ。
- * 配色と文字の大きさはチャネルに書き、ページの本文が CSS で読む。
+ * 配色と文字の大きさはページから受け取る。
  */
-export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css, connect }) => {
+export const Settings = Stanza(({ props, useState, useDerive, useRef, html, css, connect }: StanzaTools<model.Appearance & {
+  setMode: (mode: model.Mode) => void;
+  setFontSize: (size: number) => void;
+}>) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const dialog = useRef("dialog");
-
-  write(settingsChannel, state, st => ({ mode: st.mode, fontSize: st.fontSize }));
 
   html(
     <div class="settings">
@@ -24,7 +24,7 @@ export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css,
           <button type="button" role="tab" aria-selected={view.bind.isShortcuts} onClick={actions.showShortcuts}>ショートカット</button>
         </nav>
         {view.bind.generalOpen && <GeneralPanel visits={state.bind.generalVisits} visit={actions.visitGeneral} />}
-        {view.bind.appearanceOpen && <AppearancePanel settings={state} setMode={actions.setMode} setFontSize={actions.setFontSize} />}
+        {view.bind.appearanceOpen && <AppearancePanel mode={props.bind.mode} fontSize={props.bind.fontSize} setMode={props.setMode} setFontSize={props.setFontSize} />}
         {view.bind.appearanceOpen && <FontPreview />}
         {view.bind.shortcutsOpen && <ShortcutsPanel shortcuts={state.bind.shortcuts} setCombo={actions.setCombo} />}
         <footer><button type="button" onClick={actions.close}>閉じる</button></footer>

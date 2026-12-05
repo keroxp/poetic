@@ -1,9 +1,13 @@
 import { Page } from "poetic/stanza";
-import { DomView } from "./dom-view.stanza.tsx";
 import { statsChannel } from "./stats.channel.ts";
+import { DomView } from "./dom-view.stanza.tsx";
+import { toggleActions, toggleInitial } from "./store-model.ts";
 import { Editors, Stats, StatsToggle, Status } from "./store.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default Page(({ useState, write, html, css }) => {
+  const [stats, actions] = useState(toggleInitial, toggleActions);
+  write(statsChannel, stats, st => ({ open: st.open }));
+
   html(
     <html lang="ja">
       <head>
@@ -17,10 +21,10 @@ export default Page(({ html, css }) => {
           <h1>03 共有ストアと属性の観測:モジュール間の伝達</h1>
           <p>モジュール同士は直接呼び合わず、公開された状態の購読と、&lt;html&gt; の data-* 属性(チャネル)でつながる。<a href="/index.html">一覧へ</a></p>
         </header>
-        <StatsToggle />
+        <StatsToggle open={stats.bind.open} toggle={actions.toggle} />
         <div class="workspace">
           <Editors />
-          <Stats editors={Editors} toggle={StatsToggle} />
+          <Stats editors={Editors} toggle={stats} />
         </div>
         <Status editors={Editors} />
         <DomView />

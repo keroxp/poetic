@@ -20,7 +20,7 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 | ファイル | 中身 |
 |---|---|
 | `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
-| `xxx.channel.ts` | チャネル(状態を data-* と CSS 変数に写す契約) |
+| `xxx.channel.ts` | ページやスタンザの CSS が共有するチャネルの定義 |
 | `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
 | `index.page.tsx` | ページ。`index.html` と起動処理の代わり。default export |
 
@@ -31,19 +31,18 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 ## 3. スタンザの形
 
 ```tsx
-import { Stanza } from "poetic/stanza";
-import { themeChannel } from "./theme.channel.ts";   // Channel("theme", { mode: oneOf(["light", "dark"], { default: "light" }) })
-import * as model from "./theme-model.ts";           // initial = { dark: false }, actions = { toggle: st => ({ ...st, dark: !st.dark }) }
+import { Stanza, type StanzaTools } from "poetic/stanza";
+import { themeChannel } from "./theme.channel.ts";
 
-export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect, expose }) => {
-  const [state, actions] = useState(model.initial, model.actions);
+export const ThemeSwitch = Stanza(({ props, useRef, html, css, connect, expose }: StanzaTools<{
+  dark: boolean;
+  toggle: () => void;
+}>) => {
   const button = useRef("button");
-
-  write(themeChannel, state, st => ({ mode: st.dark ? "dark" : "light" }));
 
   html(
     <div class="theme-switch">
-      <button type="button" aria-pressed={state.bind.dark} onClick={actions.toggle} ref={button}>暗くする</button>
+      <button type="button" aria-pressed={props.bind.dark} onClick={props.toggle} ref={button}>暗くする</button>
     </div>
   );
 
@@ -57,8 +56,8 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
   });
 
   return expose(({ use }) => {
-    const current = use(state);
-    return { isDark: () => current.get().dark };
+    const theme = use(props);
+    return { isDark: () => theme.dark };
   });
 });
 ```
@@ -76,7 +75,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 
 - **`use` で始まる道具は、後から参照する値(ハンドル)を宣言する**:`useState`、`useRef`、`useEach`、`useDerive`。宣言(`useXX`)は、`connect` と `expose` の中で `use(xx)` すると実体になる。
   - **React のフックではない。**定義関数の最上位で `const` に代入する宣言で、定義のときに 1 回だけ動く。条件の中、関数の中、`connect` の中で呼ぶとビルドエラーになる。
-- **接頭辞のない動詞の道具は、その場で登録する**:`write`、`html`、`css`、`connect`。
+- **接頭辞のない動詞の道具は、その場で登録する**:`html`、`css`、`connect`。ページでは `write` も使う。
 - `expose` は API を公開する出口。
 
 ### 4.2 一覧
@@ -88,13 +87,13 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `props` | `Stanza(({ props, html }: StanzaTools<{ title: string }>) => …)` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
-| `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
+| `write` | `write(layout, state, st => ({ … }))` | ページの状態を共有チャネルに写す。チャネルのキーをすべて返す |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
 | `css` | `` css`…`) `` | CSS を登録する。自分の領域にだけ効く(6 章)。関数はビルド時にだけ呼ばれる |
-| `connect` | `connect(({ use, signal, borrow, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
+| `connect` | `connect(({ use, signal, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 | `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
 
-書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `write` → `html` → `css` → `connect` → `return expose`。
+書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `html` → `css` → `connect` → `return expose`。ページは `html` の前に `write` を書ける。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
@@ -177,7 +176,7 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 - **自分の中の要素は、そのままクラスやタグで指す**(`.resizer`、`ul`)。クラス名は他のスタンザと衝突しない。
 - **子のスタンザの根の要素は、親が配置できる**(`grid-column`、`margin` など)。子の中身には届かない。親と子が子の根の要素に同じ詳細度で指定したら、子が勝つ。中身の見た目は子が決め、置き場所は親が決める。
 - **`html`、`body`、`:root` はスタンザの CSS で指せない**(ビルドエラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はページの `css` に書く。ページの `css` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
-- **チャネルの状態は `channel.is(key, value)` で書く。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
+- **ページやスタンザの CSS でチャネルの状態を読むには `channel.is(key, value)` を使う。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
 
 ```css
 ${layoutChannel.is("dense", true)} { gap: 4px; }               /* 根の要素 */
@@ -191,7 +190,7 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 @scope ([data-stanza="<ID>"], [data-slot-owner="<ID>"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) { … }
 ```
 
-- **書いた側の CSS は、枠の中の中身に効く**(`.line b { … }`)。チャネルの子孫の形(`${ch.is(…)} .row`)も効く。
+- **書いた側の CSS は、枠の中の中身に効く**(`.line b { … }`)。
 - **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
 - **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(プラグインが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
 - 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
@@ -200,47 +199,58 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 
 ## 7. チャネル
 
-チャネルは、状態を data-* 属性と CSS 変数に写す**契約**である。別のファイルに置き、状態を持たない。
+チャネルは、ページの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ページやスタンザの CSS から同じ定義を import して読む。状態を書き込むのは `Page` の `write`。
 
 ```ts
 // layout.channel.ts
-import { Channel, bool, oneOf, px } from "poetic/stanza";
+import { Channel, oneOf, px } from "poetic/stanza";
 
-export const layoutChannel = Channel("layout", {
-  mode: oneOf(["list", "grid"], { default: "list" }),   // data-layout-mode
-  dense: bool({ default: false }),                       // data-layout-dense
-  gap: px({ min: 0, max: 32, default: 8 }),              // --layout-gap
+export const layout = Channel("layout", {
+  mode: oneOf(["list", "grid"], { default: "list" }),
+  gap: px({ min: 0, max: 32, default: 8 }),
 });
 ```
 
-- 値の範囲:`bool`(属性)、`oneOf`(属性)、`px`(CSS 変数。範囲外は丸めて収める)。
-- 書き出される場所は `<html>` 要素(`:root`)。属性は `data-<チャネル名>-<キー>`、CSS 変数は `--<チャネル名>-<キー>`。
-- **CSS からは `channel.is(key, value)`(セレクタ)と `channel.var(key)`(`var()`)で読む。**属性名や変数名を手で書かない。既定値は自動で反映される(まだ書かれていない状態でも既定値として一致する)。`is()` の書き方は 6 章。
-- **1 つのチャネルに `write` できるスタンザは 1 つだけ**(ビルドエラー)。他のスタンザやページは CSS で読むだけ。
-- JS からチャネルを読んではいけない。他のスタンザの状態は、そのスタンザの `expose` した API で知る。
+```tsx
+// index.page.tsx
+import { Page } from "poetic/stanza";
+import { layout } from "./layout.channel.ts";
+import { List } from "./list.stanza.tsx";
 
-### 一時的な書き込み:`borrow`
+export default Page(({ useState, write, html }) => {
+  const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
+  const [state] = useState(initial, {});
+  write(layout, state, st => ({ mode: st.mode, gap: st.gap }));
 
-ドラッグ中のように、確定していない値をチャネルに書きたいときは、`connect` の `borrow` で借りる。
-
-```ts
-const lease = borrow(layoutChannel, "gap");   // 借りている間、write はこのキーに書かない
-lease.set(12);                              // 直接書く
-lease.release();                            // 返すと、write が確定した状態の値で上書きする
+  html(<html lang="ja"><head><title>一覧</title></head><body><List /></body></html>);
+});
 ```
 
-借りられるのは自分が `write` しているチャネルだけ。同じキーを二重に借りると例外になる。`signal` が切れると自動で返る。
+読み手のスタンザは、配置の深さにかかわらず同じ `layout` を import し、CSS で使う。
 
-- **チャネルの欄の途中の値は、状態に入れずに `borrow` で書く。**状態を変えると、保存や購読に途中の値が流れる。確定したら操作で状態に入れてから返す。
-- `borrow` が使えるのはチャネルの欄だけ。チャネルに乗らない値は、途中でも操作で状態を変えてよい。一覧の行ごとの値(04 のペインの位置)や、行の見た目のための一時的な印(05 のドラッグ中の `data-dragging` / `data-drop`)がそうである。
-  - 一時的な印は、保存する部分と分けて持つ(`{ tabs, drag }` の `tabs` だけを保存する)。
-  - 印は空の属性の付け外しではなく、値で束縛する(`data-drop="none" | "before" | "after"`)。CSS は値で書く。
+```tsx
+css`
+  :scope { gap: ${layout.var("gap")}; }
+  ${layout.is("mode", "grid")} { display: grid; }
+`;
+```
+
+- `write` に渡すのはそのページの状態。同じ名前のチャネルへの `write` はページごとに 1 回。複数のページで同じチャネル定義を共有できる。
+- `bool` と `oneOf` は属性に、`px` は CSS 変数に写る。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
+- CSS は `is(key, value)` で条件を読み、`var(key)` で長さを読む。キーと値の型、名前、既定値は共有定義から決まる。
+- 子の処理がページの値や操作を必要とするときは、置き場所の props で渡す。
+
+### 一時的な表示
+
+ドラッグ中の幅などは、一時的な状態として確定値と分けて持つ。CSS に渡す値は `write` で選び、保存や購読には確定値を使う。サイドバーはドラッグ中の幅があればそれを CSS に渡し、ドラッグ終了時に幅の確定と一時状態の消去を同じ操作で行う。
+
+行や要素の範囲で完結する値は、`data-*` など自分の DOM に束縛する。ページ全体の CSS で使う値は、ページの状態からチャネルを通して `<html>` に写す。
 
 ---
 
 ## 8. connect と子のスタンザ
 
-`connect` の相手は、自分の DOM とブラウザの API。道具は `use`、`signal`、`borrow`、`unsafeElement`。書くのは、連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存。子のスタンザの DOM には触らない。子への依存は、置き場所の属性で渡す(下の「依存」)。
+`connect` の相手は、自分の DOM とブラウザの API。道具は `use`、`signal`、`unsafeElement`。書くのは、連続するジェスチャー、ポインターの捕捉、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存。子のスタンザの DOM には触らない。子への依存は、置き場所の属性で渡す(下の「依存」)。
 
 - `connect` のリスナーや購読には、必ず `{ signal }` を付ける(取っ手の `addEventListener` は、`signal` がないと例外)。
 
@@ -469,7 +479,7 @@ export default Page(({ html, css }) => {
 
 ## 10. 保存(PoC 1 の仮の方針)
 
-localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `restore` のような操作で入れ、`subscribe` で確定した変更のたびに書く。ドラッグ中の値は `borrow` で書くので状態が変わらず、保存も走らない。保存した値は外部からの入力として、model の関数で検証する。
+localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `restore` のような操作で入れ、`subscribe` で確定した変更のたびに書く。ドラッグ中の値と保存する値が同じ状態にあるときは、保存する部分だけを `useDerive` で取り出して購読する。保存した値は外部からの入力として、model の関数で検証する。
 
 ---
 

@@ -77,14 +77,14 @@ export const ImageView = Stanza(({ props, html, css, connect }: StanzaTools<Imag
   });
 });
 
-interface SettingsNeeds {
+interface FontProps {
   fontSize: number;
   fontUp: () => void;
   fontDown: () => void;
 }
 
 /** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = Stanza(({ props, html, css }: StanzaTools<SettingsNeeds>) => {
+export const SettingsView = Stanza(({ props, html, css }: StanzaTools<FontProps>) => {
 
   html(
     <div class="settings">
@@ -102,13 +102,10 @@ export const SettingsView = Stanza(({ props, html, css }: StanzaTools<SettingsNe
 
 // ---- タブの行 ----
 
-interface BodyProps extends model.TabView {
-  fontSize: number;
+interface BodyProps extends model.TabView, FontProps {
   setDraft: (change: model.TextChange) => void;
   setText: (change: model.TextChange) => void;
   toggleZoom: (id: string) => void;
-  fontUp: () => void;
-  fontDown: () => void;
 }
 
 /** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
@@ -136,13 +133,11 @@ export const TabBody = Stanza(({ props, html, css }: StanzaTools<BodyProps>) => 
 
 // ---- 全体 ----
 
-export const Workspace = Stanza(({ useState, useDerive, useEach, write, html, css }) => {
+export const Workspace = Stanza(({ props, useState, useDerive, useEach, html, css }: StanzaTools<FontProps>) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const strip = useEach(state, model.tabs, tab => tab.id);
   const bodies = useEach(state, model.tabs, tab => tab.id);
-
-  write(editorChannel, state, st => ({ fontSize: st.fontSize }));
 
   html(
     <div class="workspace">
@@ -174,12 +169,12 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, write, html, cs
             toggles={row.bind.toggles}
             chars={row.bind.chars}
             selected={row.bind.selected}
-            fontSize={state.bind.fontSize}
+            fontSize={props.bind.fontSize}
             setDraft={actions.setDraft}
             setText={actions.setText}
             toggleZoom={actions.toggleZoom}
-            fontUp={actions.fontUp}
-            fontDown={actions.fontDown}
+            fontUp={props.fontUp}
+            fontDown={props.fontDown}
           />
         ))}
       </div>

@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type Lease, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -18,7 +18,6 @@ interface Instance {
   deps: Record<string, unknown> | undefined;
   /** 固定で置いた子(条件 && で置いた子を含む)。根の要素 → インスタンス。同じスタンザを何度置いてもよい */
   children: Map<Element, Instance>;
-  leases: Set<string>;
   /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
   rows: Map<string, object>[];
   /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
@@ -122,7 +121,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     def, root, deps,
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
-    states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
+    states: [], actions: [], children: new Map(), rows: [], attached: new Map(),
     api: undefined, rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stop: () => own.abort(),
@@ -268,7 +267,6 @@ function connectInstance(inst: Instance) {
       connect({
         signal,
         use: handle => useIn(inst, handle, "connect"),
-        borrow: (channel, key) => borrow(inst, channel as ChannelValue<Shape>, key, signal) as never,
         unsafeElement: handle => rawOf(handle) as HTMLElement,
       });
     }
@@ -677,7 +675,6 @@ function render(inst: Instance) {
   for (const write of inst.def.writes) {
     const values = write.map(inst.states[write.state]!.get());
     for (const key of Object.keys(write.channel.shape)) {
-      if (inst.leases.has(`${write.channel.name}.${key}`)) continue;
       writeSlot(write.channel, key, values[key]);
     }
   }
@@ -710,27 +707,6 @@ function render(inst: Instance) {
 
 /** focus の束縛の、前の値。 */
 const focused = new WeakMap<Element, boolean>();
-
-function borrow(inst: Instance, channel: ChannelValue<Shape>, key: string, signal: AbortSignal): Lease<unknown> {
-  if (!inst.def.writes.some(w => w.channel === channel)) {
-    throw new Error(`${inst.def.id}: チャネル ${channel.name} に write していないので借りられません`);
-  }
-  const id = `${channel.name}.${key}`;
-  if (inst.leases.has(id)) throw new Error(`${inst.def.id}: ${id} はすでに借りています`);
-  inst.leases.add(id);
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    inst.leases.delete(id);
-    runtimeWrite(() => render(inst));   // 確定した状態の値で上書きする
-  };
-  signal.addEventListener("abort", release, { once: true });   // 振る舞いが止まったら返す
-  return {
-    set(value) { if (!released) runtimeWrite(() => writeSlot(channel, key, value)); },
-    release,
-  };
-}
 
 /** data-on の操作を、document に付けた 1 つのリスナーで配る。 */
 function delegate(signal: AbortSignal) {

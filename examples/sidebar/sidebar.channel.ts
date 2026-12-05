@@ -1,4 +1,4 @@
-// サイドバーのチャネル:CSS と他のスタンザが読む契約。書けるのは Sidebar だけ。
+// サイドバーのチャネル:ページとサイドバーの CSS が共有する契約。
 import { Channel, bool, px } from "poetic/stanza";
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH } from "./sidebar-model.ts";
 

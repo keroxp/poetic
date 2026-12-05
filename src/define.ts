@@ -1,7 +1,7 @@
 // スタンザとページの定義。定義関数はモジュールを読み込んだときに 1 回だけ動き、
 // ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime.ts が作る。
 
-import type { ChannelValue, Shape, Values, ValueOf } from "./channel.ts";
+import type { ChannelValue, Shape, Values } from "./channel.ts";
 import type { JSX } from "./jsx-runtime.ts";
 
 /** 実体の型を運ぶための印。実行時には存在しない。 */
@@ -293,11 +293,6 @@ export type EachHandle<I> = Live<RowsLive> & {
   map(row: (row: RowHandle<I>) => JSX.Element): JSX.Element;
 };
 
-export interface Lease<T> {
-  set(value: T): void;
-  release(): void;
-}
-
 /**
  * 置き場所の JSX で、子の props に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
  * - 関数 → 親のアクション(actions.x。.with(…) で引数を束縛してもよい)
@@ -325,7 +320,6 @@ export interface ConnectTools {
    * 書くと、開発中はランタイムが「描き直し以外で DOM が変わった」と知らせる
    */
   unsafeElement(handle: ElementHandle): HTMLElement;
-  borrow<S extends Shape, K extends keyof S & string>(channel: ChannelValue<S>, key: K): Lease<ValueOf<S[K]>>;
 }
 
 declare const NEEDS: unique symbol;
@@ -353,7 +347,6 @@ interface CommonTools {
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
   useEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
-  write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
   connect(fn: (tools: ConnectTools) => void): void;
@@ -370,7 +363,10 @@ export interface StanzaTools<N = {}> extends CommonTools {
   expose<A>(fn: (tools: { use: Use }) => A): Exposed<A>;
 }
 
-export type PageTools = CommonTools;
+export interface PageTools extends CommonTools {
+  /** このページの状態を、共有チャネルに写す。 */
+  write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
+}
 
 /**
  * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
@@ -524,10 +520,6 @@ function createTools(def: Def) {
     useRef,
     useEach,
     useDerive,
-    write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
-      guard("write");
-      def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
-    },
     html(tree: JSX.Element) {
       guard("html");
       if (def.tree !== undefined) throw new Error(`${def.id}: html は 1 回だけ呼びます`);
@@ -538,25 +530,36 @@ function createTools(def: Def) {
       def.css.push(String.raw(strings, ...values));   // 生の文字列を使う(CSS のエスケープ "\2014" を保つ)
     },
     connect(fn: (tools: ConnectTools) => void) { guard("connect"); def.connects.push(fn); },
+  };
+  if (def.kind === "page") {
+    return {
+      ...tools,
+      write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
+        guard("write");
+        if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは各 Page で 1 回だけです`);
+        def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
+      },
+    };
+  }
+  const stanzaTools = {
+    ...tools,
     expose(fn: (tools: { use: Use }) => unknown) {
       guard("expose");
-      if (def.expose) throw new Error(`${def.id}: expose は 1 回だけ呼びます`);
+      if (def.expose) throw new Error(`${def.id}: expose は 1 回だけ呼べます`);
       def.expose = fn;
       return { exposed: true } as never;
     },
   };
-  if (def.kind === "stanza") {
-    let props: PropsHandle<unknown> | undefined;
-    // tools の残余プロパティを分割代入しただけでは、props を宣言しない。
-    Object.defineProperty(tools, "props", {
-      get() {
-        guard("props");
-        def.needs = true;
-        return props ??= createProps();
-      },
-    });
-  }
-  return tools;
+  let props: PropsHandle<unknown> | undefined;
+  // tools の残余プロパティを分割代入しただけでは、props を宣言しない。
+  Object.defineProperty(stanzaTools, "props", {
+    get() {
+      guard("props");
+      def.needs = true;
+      return props ??= createProps();
+    },
+  });
+  return stanzaTools;
 }
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
@@ -576,11 +579,7 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
   // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
   // そのため html の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {
-    const tools = createTools(def);
-    if (kind === "page") {
-      delete (tools as Partial<typeof tools>).expose;
-    }
-    (fn as (tools: unknown) => void)(tools);
+    (fn as (tools: unknown) => void)(createTools(def));
     def.sealed = true;
   });
   // ID はパスと変数名から決まるので重複しない。同じ ID が来るのは、開発中にモジュールを評価し直したときだけ
