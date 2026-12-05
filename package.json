@@ -2,12 +2,12 @@
   "name": "poetic",
   "private": true,
   "type": "module",
-  "description": "Poetic パターン(フレームワークなしの DOM プログラミング)の説明とサンプル",
+  "description": "stanza:HTML・CSS・振る舞いを 1 つの TSX にまとめ、ビルドで静的な HTML にする UI の単位",
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",
     "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
-    "stanza:build": "vite build"
+    "build": "vite build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

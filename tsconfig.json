@@ -22,26 +22,24 @@
     "jsxImportSource": "poetic/stanza",
     "paths": {
       "poetic/stanza": [
-        "./stanza/src/index.ts"
+        "./src/index.ts"
       ],
       "poetic/stanza/jsx-runtime": [
-        "./stanza/src/jsx-runtime.ts"
+        "./src/jsx-runtime.ts"
       ],
       "poetic/stanza/jsx-dev-runtime": [
-        "./stanza/src/jsx-dev-runtime.ts"
+        "./src/jsx-dev-runtime.ts"
       ],
       "poetic/stanza/runtime": [
-        "./stanza/src/runtime.ts"
+        "./src/runtime.ts"
       ],
       "poetic/stanza/render": [
-        "./stanza/src/render.ts"
+        "./src/render.ts"
       ]
     }
   },
   "include": [
-    "lib",
-    "samples",
-    "stanza/src",
-    "stanza/poc"
+    "src",
+    "examples"
   ]
 }

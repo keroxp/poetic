@@ -1,4 +1,4 @@
 node_modules/
 .DS_Store
-stanza/dist/
-stanza/poc-port/*/dist/
+dist/
+experiments/porting/*/dist/
