@@ -1,10 +1,19 @@
-import { Island, useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
+import { Island, type IslandElement, useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
 import { persisted } from "../support.ts";
 import * as model from "./note-model.ts";
 
-/** 保存した HTML を島に入れる前に、スクリプトになりうるものを外す */
-function sanitize(html: string): string {
-  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+/**
+ * DOMParser に渡す文字列用の内部ポリシー。入力をそのまま通すだけで、外には出さない。
+ * Trusted Types を強制する配信(require-trusted-types-for 'script')でも、サニタイザー自身が動くようにするためにある。
+ */
+// ビルド時(window のない環境)でも読み込めるようにしてある
+const trustedTypes = typeof window === "undefined" ? undefined : window.trustedTypes;
+const parsePolicy = trustedTypes?.createPolicy("rich-text-parse", { createHTML: input => input });
+
+/** 保存した HTML から、スクリプトになりうるものを外した文字列にする */
+function sanitizeText(html: string): string {
+  const input = parsePolicy ? parsePolicy.createHTML(`<body>${html}</body>`) : `<body>${html}</body>`;
+  const doc = new DOMParser().parseFromString(input as string, "text/html");
   for (const el of doc.body.querySelectorAll("script, style, iframe, object, embed, link, meta")) el.remove();
   for (const el of doc.body.querySelectorAll("*")) {
     for (const attr of [...el.attributes]) {
@@ -14,7 +23,14 @@ function sanitize(html: string): string {
   return doc.body.innerHTML;
 }
 
-const countChars = (el: HTMLElement) => [...(el.textContent ?? "").replace(/\s/g, "")].length;
+/** 島に入れる HTML。サニタイズした結果だけを TrustedHTML にする(島への書き込みは setTrustedHTML だけ) */
+const sanitizePolicy = trustedTypes?.createPolicy("rich-text-sanitize", { createHTML: sanitizeText });
+function sanitize(html: string): TrustedHTML {
+  // Trusted Types のないブラウザでは、サニタイズした文字列がそのまま innerHTML に入る
+  return sanitizePolicy ? sanitizePolicy.createHTML(html) : sanitizeText(html) as unknown as TrustedHTML;
+}
+
+const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s/g, "")].length;
 
 /**
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
@@ -63,14 +79,14 @@ export function Editor(props: Props<{ body: string; commit: (body: string) => vo
     const act = use(actions);
 
     const load = (html: string) => {
-      el.innerHTML = sanitize(html);
+      el.setTrustedHTML(sanitize(html));
       act.clean(countChars(el));
     };
     load(use(props).body);
 
     // 外 → 島:保存した本文が変わったら(保存した値の読み込みなど)、未保存の変更がなければ入れ直す
     use(saved).subscribe(({ body: next }) => {
-      if (!current.get().dirty && sanitize(next) !== el.innerHTML) load(next);
+      if (!current.get().dirty && sanitizeText(next) !== el.innerHTML) load(next);
     }, { signal });
 
     // 島 → 外:中身は島に置いたまま、文字数と書式だけを状態に入れる
@@ -99,7 +115,7 @@ export function Editor(props: Props<{ body: string; commit: (body: string) => vo
 
     // 確定:島の中身を読んで、依存の関数で親の状態に入れる
     const doSave = () => {
-      commit(sanitize(el.innerHTML));
+      commit(sanitizeText(el.innerHTML));
       act.clean(countChars(el));
     };
     use(save).addEventListener("click", doSave, { signal });
@@ -128,8 +144,8 @@ export function Preview(props: Props<{ body: string }>): void {
 
   connect(({ use, signal }) => {
     const el = use(out);
-    el.innerHTML = sanitize(use(props).body);
-    use(view).subscribe(({ body }) => { el.innerHTML = sanitize(body); }, { signal });
+    el.setTrustedHTML(sanitize(use(props).body));
+    use(view).subscribe(({ body }) => { el.setTrustedHTML(sanitize(body)); }, { signal });
   });
 }
 

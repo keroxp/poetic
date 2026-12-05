@@ -270,7 +270,7 @@ function useIn(inst: Instance, handle: unknown): never {
         }
         const el = owned(inst.root, `[data-island][data-ref="${info.name}"]`)[0];
         if (!el) throw new Error(`${inst.def.id}: 島 ${info.name} の要素が見つかりません`);
-        return el as never;
+        return islandOf(el) as never;
       }
       // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く
       for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
@@ -283,6 +283,18 @@ function useIn(inst: Instance, handle: unknown): never {
       return handleOf(el) as never;
     }
   }
+}
+
+// ---- 島 ----
+
+/** 島の生の要素に setTrustedHTML を足して返す。型(IslandElement)は innerHTML などの書き込みを禁じ、書き込みをここに集める。 */
+function islandOf(el: Element): Element {
+  if (!Object.hasOwn(el, "setTrustedHTML")) {
+    Object.defineProperty(el, "setTrustedHTML", {
+      value(html: TrustedHTML) { (this as { innerHTML: string | TrustedHTML }).innerHTML = html; },
+    });
+  }
+  return el;
 }
 
 // ---- 要素の取っ手 ----
@@ -363,7 +375,7 @@ function rowsLive(inst: Instance, index: number): RowsLive {
       if (!row) return undefined as never;
       const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
         .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
-      if (el && ref.tag === "island") return el as never;   // 島は生の要素
+      if (el && ref.tag === "island") return islandOf(el) as never;   // 島は生の要素
       return (el && handleOf(el)) as never;
     },
     keyOf(event, ref) {
@@ -622,7 +634,10 @@ function render(inst: Instance) {
   }
   for (const el of owned(inst.root, "[data-bind]")) {
     for (const entry of el.getAttribute("data-bind")!.split(" ")) {
-      const [name, path] = entry.split(":") as [string, string];
+      const separator = entry.indexOf(":");
+      if (separator < 0) continue;
+      const name = decodeURIComponent(entry.slice(0, separator));
+      const path = entry.slice(separator + 1);
       const value = valueAt(inst, el, path);
       if (name === "#text") {
         const text = value === undefined || value === null ? "" : String(value);
@@ -637,7 +652,13 @@ function render(inst: Instance) {
         if (want && !before) pendingFocus.push(el);
         continue;
       }
-      const text = attrText(name, value);
+      const text = attrText(el.localName, name, value);
+      if (el.namespaceURI === "http://www.w3.org/2000/svg" && name.toLowerCase() === "xlink:href") {
+        const namespace = "http://www.w3.org/1999/xlink";
+        if (text === null) el.removeAttributeNS(namespace, "href");
+        else if (el.getAttributeNS(namespace, "href") !== text) el.setAttributeNS(namespace, "xlink:href", text);
+        continue;
+      }
       if (text === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
       else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
     }

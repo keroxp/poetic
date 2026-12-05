@@ -141,7 +141,20 @@ export interface IslandProps {
   children?: never;
   [attribute: string]: string | number | boolean | undefined | IslandRef;
 }
-export type IslandRef = RefMarker<"island"> & Live<HTMLElement>;
+/**
+ * 島の生の要素。HTML を文字列で書き込む口(innerHTML、outerHTML、insertAdjacentHTML、setHTMLUnsafe)は型から外し、
+ * innerHTML と outerHTML は読み取り専用にする。書き込みは TrustedHTML だけを受け取る setTrustedHTML に集める。
+ * 型で止められるのは、この型を通した書き込みだけ。document.querySelector などで取った生の DOM には効かない。
+ */
+export type IslandElement =
+  & Omit<HTMLElement, "innerHTML" | "outerHTML" | "insertAdjacentHTML" | "setHTMLUnsafe">
+  & {
+    readonly innerHTML: string;
+    readonly outerHTML: string;
+    /** 島の中身を、ポリシーを通った HTML に入れ替える */
+    setTrustedHTML(html: TrustedHTML): void;
+  };
+export type IslandRef = RefMarker<"island"> & Live<IslandElement>;
 export const Island = Object.assign(
   (_props: IslandProps): never => { throw new Error("Island は html(…) の中に <Island ref={…} /> と書きます"); },
   { [ISLAND]: true as const },
@@ -276,7 +289,7 @@ export interface RowsLive {
   element(key: string): ElementHandle | undefined;
   /** 行の中の ref の要素 */
   /** 行の中の島:生の要素 */
-  ref(key: string, ref: IslandRef): HTMLElement | undefined;
+  ref(key: string, ref: IslandRef): IslandElement | undefined;
   ref<T extends string>(key: string, ref: RefMarker<T>): HandleOf<ElementOf<T>> | undefined;
   /** イベントが起きた行のキー。ref を渡すと、その ref の中で起きたときだけ */
   keyOf(event: Event, ref?: RefMarker): string | undefined;

@@ -113,6 +113,7 @@ export function ThemeSwitch(props: Props<{
 
 - JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`tabindex`、`aria-*`)。
 - 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
+- `href`、`src`、`action` などの URL 属性は、ビルド時も実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `css` に、値はチャネルで渡す。
 - **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
@@ -283,21 +284,23 @@ html(
 );
 
 connect(({ use, signal }) => {
-  const el = use(body);                                   // 生の HTMLElement
-  el.innerHTML = sanitize(use(props).body);                 // 中は自由に書いてよい
+  const el = use(body);                                   // 生の要素(IslandElement)
+  el.setTrustedHTML(sanitize(use(props).body));             // HTML の書き込みは TrustedHTML だけ
   el.addEventListener("input", () => use(actions).edited(count(el)), { signal });
-  use(save).addEventListener("click", () => use(props).commit(sanitize(el.innerHTML)), { signal });
+  use(save).addEventListener("click", () => use(props).commit(sanitizeText(el.innerHTML)), { signal });
 });
 ```
 
 - `<Island />` は `<div data-island>` になる。中身はビルドで書かれず、空で始まる。
-- **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作る、`innerHTML` を書く)。島の外の要素は、これまでどおり書いてはいけない。
+- **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作るなど)。島の外の要素は、これまでどおり書いてはいけない。
 - 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーかビルドエラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
 - **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`{x && <div>…</div>}`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`{open && <Editor />}`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
 - 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
 - スタンザの `css` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、ページに置く。
-- 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外す。
+- **島への HTML の書き込みは `setTrustedHTML(html: TrustedHTML)` だけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。文字列は `TrustedHTML` に代入できないので、書き込みは型エラーになる。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
+- 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外し、その結果をポリシー(`trustedTypes.createPolicy`)で `TrustedHTML` にして渡す。どの書式を許すかはポリシーが決める(`examples/rich-text`)。
+- 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。サニタイザーが `DOMParser` に渡す文字列も対象になるので、`examples/rich-text` では内部ポリシー `rich-text-parse` を通している。
 - HTML の文字列を表示するだけでも島を使う(束縛はテキストしか書けない)。
 
 - **単発のクリックやキーは `connect` ではなく、アクションと `onClick` で書く。**依存(`props`)で受け取った関数も `onClick={props.x}` と書ける。DOM の値を読む操作は、その要素を持つスタンザの `connect` のリスナーで書く。

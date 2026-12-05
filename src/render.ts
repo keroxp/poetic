@@ -301,7 +301,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
       throw new Error(`${owner.id}: Island には束縛もイベントも書けません(${name})。中はランタイムの外なので、connect で受け持ちます`);
     }
     if ((typeof value === "object" && value !== null) || typeof value === "function") throw new Error(`${owner.id}: 属性 ${name} に書けない値です`);
-    const text = attrText(name, value);
+    const text = attrText(node.tag, name, value);
     if (text !== null) attrs.set(name, text);
   }
   if (!ref) throw new Error(`${owner.id}: Island には ref を付けます(const body = useRef(Island)、<Island ref={body} />)`);
@@ -418,15 +418,15 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
     }
     if (value instanceof Binding) {
       const current = valueOf(value, owner, row);
-      const text = current ? attrText(name, current.value) : null;
+      const text = current ? attrText(node.tag, name, current.value) : null;
       if (text !== null) attrs.set(name, text);
-      binds.push(`${name}:${value.path}`);
+      binds.push(`${encodeURIComponent(name)}:${value.path}`);
       continue;
     }
     if (value instanceof ActionRef || value instanceof RefMarker || (typeof value === "object" && value !== null) || typeof value === "function") {
       throw new Error(`${owner.id}: 属性 ${name} に書けない値です`);
     }
-    const text = attrText(name, value);
+    const text = attrText(node.tag, name, value);
     if (text !== null) attrs.set(name, text);
   }
   if (events.length) attrs.set("data-on", events.join(" "));
