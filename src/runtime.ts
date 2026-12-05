@@ -20,7 +20,7 @@ interface Instance {
   states: StateCell<object>[];
   actions: Record<string, (...args: unknown[]) => void>[];
   deps: Record<string, unknown> | undefined;
-  /** 固定で置いた子(present と条件の子を含む)。根の要素 → インスタンス。同じスタンザを何度置いてもよい */
+  /** 固定で置いた子(条件 && で置いた子を含む)。根の要素 → インスタンス。同じスタンザを何度置いてもよい */
   children: Map<Element, Instance>;
   leases: Set<string>;
   /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
@@ -170,7 +170,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   };
   for (const el of childEls) startChild(el);
 
-  // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と present の子もここで動く
+  // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と条件の子もここで動く
   update(inst);
   inst.mounted = true;
   if (options.parent) inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
@@ -262,7 +262,7 @@ function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void 
       // 親の束縛(props)。読むたびに親のいまの値を引く
       Object.defineProperty(deps, name, { enumerable: true, get: () => valueAt(inst, el, need.bind!) });
     } else if (need.stanza !== undefined || need.ref !== undefined) {
-      // 依存されるインスタンス。読むたびに引く(present で入れ替わっても、止まっていれば undefined)
+      // 依存されるインスタンス。読むたびに引く(条件で入れ替わっても、止まっていれば undefined)
       const find = () => need.ref !== undefined ? childElementByRef(inst, need.ref) : childElementByDef(inst, defById(need.stanza!));
       const depEl = find();
       if (!depEl && need.ref !== undefined && !inst.def.refs[need.ref]) throw new Error(`${inst.def.id}: ref ${need.ref} がありません`);
@@ -281,7 +281,7 @@ function isEnabled(inst: Instance): boolean {
   return true;
 }
 
-/** 子孫(置いた子、present の子、一覧の行のスタンザ)。 */
+/** 子孫(置いた子、条件の子、一覧の行のスタンザ)。 */
 function descendants(inst: Instance): Instance[] {
   return [...inst.children.values(), ...inst.attached.values()];
 }
@@ -668,7 +668,7 @@ function whens(inst: Instance, scope: Element = inst.root) {
 }
 
 /**
- * active と present:条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。
+ * active と条件(&&):条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。
  * 置いた子の差し込み口に自分の中身(children)があれば、その中のスタンザと条件もここで動かす。置いたら true を返す(中身の束縛を描き直す)。
  */
 function lifecycle(inst: Instance): boolean {
@@ -682,11 +682,11 @@ function lifecycle(inst: Instance): boolean {
     child.enabled = enabled;
     syncActive(child);
   }
-  for (const template of owned(inst.root, "template[data-stanza-present]") as HTMLTemplateElement[]) {
+  for (const template of owned(inst.root, "template[data-stanza-when]") as HTMLTemplateElement[]) {
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
     const next = template.nextElementSibling;
     const current = next?.getAttribute("data-stanza") === id ? instances.get(next!) : undefined;
-    const want = Boolean(valueAt(inst, template, template.getAttribute("data-stanza-present")!));
+    const want = Boolean(valueAt(inst, template, template.getAttribute("data-stanza-when")!));
     const childDef = defById(id);
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;

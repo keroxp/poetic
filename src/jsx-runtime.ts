@@ -17,8 +17,10 @@ export interface ElementNode {
 export interface PlaceNode {
   readonly kind: "place";
   readonly stanza: StanzaValue<unknown>;
-  /** active / present と、子の依存(useNeeds)に渡す値 */
+  /** active と、子の依存(useNeeds)に渡す値 */
   readonly props: PlaceProps & Record<string, unknown>;
+  /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
+  readonly when?: Binding<boolean>;
   /** 子の差し込み口(<Slot />)に描く中身。持ち主は置いた側 */
   readonly children: readonly Child[];
 }
@@ -47,15 +49,15 @@ export interface WhenNode {
 export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | Binding | readonly Child[];
 
 /**
- * html の中の `条件 && <X />`。条件が束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは present)。
+ * html の中の `条件 && <X />`。条件が束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは PlaceNode の when)。
  * 束縛でなければ、ふつうの && と同じ。
  */
 export function when(condition: unknown, child: Child): Child {
   if (!(condition instanceof Binding)) return condition ? child : null;
   const node = child as ElementNode | PlaceNode | null;
   if (node && typeof node === "object" && !Array.isArray(node) && node.kind === "place") {
-    if (node.props.present) throw new Error(`${condition.owner.id}: 条件 && <X /> のスタンザに present は付けられません(条件が present になります)`);
-    return { ...node, props: { ...node.props, present: condition as Binding<boolean> } };
+    if (node.when) throw new Error(`${condition.owner.id}: 条件 && を重ねられません。条件は useDerive で 1 つにまとめます`);
+    return { ...node, when: condition as Binding<boolean> };
   }
   if (!node || typeof node !== "object" || Array.isArray(node) || node.kind !== "element") {
     throw new Error(`${condition.owner.id}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
@@ -87,6 +89,7 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
     return { kind: "slot", props: rest };
   }
   if (typeof type === "function") {
+    if ("present" in rest) throw new Error("present はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
     return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps & Record<string, unknown>, children: flatten(children) };
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);

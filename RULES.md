@@ -127,7 +127,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
 - **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー、`!` はビルドエラー)。`x.bind.kind.is("doc")` で等しいか、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `useDerive` で値にする。
-- **条件で出し入れする**:`{state.bind.open && <ul>…</ul>}` と書くと、条件が true の間だけ要素を DOM ごと置く(React と同じ)。右がスタンザなら `<X present={…} />` と同じ。
+- **条件で出し入れする**:`{state.bind.open && <ul>…</ul>}` と書くと、条件が true の間だけ要素を DOM ごと置く(React と同じ)。右がスタンザでも同じ(`{state.bind.open && <Panel />}`)。DOM ごと出し入れする書き方はこれだけで、`present` 属性はない。
   - `{item.bind.kind.is("image") ? <ImageView /> : <DocView />}` と三項演算子でも書ける(条件と反転した条件の 2 つになる)。片方は `null` でよい。種類が 3 つ以上なら、`.is(…) &&` を並べる。
   - 左(三項演算子の条件)は束縛か、`.is(…)` / `.not()` を付けた束縛だけ。`||` は使えない(ビルドエラー)。
   - 右のスタンザには `active` も付けられる(DOM があるのは条件の間、動くのはさらに `active` の間):`{item.bind.kind.is("image") && <ImageView active={item.bind.active} />}`。
@@ -146,8 +146,8 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
-- **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、`active` / `present` に使える。`connect` で `textContent` を書かない。
-- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素(children)は、子が `<Slot />` を持つときだけ渡せる(8 章)。
+- **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件、`active` に使える。`connect` で `textContent` を書かない。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` と、子が `useNeeds` で宣言した依存だけ。子要素(children)は、子が `<Slot />` を持つときだけ渡せる(8 章)。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 
 ---
@@ -340,7 +340,7 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 - `useNeeds` を宣言したのに属性がない、宣言していないのに属性がある、はどちらもビルドエラー。
 - **受け取った値をマークアップで束縛する(props)**:`<span>{deps.bind.title}</span>`、`<img src={deps.bind.src} />`、オブジェクトなら欄まで下りて `{deps.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(deps).title` で今の値を読める(読むたびに親の値を引く)。
 - 受け取った値から計算するときは `useDerive(deps, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
-- 条件(`present`)の中に置いても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
+- 条件(`{x && <X />}`)の中に置いても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
 
 ### 描き直しの差分
 
@@ -385,7 +385,7 @@ html(
 - `<Slot />` は `<div data-slot data-slot-owner="置いた側の ID">` になる。書けるのは `class` だけ。中身の並べ方(`display: grid`、`gap`)は、枠がこの要素に書く。
 - `<Slot />` は 1 つのスタンザに 1 つだけ。**条件で出し入れする要素と一覧の行の中には置けない**(出し入れは、置いた側が中身に条件を書くか、枠を条件で置く)。置いたスタンザの children の中にも書けない(差し込み口を先へ渡せない)。どれもビルドエラー。
 - `<Slot />` のないスタンザに子要素を渡すとビルドエラー。`<Slot />` があって子要素を渡さなければ、空の差し込み口になる。
-- children を渡したスタンザに `active` は付けられない(中身の持ち主は置いた側なので、止まる範囲が決まっていない。未決)。`present` と条件(`{x && <Card>…</Card>}`)はよい。外すと、中身に置いたスタンザも止まる。
+- children を渡したスタンザに `active` は付けられない(中身の持ち主は置いた側なので、止まる範囲が決まっていない。未決)。条件(`{x && <Card>…</Card>}`)はよい。外すと、中身に置いたスタンザも止まる。
 - 一覧の行のスタンザ(`rows.map(() => <X>…</X>)`)には子要素を渡せない。
 - 枠の中に枠を入れ子にしてよい。中身はどの深さでも書いた側のもの。
 
@@ -412,7 +412,7 @@ connect(({ use, signal }) => {
 ```
 
 - `useRef(X)` の `ref` は `<X />` にしか付けられない(型エラー)。同じ ref を 2 か所に固定で付けるとビルドエラー(条件の両側に付けるのはよい)。
-- `use(ref)` と `use(rows).ref(key, ref)` は、**いま置かれていて動いているインスタンス**の API を返す。いなければ `undefined`(型も `Api | undefined`)。`present` や行の削除で入れ替わるので、取っておかずに使うたびに引く。
+- `use(ref)` と `use(rows).ref(key, ref)` は、**いま置かれていて動いているインスタンス**の API を返す。いなければ `undefined`(型も `Api | undefined`)。条件や行の削除で入れ替わるので、取っておかずに使うたびに引く。
 - 一覧の行に付けた ref は `use(rows).ref(key, ref)` で引く。`use(ref)` は例外になる(型では止まらない)。
 - 兄弟に渡すときは `a={draftA}` と ref を渡す。何か所にも置いたスタンザを、スタンザそのもの(`a={Note}`)では渡せない(動き始めるときに例外。型とビルドでは止まらない)。
 - 子の API はマークアップから呼べない(`onClick` に書けるのはアクションと受け取った関数だけ)。ボタンから子の API を呼ぶときは、ボタンに ref を付けて `connect` で書く。
@@ -427,18 +427,17 @@ connect(({ use, signal }) => {
 
 ---
 
-### 子の寿命:`active`、`present`、一覧の行(attach)
+### 子の寿命:`active`、条件、一覧の行(attach)
 
 | 書き方 | DOM | 振る舞い(`connect`、`expose`) | 状態 |
 |---|---|---|---|
 | `<X />` | いつもある | 親と同じ寿命 | 保つ |
 | `<X active={view.bind.flag} />` | いつもある | 条件が true の間だけ。false になると `signal` が中断され、`use(X)` は `undefined`。**子孫もすべて止まる** | 保つ |
-| `<X present={view.bind.flag} />` | 条件が true の間だけ | 条件が true の間だけ | 外すと捨てる。置き直すと初期状態から |
+| `{view.bind.flag && <X />}` | 条件が true の間だけ | 条件が true の間だけ | 外すと捨てる。置き直すと初期状態から |
+| `{view.bind.flag && <X active={view.bind.on} />}` | 条件が true の間だけ | 条件と `active` が両方 true の間だけ | 外すと捨てる |
 | `rows.map(() => <X />)` | 行の数だけ | 行ごとのインスタンス | 行ごと |
-| `{view.bind.flag && <X />}` | `present` と同じ | `present` と同じ | `present` と同じ |
-| `{view.bind.flag && <X active={view.bind.on} />}`、`<X present={…} active={…} />` | 条件が true の間だけ | 条件と `active` が両方 true の間だけ | `present` と同じ |
 
-- 既定は CSS で隠す。`active` は「開いている間だけ購読やタイマーを動かしたい」もの(タブのパネル)に、`present` は「隠しても重い・存在するだけで効く・開くたびに初期状態に戻したい」ものに使う。
+- 既定は CSS で隠す。`active` は「開いている間だけ購読やタイマーを動かしたい」もの(タブのパネル)に、条件(`&&`)は「隠しても重い・存在するだけで効く・開くたびに初期状態に戻したい」ものに使う。
 - `active` は子孫に伝わる(React の Activity と同じ)。動くのは、自分と祖先の条件がすべて true のときだけ。動かすときは子から、止めるときは親から。
 - `active` が false の間も、DOM の束縛と `onClick` などの操作は動く。止まるのは `connect` と `expose` だけ(未決)。
 - **一覧の行に置くスタンザ**は `useItem<T>()` で行の項目を受け取り、`item.bind.x` で束縛する。ビルドは項目の値で各行を描く。項目の型 `T` は親の項目と揃える(型では確かめられない)。

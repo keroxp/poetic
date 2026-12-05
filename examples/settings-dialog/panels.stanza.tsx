@@ -78,7 +78,7 @@ export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }:
 });
 
 /**
- * 文字のプレビュー。present で置かれ、見た目のタブを開いている間だけ DOM ごとある。
+ * 文字のプレビュー。{条件 && <FontPreview />} で置かれ、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
 export const FontPreview = Stanza(({ useState, useDerive, html, css }) => {

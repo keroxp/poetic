@@ -4,7 +4,7 @@ import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
 /**
- * 設定ダイアログ。パネルの DOM は最初からあり(active)、プレビューだけは開いている間だけある(present)。
+ * 設定ダイアログ。パネルの DOM は最初からあり(active)、プレビューだけは開いている間だけある(&&)。
  * 配色と文字の大きさはチャネルに書き、ページの本文が CSS で読む。
  */
 export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css, connect }) => {
@@ -30,7 +30,7 @@ export const Settings = Stanza(({ useState, useDerive, useRef, write, html, css,
           setMode={actions.setMode}
           setFontSize={actions.setFontSize}
         />
-        <FontPreview present={view.bind.appearanceActive} />
+        {view.bind.appearanceActive && <FontPreview />}
         <ShortcutsPanel active={view.bind.shortcutsActive} />
         <footer><button type="button" onClick={actions.close}>閉じる</button></footer>
       </dialog>

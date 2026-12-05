@@ -13,8 +13,8 @@ export default Page(({ html, css }) => {
       </head>
       <body>
         <header class="sample-header">
-          <h1>設定ダイアログ:active / present / attach</h1>
-          <p>パネルはタブを開いている間だけ動き(active)、プレビューは見た目のタブを開いている間だけ DOM ごとある(present)。ショートカットの行は行ごとにインスタンスができる(attach)。<a href="/index.html">一覧へ</a></p>
+          <h1>設定ダイアログ:active / 条件 / attach</h1>
+          <p>パネルはタブを開いている間だけ動き(active)、プレビューは見た目のタブを開いている間だけ DOM ごとある(&&)。ショートカットの行は行ごとにインスタンスができる(attach)。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Settings />

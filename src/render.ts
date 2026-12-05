@@ -178,7 +178,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   // 行がスタンザなら(attach)、行ごとにそのスタンザのインスタンスができる。スタンザは item.bind.x で項目を読む
   const def = root.kind === "place" ? defOf(root.stanza) : undefined;
   if (root.kind === "place") {
-    if (root.props.active || root.props.present) throw new Error(`${owner.id}: 一覧の行のスタンザに active / present は付けられません`);
+    if (root.props.active || root.when) throw new Error(`${owner.id}: 一覧の行のスタンザに active や条件は付けられません(行を出し入れするのは一覧の項目です)`);
     if (root.children.some(c => !(typeof c === "string" && c.trim() === ""))) throw new Error(`${owner.id}: 一覧の行のスタンザに子要素は渡せません`);
     if (!def!.item) throw new Error(`${def!.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
     visitDef(def!, ctx);
@@ -352,12 +352,11 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
 }
 
 function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
-  const { active, present } = node.props;
-  // present は DOM があるか、active は振る舞いが動くか。両方付ければ「あるときだけ、さらに条件つきで動く」
-  for (const condition of [active, present]) {
-    if (condition !== undefined && !(condition instanceof Binding)) throw new Error(`${owner.id}: active / present には束縛を渡します`);
-  }
-  const initial = present ? Boolean(valueOf(present, owner, row)?.value) : true;
+  const { active } = node.props;
+  const condition = node.when;
+  // 条件(&&)は DOM があるか、active は振る舞いが動くか。両方書けば「あるときだけ、さらに条件つきで動く」
+  if (active !== undefined && !(active instanceof Binding)) throw new Error(`${owner.id}: active には束縛を渡します`);
+  const initial = condition ? Boolean(valueOf(condition, owner, row)?.value) : true;
   visitDef(def, ctx);
   const needs = needsAttr(node, owner, def, row);
   const extra = needs?.attrs ?? new Map<string, string>();
@@ -373,8 +372,8 @@ function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, p
   }
   const html = withNeeds(def, ctx.templating ? null : needs?.values ?? null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra }));
   // active:DOM はいつもある。親が描画のたびに条件を見て、子の振る舞い(connect)を動かしたり止めたりする
-  // present:DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
-  if (present) return `<template data-stanza-present="${present.path}">${html}</template>${initial && !ctx.templating ? html : ""}`;
+  // 条件(&&):DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
+  if (condition) return `<template data-stanza-when="${condition.path}">${html}</template>${initial && !ctx.templating ? html : ""}`;
   return html;
 }
 
@@ -396,7 +395,7 @@ function stanzaRefName(node: PlaceNode, owner: Def, def: Def): string | undefine
  * 渡せるのは名前で指せる値だけ:親のアクション、親の状態(読むだけ)、同じ親に置いたスタンザ、文字列・数値・真偽値。
  */
 function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined): { attrs: Map<string, string>; values: Record<string, { value: unknown } | null> } | undefined {
-  const { active: _active, present: _present, ref: _ref, ...needs } = node.props as Record<string, unknown>;
+  const { active: _active, ref: _ref, ...needs } = node.props as Record<string, unknown>;
   const entries = Object.entries(needs);
   if (!def.needs) {
     if (entries.length) throw new Error(`${owner.id}: ${def.id} は useNeeds を宣言していないので、属性(${entries.map(([k]) => k).join("、")})は渡せません`);
