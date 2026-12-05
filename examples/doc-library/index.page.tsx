@@ -1,11 +1,12 @@
 import { Page } from "poetic/stanza";
-import { libraryContext } from "./library.context.ts";
 import * as model from "./library-model.ts";
 import { Detail, DocList, Header } from "./library.stanza.tsx";
 
-export default Page(({ useState, provide, html, css }) => {
+export default Page(({ useState, useDerive, html, css }) => {
   const [state, actions] = useState(model.initial, model.actions);
-  provide(libraryContext, state, actions);
+  const sum = useDerive(state, model.summary);
+  const list = useDerive(state, st => ({ rows: model.rows(st) }));
+  const cur = useDerive(state, model.selection);
 
   html(
     <html lang="ja">
@@ -17,14 +18,14 @@ export default Page(({ useState, provide, html, css }) => {
       </head>
       <body>
         <header class="sample-header">
-          <h1>文書の一覧:共有状態、項目ごとの props、差分の描き直し</h1>
-          <p>状態はページが持ち、共有状態として provide する。一覧、件数、詳細はそれぞれ useContext で受け取る。<a href="/index.html">一覧へ</a></p>
+          <h1>文書の一覧:置き場所の依存、項目ごとの props、差分の描き直し</h1>
+          <p>状態はページが持ち、計算した値を束縛で、アクションを依存で子に渡す。一覧は行にアクションを中継する。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
-          <Header />
+          <Header count={sum.bind.count} starred={sum.bind.starred} filterLabel={sum.bind.filterLabel} add={actions.add} toggleStarredOnly={actions.toggleStarredOnly} />
           <div class="cols">
-            <DocList />
-            <Detail />
+            <DocList rows={list.bind.rows} toggleStar={actions.toggleStar} select={actions.select} />
+            <Detail doc={cur.bind.doc} none={cur.bind.none} rename={actions.rename} />
           </div>
         </main>
       </body>

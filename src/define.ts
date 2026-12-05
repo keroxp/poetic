@@ -104,19 +104,17 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
   readonly owner: Def;
   readonly name: string;
   readonly arg: Binding | undefined;
-  readonly via: "action" | "need" | "context";
-  /** via が "context" のとき、useContext の番号 */
-  readonly context: number | undefined;
-  constructor(owner: Def, name: string, arg?: Binding, via: "action" | "need" | "context" = "action", context?: number) {
-    this.owner = owner; this.name = name; this.arg = arg; this.via = via; this.context = context;
+  readonly via: "action" | "need";
+  constructor(owner: Def, name: string, arg?: Binding, via: "action" | "need" = "action") {
+    this.owner = owner; this.name = name; this.arg = arg; this.via = via;
   }
   /** 引数を 1 つ取る操作に、束縛した値を渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く */
   with<T>(this: ActionRef<[T]>, arg: Binding<T>): ActionRef<[]> {
     if (this.arg) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう引数を渡しています`);
-    return new ActionRef(this.owner, this.name, arg, this.via, this.context);
+    return new ActionRef(this.owner, this.name, arg, this.via);
   }
-  /** data-on と data-stanza-needs に書く名前。依存の関数は @、共有状態のアクションは ^番号. を付ける */
-  get target() { return this.via === "need" ? `@${this.name}` : this.via === "context" ? `^${this.context}.${this.name}` : this.name; }
+  /** data-on と data-stanza-needs に書く名前。依存の関数は @ を付ける */
+  get target() { return this.via === "need" ? `@${this.name}` : this.name; }
 }
 
 /** 要素への参照。tag はタグ名の文字列そのもので、JSX の ref はタグ名が一致する要素にしか付けられない。 */
@@ -145,6 +143,23 @@ export type IslandRef = RefMarker<"island"> & Live<HTMLElement>;
 export const Island = Object.assign(
   (_props: IslandProps): never => { throw new Error("Island は html(…) の中に <Island ref={…} /> と書きます"); },
   { [ISLAND]: true as const },
+);
+
+// ---- 差し込み口 ----
+
+/**
+ * 差し込み口:置き場所で渡された children を描く位置。`<Panel title="…">中身</Panel>` と置かれたスタンザが、自分の html に `<Slot />` と書く。
+ * 中身の持ち主は書いた側(置いた親)。中の束縛・イベント・ref・置いたスタンザは、すべて親のものになる。
+ */
+export const SLOT = Symbol("poetic.stanza.slot");
+export interface SlotProps {
+  /** 差し込み口の要素(<div data-slot>)のクラス。中身の並べ方は、置かれた側がこの要素に書く */
+  class?: string;
+  children?: never;
+}
+export const Slot = Object.assign(
+  (_props: SlotProps): never => { throw new Error("Slot は html(…) の中に <Slot /> と書きます"); },
+  { [SLOT]: true as const },
 );
 
 // ---- ハンドル ----
@@ -251,29 +266,6 @@ export type DeriveHandle<D> = Live<StateView<D>> & {
   readonly bind: { readonly [K in keyof D]-?: Binding<D[K]> };
 };
 
-// ---- 共有状態(Context) ----
-
-/** 共有状態の契約。チャネルと同じく形(型)と名前だけを持ち、状態は provide したスタンザが持つ。 */
-export interface ContextValue<S, F> {
-  readonly kind: "context";
-  readonly name: string;
-  readonly __types?: { state: S; actions: F };
-}
-
-/** `export const libraryContext = Context<LibraryState, typeof actions>("library")` */
-export function Context<S extends object, F>(name: string): ContextValue<S, F> {
-  return Object.freeze({ kind: "context" as const, name });
-}
-
-export type ContextLive<S, F> = StateView<S> & { readonly actions: ActionsLive<F> };
-
-/** useContext の戻り値。いちばん近い祖先が provide した状態とアクションを、自分のものと同じように書ける。 */
-export type ContextHandle<S, F> = Live<ContextLive<S, F>> & {
-  readonly kind: "context";
-  readonly bind: { readonly [K in keyof S]-?: Binding<S[K]> };
-  readonly actions: { readonly [K in keyof F]: ActionRef<Rest<F[K]>> };
-};
-
 /** 一覧の行に置かれたスタンザが受け取る、その行の項目。 */
 export type ItemHandle<T> = Live<{ get(): T }> & {
   readonly kind: "item";
@@ -360,18 +352,12 @@ interface CommonTools {
   useRef<S extends { readonly [DEF]: Def }>(stanza: S): StanzaRef<Api<S>>;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
-  /** 共有状態から値を計算する */
-  useDerive<S extends object, D extends object>(context: ContextHandle<S, any>, fn: (state: S) => D): DeriveHandle<D>;
-  /** 共有状態を、いちばん近い祖先(provide したスタンザかページ)から受け取る */
-  useContext<S extends object, F>(context: ContextValue<S, F>): ContextHandle<S, F>;
-  /** 自分の状態とアクションを、子孫に共有状態として渡す。子孫は useContext で受け取る */
-  provide<S extends object, F>(context: ContextValue<S, F>, state: StateHandle<S>, actions: ActionsHandle<F>): void;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 一覧の行に置かれたスタンザが、受け取った項目から一覧を作る(木を再帰で描く) */
   useEach<T extends object, I extends object>(item: ItemHandle<T>, items: (item: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
-  /** 共有状態から一覧を作る */
-  useEach<S extends object, I extends object>(context: ContextHandle<S, any>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  /** 置き場所で受け取った値から一覧を作る */
+  useEach<T, I extends object>(deps: NeedsHandle<T>, items: (deps: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
@@ -383,9 +369,8 @@ export interface StanzaTools<N = {}> extends CommonTools {
   useNeeds(): NeedsHandle<N>;
   /** 一覧の行(rows.map(row => <X />))に置かれたとき、その行の項目を受け取る。T は親の項目の型 */
   useItem<T extends object>(): ItemHandle<T>;
-  // 継いだインターフェースで同名を宣言すると元の多重定義が隠れるので、状態と共有状態の形も書き直す
+  // 継いだインターフェースで同名を宣言すると元の多重定義が隠れるので、状態の形も書き直す
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
-  useDerive<S extends object, D extends object>(context: ContextHandle<S, any>, fn: (state: S) => D): DeriveHandle<D>;
   /** 項目から値を計算する */
   useDerive<T extends object, D extends object>(item: ItemHandle<T>, fn: (item: T) => D): DeriveHandle<D>;
   /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
@@ -409,6 +394,8 @@ export interface PlaceProps {
 export type StanzaValue<A, N = {}> = ((props: PlaceProps & NeedsProps<N> & {
   /** このインスタンスを指す参照(useRef(X))。同じスタンザを何か所に置くときに区別する */
   ref?: StanzaRef<A>;
+  /** 差し込み口(<Slot />)に描く中身。持ち主は書いた側 */
+  children?: JSX.Element;
 }) => JSX.Element) & Live<A> & { readonly [DEF]: Def; readonly [NEEDS]?: N };
 export type Api<S> = S extends Live<infer A> ? A : never;
 export type PageValue = { readonly [DEF]: Def };
@@ -422,7 +409,7 @@ export interface WriteEntry {
 }
 
 /** 一覧と派生の値の出どころ:自分の状態の番号、置かれた行の項目、受け取った値、共有状態("c番号")。 */
-export type Source = number | "item" | "needs" | `c${number}`;
+export type Source = number | "item" | "needs";
 
 export interface Def {
   readonly id: string;
@@ -435,10 +422,6 @@ export interface Def {
   /** state が "item" なら、置かれた一覧の行の項目から作る */
   eaches: { state: Source; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: Source; fn: (state: any) => object }[];
-  /** useContext で受け取る共有状態(番号 → 契約)。reads は値を読むか(束縛、一覧、派生)。アクションだけなら購読しない */
-  contexts: { context: ContextValue<object, unknown>; reads: boolean }[];
-  /** provide する共有状態 */
-  provides: { context: ContextValue<object, unknown>; state: number; actions: number }[];
   item: boolean;
   tree?: JSX.Element;
   css: string[];
@@ -468,7 +451,6 @@ export type HandleInfo =
   | { kind: "needs"; owner: Def }
   | { kind: "item"; owner: Def }
   | { kind: "each"; owner: Def; index: number }
-  | { kind: "context"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number };
 
 
@@ -514,15 +496,14 @@ function createTools(def: Def) {
     return marker;
   }
 
-  /** ハンドル(状態、項目、受け取った値、共有状態)から、一覧と派生の値の出どころを決める */
+  /** ハンドル(状態、項目、受け取った値)から、一覧と派生の値の出どころを決める */
   function sourceOf(handle: unknown, tool: string): Source {
     const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
-    if (!info) throw new TypeError(`${def.id}: ${tool} には状態、項目、受け取った値、共有状態のハンドルを渡します`);
+    if (!info) throw new TypeError(`${def.id}: ${tool} には状態、項目、受け取った値のハンドルを渡します`);
     if (info.owner !== def) throw new Error(`${def.id}: 別のスタンザ(${info.owner.id})のハンドルです`);
     if (info.kind === "state") return info.index;
     if (info.kind === "item") return "item";
     if (info.kind === "needs") return "needs";
-    if (info.kind === "context") { def.contexts[info.index]!.reads = true; return `c${info.index}`; }
     throw new TypeError(`${def.id}: ${tool} に ${info.kind} のハンドルは渡せません`);
   }
 
@@ -546,19 +527,6 @@ function createTools(def: Def) {
     const index = def.derives.push({ state: sourceOf(source, "useDerive"), fn }) - 1;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `d${index}`, key) : undefined });
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
-  }
-
-  function useContext(context: ContextValue<object, unknown>) {
-    guard("useContext");
-    if (context?.kind !== "context") throw new TypeError(`${def.id}: useContext には Context(…) で作った契約を渡します`);
-    const index = def.contexts.push({ context, reads: false }) - 1;
-    const bind = new Proxy({}, { get: (_, key) => {
-      if (typeof key !== "string") return undefined;
-      def.contexts[index]!.reads = true;
-      return new Binding(def, `c${index}`, key);
-    } });
-    const actions = new Proxy({}, { get: (_, name) => typeof name === "string" ? new ActionRef(def, name, undefined, "context", index) : undefined });
-    return { kind: "context", bind, actions, [HANDLE]: { kind: "context", owner: def, index } } as never;
   }
 
   function useItem() {
@@ -587,16 +555,6 @@ function createTools(def: Def) {
     useDerive,
     useItem,
     useNeeds,
-    useContext,
-    provide(context: ContextValue<object, unknown>, state: StateHandle<object>, actions: unknown) {
-      guard("provide");
-      if (context?.kind !== "context") throw new TypeError(`${def.id}: provide には Context(…) で作った契約を渡します`);
-      if (def.provides.some(p => p.context === context)) throw new Error(`${def.id}: ${context.name} はもう provide しています`);
-      const stateIndex = handleInfo(state, "state", def).index;
-      const actionIndex = handleInfo(actions, "actions", def).index;
-      if (def.actions[actionIndex]!.state !== stateIndex) throw new Error(`${def.id}: provide には、組で宣言した状態とアクションを渡します`);
-      def.provides.push({ context, state: stateIndex, actions: actionIndex });
-    },
     write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
       guard("write");
       def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
@@ -633,7 +591,7 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
     throw new Error(`${kind === "stanza" ? "Stanza" : "Page"} に ID が付いていません。スタンザのファイルは Vite のプラグインを通して読み込みます`);
   }
   const def: Def = {
-    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], contexts: [], provides: [], item: false, css: [], connects: [], sealed: false,
+    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], connects: [], sealed: false,
   };
   // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
   // そのため html の中で、後ろで定義したスタンザや自分自身を置ける

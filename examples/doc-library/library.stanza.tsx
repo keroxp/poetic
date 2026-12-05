@@ -1,18 +1,24 @@
 import { Stanza, type StanzaTools } from "poetic/stanza";
-import { libraryContext } from "./library.context.ts";
 import * as model from "./library-model.ts";
 
-/** 件数と、絞り込みの切り替え。共有状態から計算する */
-export const Header = Stanza(({ useContext, useDerive, html, css }) => {
-  const lib = useContext(libraryContext);
-  const sum = useDerive(lib, model.summary);
+interface HeaderNeeds {
+  count: number;
+  starred: number;
+  filterLabel: string;
+  add: () => void;
+  toggleStarredOnly: () => void;
+}
+
+/** 件数と、絞り込みの切り替え。ページが計算した値を束縛で受け取る */
+export const Header = Stanza(({ useNeeds, html, css }: StanzaTools<HeaderNeeds>) => {
+  const deps = useNeeds();
 
   html(
     <div class="lib-header">
-      <span><b>{sum.bind.count}</b> 件</span>
-      <span>★ <b>{sum.bind.starred}</b></span>
-      <button type="button" onClick={lib.actions.add}>追加</button>
-      <button type="button" onClick={lib.actions.toggleStarredOnly}>{sum.bind.filterLabel}</button>
+      <span><b>{deps.bind.count}</b> 件</span>
+      <span>★ <b>{deps.bind.starred}</b></span>
+      <button type="button" onClick={deps.add}>追加</button>
+      <button type="button" onClick={deps.toggleStarredOnly}>{deps.bind.filterLabel}</button>
     </div>
   );
 
@@ -22,16 +28,21 @@ export const Header = Stanza(({ useContext, useDerive, html, css }) => {
   `;
 });
 
-/** 一覧の行。項目ごと(doc)受け取り、その欄を束縛する。印と選択は共有状態のアクション */
-export const DocRow = Stanza(({ useItem, useContext, useDerive, html, css }) => {
+interface RowNeeds {
+  toggleStar: (id: string) => void;
+  select: (id: string) => void;
+}
+
+/** 一覧の行。項目ごと(doc)受け取り、その欄を束縛する。印と選択は、一覧が中継したページのアクション */
+export const DocRow = Stanza(({ useItem, useNeeds, useDerive, html, css }: StanzaTools<RowNeeds>) => {
   const item = useItem<model.Row>();
-  const lib = useContext(libraryContext);
+  const deps = useNeeds();
   const view = useDerive(item, row => ({ star: row.doc.starred ? "★" : "☆", tags: row.doc.tags.join(", ") }));
 
   html(
     <li class="row" data-selected={item.bind.selected}>
-      <button type="button" class="star" aria-label="印" onClick={lib.actions.toggleStar.with(item.bind.id)}>{view.bind.star}</button>
-      <button type="button" class="title" onClick={lib.actions.select.with(item.bind.id)}>{item.bind.doc.bind.title}</button>
+      <button type="button" class="star" aria-label="印" onClick={deps.toggleStar.with(item.bind.id)}>{view.bind.star}</button>
+      <button type="button" class="title" onClick={deps.select.with(item.bind.id)}>{item.bind.doc.bind.title}</button>
       <span class="tags">{view.bind.tags}</span>
     </li>
   );
@@ -45,13 +56,14 @@ export const DocRow = Stanza(({ useItem, useContext, useDerive, html, css }) => 
   `;
 });
 
-export const DocList = Stanza(({ useContext, useEach, html, css }) => {
-  const lib = useContext(libraryContext);
-  const rows = useEach(lib, model.rows, row => row.id);
+/** 一覧。行の項目を束縛で受け取り、行に印と選択のアクションを中継する */
+export const DocList = Stanza(({ useNeeds, useEach, html, css }: StanzaTools<{ rows: model.Row[] } & RowNeeds>) => {
+  const deps = useNeeds();
+  const rows = useEach(deps, d => d.rows, row => row.id);
 
   html(
     <ul class="list">
-      {rows.map(() => <DocRow />)}
+      {rows.map(() => <DocRow toggleStar={deps.toggleStar} select={deps.select} />)}
     </ul>
   );
 
@@ -117,14 +129,13 @@ export const DocEditor = Stanza(({ useNeeds, useDerive, useRef, html, css, conne
   });
 });
 
-/** 右側。選んでいる文書を共有状態から計算し、編集のスタンザに束縛で渡す */
-export const Detail = Stanza(({ useContext, useDerive, html, css }) => {
-  const lib = useContext(libraryContext);
-  const cur = useDerive(lib, model.selection);
+/** 右側。選んでいる文書を束縛で受け取り、編集のスタンザにそのまま渡す */
+export const Detail = Stanza(({ useNeeds, html, css }: StanzaTools<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>) => {
+  const deps = useNeeds();
 
   html(
     <section class="detail">
-      {cur.bind.none ? <p class="empty">選んでいません</p> : <DocEditor doc={cur.bind.doc} rename={lib.actions.rename} />}
+      {deps.bind.none ? <p class="empty">選んでいません</p> : <DocEditor doc={deps.bind.doc} rename={deps.rename} />}
     </section>
   );
 

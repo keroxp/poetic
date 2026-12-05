@@ -1,7 +1,7 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
-import { ActionRef, applyTest, Binding, DEF, defOf, dig, HANDLE, RefMarker, type ContextValue, type Def, type HandleInfo, type PageValue, type Source } from "./define.ts";
-import type { Child, EachNode, ElementNode, PlaceNode, WhenNode } from "./jsx-runtime.ts";
+import { ActionRef, applyTest, Binding, DEF, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type PageValue, type Source } from "./define.ts";
+import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -26,6 +26,8 @@ interface Context {
   templates: Map<string, string>;
   /** テンプレートを描いている深さ。0 より大きい間は、一覧の初期の行を書かない(複製したときに描く) */
   templating: number;
+  /** children を渡したスタンザ(差し込み口の中身の持ち主)。CSS を差し込み口の中にもスコープする */
+  slotOwners: Set<Def>;
 }
 
 export function renderPage(page: PageValue): { html: string; css: string } {
@@ -35,17 +37,15 @@ export function renderPage(page: PageValue): { html: string; css: string } {
   if (!tree || typeof tree !== "object" || Array.isArray(tree) || (tree as ElementNode).kind !== "element" || (tree as ElementNode).tag !== "html") {
     throw new Error(`${def.id}: Page の html は <html> 要素 1 つにします`);
   }
-  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), writers: new Map(), templates: new Map(), templating: 0 };
+  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), writers: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
   visitDef(def, ctx);
-  const provided = pushProviders(def);
-  let body: string;
-  try { body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true }); } finally { providerStack.length -= provided; }
+  let body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true });
   if (ctx.templates.size) {
     const templates = [...ctx.templates].map(([id, html]) => `<template data-stanza-template="${escapeAttr(id)}">${html}</template>`).join("");
     if (!body.includes("</body>")) throw new Error(`${def.id}: <body> がありません`);
     body = body.replace(/<\/body>(?![\s\S]*<\/body>)/, templates + "</body>");
   }
-  const css = ctx.css.map(scopedCss).filter(Boolean).join("\n");
+  const css = ctx.css.map(def => scopedCss(def, ctx.slotOwners.has(def))).filter(Boolean).join("\n");
   return { html: "<!doctype html>\n" + body, css };
 }
 
@@ -77,7 +77,8 @@ function renderChild(child: Child, owner: Def, ctx: Context, placed: Set<Def>, r
   if (typeof child === "string" || typeof child === "number") return escapeText(String(child));
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, placed, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
-  const node = child as ElementNode | PlaceNode | EachNode | WhenNode;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
+  if (node.kind === "slot") return renderSlot(node, owner, ctx);
   if (node.kind === "place") {
     if (row && !row.host) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
     return renderPlace(node, owner, ctx, placed, row);
@@ -95,16 +96,7 @@ const needStack: { def: Def; values: Record<string, { value: unknown } | null> |
 
 function withNeeds<T>(def: Def, values: Record<string, { value: unknown } | null> | null, fn: () => T): T {
   needStack.push({ def, values });
-  const provided = pushProviders(def);
-  try { return fn(); } finally { needStack.pop(); providerStack.length -= provided; }
-}
-
-/** 描いている祖先が provide した共有状態(ビルド時は初期値)。 */
-const providerStack: { context: ContextValue<object, unknown>; def: Def; initial: object }[] = [];
-
-function pushProviders(def: Def): number {
-  for (const p of def.provides) providerStack.push({ context: p.context, def, initial: def.states[p.state]!.initial as object });
-  return def.provides.length;
+  try { return fn(); } finally { needStack.pop(); }
 }
 
 /** 一覧と派生の値の出どころの、ビルド時の値。null はテンプレートを描いているとき。 */
@@ -121,10 +113,7 @@ function sourceValue(owner: Def, source: Source, row: Row | undefined): object |
     for (const [k, v] of Object.entries(entry.values)) { if (!v) return null; values[k] = v.value; }
     return values;
   }
-  const context = owner.contexts[Number(source.slice(1))]!.context;
-  const provider = providerStack.findLast(p => p.context === context && p.def !== owner);
-  if (!provider) throw new Error(`${owner.id}: 共有状態 ${context.name} を provide している祖先がありません`);
-  return provider.initial;
+  throw new Error(`${owner.id}: 値の出どころ ${String(source)} がわかりません`);
 }
 
 /** 束縛の、ビルド時の値。null はテンプレートを描いているとき(値を書かない)。is(…) / not() の比較も当てる。 */
@@ -179,6 +168,7 @@ function stanzaRoot(def: Def): ElementNode {
 function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): string {
   if (row && !row.host) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
   if (node.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの一覧です`);
+  if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は置けません`);
   const each = owner.eaches[node.index]!;
   const roots = (Array.isArray(node.row) ? node.row : [node.row]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const root = roots[0] as ElementNode | PlaceNode | undefined;
@@ -189,6 +179,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   const def = root.kind === "place" ? defOf(root.stanza) : undefined;
   if (root.kind === "place") {
     if (root.props.active || root.props.present) throw new Error(`${owner.id}: 一覧の行のスタンザに active / present は付けられません`);
+    if (root.children.some(c => !(typeof c === "string" && c.trim() === ""))) throw new Error(`${owner.id}: 一覧の行のスタンザに子要素は渡せません`);
     if (!def!.item) throw new Error(`${def!.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
     visitDef(def!, ctx);
     stanzaTemplate(def!, ctx);
@@ -240,6 +231,7 @@ function stanzaTemplate(def: Def, ctx: Context) {
  * ブラウザでは、条件が変わるたびに複製して置く・外す。置いた要素には data-when-shown が付く。
  */
 function renderWhen(node: WhenNode, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
+  if (containsSlot(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Slot は置けません。中身の出し入れは、置いた側が条件で書きます`);
   // 条件で置き直した島は、connect が動き直さないので中身が空のままになる。島を持つスタンザを条件で置く
   if (containsIsland(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Island は置けません。Island を持つスタンザを条件で置きます({open && <Editor />})`);
   const current = valueOf(node.condition, owner, row);
@@ -252,10 +244,59 @@ function renderWhen(node: WhenNode, owner: Def, ctx: Context, placed: Set<Def>, 
   return open + renderElement(node.child, owner, ctx, { placed, row, extra });
 }
 
+/** 差し込み口の中身(置いた側の children)。描いているスタンザごとに積む */
+const slotStack: { host: Def; owner: Def; children: readonly Child[]; placed: Set<Def>; row: Row | undefined }[] = [];
+
+function containsSlot(child: Child): boolean {
+  if (Array.isArray(child)) return child.some(containsSlot);
+  if (!child || typeof child !== "object" || child instanceof Binding) return false;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
+  if (node.kind === "slot") return true;
+  if (node.kind === "element") return node.children.some(containsSlot);
+  if (node.kind === "when") return containsSlot(node.child);
+  if (node.kind === "each") return containsSlot(node.row);
+  return node.children.some(containsSlot);   // 置いたスタンザの children の中(差し込み口を先へ渡す)
+}
+
+function countSlots(child: Child | undefined): number {
+  if (Array.isArray(child)) return child.reduce((n: number, c: Child) => n + countSlots(c), 0);
+  if (!child || typeof child !== "object" || child instanceof Binding) return 0;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
+  if (node.kind === "slot") return 1;
+  if (node.kind === "element") return countSlots(node.children);
+  if (node.kind === "when") return countSlots(node.child);
+  if (node.kind === "each") return countSlots(node.row);
+  return countSlots(node.children);
+}
+
+/**
+ * 差し込み口:<div data-slot data-slot-owner="置いた側の ID">。中身は置いた側のものとして描く
+ * (束縛は置いた側の値、置いたスタンザは置いた側の子)。
+ */
+function renderSlot(node: SlotNode, host: Def, ctx: Context): string {
+  const attrs = new Map<string, string>([["data-slot", ""]]);
+  for (const [name, value] of Object.entries(node.props)) {
+    if (name !== "class" || typeof value !== "string") throw new Error(`${host.id}: Slot に書けるのは class(文字列)だけです(${name})`);
+    attrs.set("class", value);
+  }
+  const entry = slotStack.findLast(e => e.host === host);
+  let inner = "";
+  if (entry) {
+    attrs.set("data-slot-owner", entry.owner.id);
+    // 中身の中の差し込み口は、さらに外の置き場所のもの。いまの置き場所を外してから描く
+    const at = slotStack.lastIndexOf(entry);
+    const [taken] = slotStack.splice(at, 1);
+    try { inner = renderChildren(entry.children, entry.owner, ctx, entry.placed, entry.row); }
+    finally { slotStack.splice(at, 0, taken!); }
+  }
+  return `<div${[...attrs].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}>${inner}</div>`;
+}
+
 function containsIsland(child: Child): boolean {
   if (Array.isArray(child)) return child.some(containsIsland);
   if (!child || typeof child !== "object" || child instanceof Binding) return false;
-  const node = child as ElementNode | PlaceNode | EachNode | WhenNode;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
+  if (node.kind === "slot") return false;
   if (node.kind === "element") return Boolean(node.island) || node.children.some(containsIsland);
   if (node.kind === "when") return containsIsland(node.child);
   if (node.kind === "each") return containsIsland(node.row);
@@ -296,6 +337,21 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
   if (def.kind !== "stanza") throw new Error(`${owner.id}: Page は配置できません`);
   placed.add(def);
   if (def.item) throw new Error(`${def.id} は Item() で項目を受け取るので、一覧の行(rows.map(row => <X />))に置きます`);
+  const children = node.children.filter(c => !(typeof c === "string" && c.trim() === ""));
+  if (children.length) {
+    const slots = countSlots(def.tree);
+    if (slots === 0) throw new Error(`${owner.id}: ${def.id} は <Slot /> を持たないので、子要素は渡せません`);
+    if (slots > 1) throw new Error(`${def.id}: <Slot /> は 1 つだけ書けます`);
+    if (node.props.active) throw new Error(`${owner.id}: 子要素を渡したスタンザ(${def.id})に active は付けられません(中身の持ち主は置いた側なので、止まる範囲が決まっていません)`);
+    if (containsSlot(children)) throw new Error(`${owner.id}: 置いたスタンザの子要素の中に Slot は書けません(差し込み口を先へ渡すことはできません)`);
+    ctx.slotOwners.add(owner);
+    slotStack.push({ host: def, owner, children, placed, row });
+    try { return renderPlaceInner(node, def, owner, ctx, placed, row); } finally { slotStack.pop(); }
+  }
+  return renderPlaceInner(node, def, owner, ctx, placed, row);
+}
+
+function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, placed: Set<Def>, row: Row | undefined): string {
   const { active, present } = node.props;
   // present は DOM があるか、active は振る舞いが動くか。両方付ければ「あるときだけ、さらに条件つきで動く」
   for (const condition of [active, present]) {
@@ -355,8 +411,7 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
       if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザのアクションを渡しています`);
       if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
       // 自分のアクションか、自分が受け取った依存の関数(そのまま子に渡す)
-      // 共有状態のアクションは { context: [番号, 名前] }(子のランタイムが、親と同じ祖先から引く)
-      spec[name] = { [value.via]: value.via === "context" ? [value.context, value.name] : value.name, ...(value.arg ? { arg: value.arg.path } : {}) };
+      spec[name] = { [value.via]: value.name, ...(value.arg ? { arg: value.arg.path } : {}) };
     } else if (value instanceof RefMarker && value.tag.startsWith("stanza:")) {
       // 同じ親に置いた、ref の付いたインスタンス
       if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザの ref を渡しています`);
@@ -461,12 +516,36 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
  * 下限を「子のスタンザの根の子」にするので、親は子の根の要素を配置できるが、子の中身には届かない。
  * 親と子が子の根の要素に同じ詳細度で指定したら、スコープが近い子が勝つ。
  */
-function scopedCss(def: Def): string {
+function scopedCss(def: Def, slotOwner: boolean): string {
   const body = def.css.join("\n").trim();
   if (!body) return "";
   checkSubjects(def, body);
   const id = def.id.replace(/["\\]/g, c => "\\" + c);
-  return `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *) {\n${body}\n}`;
+  // 下限:子のスタンザの根の子と、差し込み口の子。親は子の根と差し込み口の要素までは届くが、その中身には届かない
+  const limit = `(:scope [data-stanza] > *, :scope [data-slot] > *)`;
+  if (!slotOwner) return `@scope ([data-stanza="${id}"]) to ${limit} {\n${body}\n}`;
+  // children を渡したスタンザは、子の中にある自分の差し込み口の中にもスコープする。
+  // 差し込み口の要素は置かれた側のものなので、根を主語にした規則(:scope { … })は当てない
+  return `@scope ([data-stanza="${id}"], [data-slot-owner="${id}"]) to ${limit} {\n${guardRootSubjects(body)}\n}`;
+}
+
+/**
+ * 主語が :scope か & のセレクタに :not([data-slot]) を付ける(差し込み口の要素に当てない)。
+ * :scope が先祖の位置にあるもの(:scope .row、チャネルの is(…) の子孫の形)はそのまま。
+ */
+function guardRootSubjects(css: string): string {
+  return css.replace(/(^|[{};])(\s*)([^{};@][^{};]*)\{/g, (_all, lead: string, space: string, prelude: string) => {
+    const selectors = splitTop(prelude, c => c === ",").map(selector => {
+      const trimmed = selector.trimEnd();
+      const parts = splitTop(trimmed, c => /[\s>+~]/.test(c)).filter(Boolean);
+      const subject = parts.at(-1) ?? "";
+      if (!subject.includes(":scope") && !subject.startsWith("&")) return selector;
+      const pseudo = trimmed.lastIndexOf("::");
+      const at = pseudo > trimmed.length - subject.length - 1 ? pseudo : trimmed.length;
+      return trimmed.slice(0, at) + ":not([data-slot])" + trimmed.slice(at) + selector.slice(trimmed.length);
+    });
+    return `${lead}${space}${selectors.join(",")}{`;
+  });
 }
 
 /**

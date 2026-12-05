@@ -1,7 +1,7 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import { Binding, Island, type ActionRef, type Def, type DEF, type PlaceProps, type RefMarker, type StanzaValue } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type PlaceProps, type RefMarker, type StanzaValue } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -19,6 +19,14 @@ export interface PlaceNode {
   readonly stanza: StanzaValue<unknown>;
   /** active / present と、子の依存(useNeeds)に渡す値 */
   readonly props: PlaceProps & Record<string, unknown>;
+  /** 子の差し込み口(<Slot />)に描く中身。持ち主は置いた側 */
+  readonly children: readonly Child[];
+}
+
+/** <Slot />:置かれたスタンザが、渡された children を描く位置 */
+export interface SlotNode {
+  readonly kind: "slot";
+  readonly props: Record<string, unknown>;
 }
 
 /** `rows.map(row => …)` が返す一覧。row は行のマークアップ(根の要素 1 つ)。 */
@@ -36,7 +44,7 @@ export interface WhenNode {
   readonly child: ElementNode;
 }
 
-export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | WhenNode | Binding | readonly Child[];
+export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | Binding | readonly Child[];
 
 /**
  * html の中の `条件 && <X />`。条件が束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは present)。
@@ -74,9 +82,12 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
     if (children !== undefined) throw new Error("Island に子要素は書けません。中身は connect で外のライブラリが作ります");
     return { kind: "element", tag: "div", props: rest, children: [], island: true };
   }
+  if (type === Slot) {
+    if (children !== undefined) throw new Error("Slot に子要素は書けません。中身は置き場所で渡されます");
+    return { kind: "slot", props: rest };
+  }
   if (typeof type === "function") {
-    if (children !== undefined) throw new Error("配置したスタンザに子要素は渡せません");
-    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps & Record<string, unknown> };
+    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest as PlaceProps & Record<string, unknown>, children: flatten(children) };
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }
@@ -103,7 +114,7 @@ type KnownElements = { [K in keyof HTMLElementTagNameMap]: Attributes<K> };
 
 export declare namespace JSX {
   type Element = Child;
-  type ElementType = string | typeof Island | (((props: any) => Child) & { readonly [DEF]: Def });
+  type ElementType = string | typeof Island | typeof Slot | (((props: any) => Child) & { readonly [DEF]: Def });
   interface IntrinsicElements extends KnownElements {
     [tag: string]: Attributes<string>;
   }

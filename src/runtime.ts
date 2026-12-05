@@ -35,8 +35,6 @@ interface Instance {
   /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
   rendering: boolean;
   dirty: boolean;
-  /** useContext で受け取った共有状態(番号 → provide した祖先の状態とアクション) */
-  contexts: { state: StateCell<object>; actions: Record<string, (...args: unknown[]) => void> }[];
   /** use(derive) で購読された派生の値(前の値と、知らせる先) */
   derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
   /** 親から受け取った入力(項目と束縛)の前の値。変わったときだけ描き直す */
@@ -109,8 +107,28 @@ function owned(root: Element, selector: string): Element[] {
   return all.filter(el => ownerElement(el) === root && !el.parentElement?.closest("[data-island]"));
 }
 
+/**
+ * el を持つスタンザの根の要素(el がスタンザの根なら el 自身)。
+ * 差し込み口(data-slot)の要素は、それを書いたスタンザ(置かれた側)のもの。
+ * 差し込み口の中身は、その差し込み口を持つスタンザを置いた側のもの。
+ */
 function ownerElement(el: Element): Element | null {
-  return el.closest("[data-stanza]");
+  const hit = el.closest("[data-stanza], [data-slot]");
+  if (!hit || hit.hasAttribute("data-stanza")) return hit;
+  if (hit === el) return el.parentElement && ownerElement(el.parentElement);   // 差し込み口の要素そのもの
+  const host = ownerElement(hit);   // 差し込み口を持つスタンザ(置かれた側)
+  return host && placementOwner(host);
+}
+
+/** スタンザの根の要素を置いた側(親)のスタンザの根の要素。差し込み口の直下なら、中身の持ち主。 */
+function placementOwner(stanzaRoot: Element): Element | null {
+  const parent = stanzaRoot.parentElement;
+  if (!parent) return null;
+  if (parent.hasAttribute("data-slot")) {
+    const host = ownerElement(parent);   // 差し込み口を持つスタンザ
+    return host && placementOwner(host);
+  }
+  return ownerElement(parent);
 }
 
 function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, options: StartOptions = {}): Instance {
@@ -121,21 +139,9 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     parent: options.parent, enabled: options.active !== false, mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
     host: options.host, activation: null, api: undefined, rendering: false, dirty: false,
-    contexts: [], derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
+    derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stop: () => { deactivate(inst); own.abort(); },
   };
-  // 共有状態は、いちばん近い祖先から引く。変わったら自分を描き直す
-  inst.contexts = def.contexts.map(({ context, reads }) => {
-    for (let at = options.parent; at; at = at.parent) {
-      const provided = at.def.provides.find(p => p.context === context);
-      if (!provided) continue;
-      const state = at.states[provided.state]!;
-      // 値を読まない(アクションだけ使う)なら購読しない。読むなら、変わるたびに描き直す
-      if (reads) state.subscribe(() => update(inst), { signal: inst.signal });
-      return { state, actions: at.actions[provided.actions]! };
-    }
-    throw new Error(`${def.id}: 共有状態 ${context.name} を provide している祖先がありません`);
-  });
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
@@ -182,10 +188,10 @@ function defById(id: string): Def {
 
 /** root が直接持つ子のスタンザの根の要素。 */
 function ownedStanzas(root: Element): Element[] {
-  return [...root.querySelectorAll("[data-stanza]")].filter(el => el.parentElement?.closest("[data-stanza]") === root);
+  return [...root.querySelectorAll("[data-stanza]")].filter(el => placementOwner(el) === root);
 }
 
-interface NeedSpec { action?: string; need?: string; context?: [number, string]; arg?: string; state?: number; stanza?: string; ref?: string; bind?: string; value?: unknown }
+interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; stanza?: string; ref?: string; bind?: string; value?: unknown }
 
 /** 固定で置いた子のうち、ref={name} の付いたもの。 */
 function childElementByRef(inst: Instance, name: string): Element | undefined {
@@ -232,10 +238,7 @@ function updateIfChanged(child: Instance) {
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
   if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
-  else if (target.startsWith("^")) {
-    const dot = target.indexOf(".");
-    fn = inst.contexts[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
-  } else fn = inst.actions.map(a => a[target]).find(Boolean);
+  else fn = inst.actions.map(a => a[target]).find(Boolean);
   if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
   return fn as (...args: unknown[]) => void;
 }
@@ -250,8 +253,8 @@ function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void 
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of Object.entries(spec)) {
-    if (need.action !== undefined || need.need !== undefined || need.context !== undefined) {
-      const action = operation(inst, need.context ? `^${need.context[0]}.${need.context[1]}` : need.action ?? `@${need.need}`);
+    if (need.action !== undefined || need.need !== undefined) {
+      const action = operation(inst, need.action ?? `@${need.need}`);
       deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
@@ -338,10 +341,6 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
     case "item": return { get: () => hostItem(inst) } as never;
-    case "context": {
-      const { state, actions } = inst.contexts[info.index]!;
-      return Object.freeze({ get: state.get, subscribe: state.subscribe, actions }) as never;
-    }
     case "derive": {
       const cell = inst.derived[info.index]!;
       return Object.freeze({
@@ -534,8 +533,7 @@ function shallowEqual(a: object, b: object): boolean {
 function sourceAt(inst: Instance, source: Source): object {
   if (typeof source === "number") return inst.states[source]!.get();
   if (source === "item") return hostItem(inst);
-  if (source === "needs") return inst.deps ?? {};
-  return inst.contexts[Number(source.slice(1))]!.state.get();
+  return inst.deps ?? {};
 }
 
 function deriveAt(inst: Instance, index: number): object {
@@ -657,7 +655,7 @@ function whens(inst: Instance, scope: Element = inst.root) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
       for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
-        if (!childEl.hasAttribute("data-stanza") || childEl.parentElement?.closest("[data-stanza]") !== inst.root || childEl.hasAttribute("data-key")) continue;
+        if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
         const childDef = defById(childEl.getAttribute("data-stanza")!);
         inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst, active: activeAt(inst, childEl) }));
       }
@@ -669,8 +667,12 @@ function whens(inst: Instance, scope: Element = inst.root) {
   }
 }
 
-/** active と present:条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。 */
-function lifecycle(inst: Instance) {
+/**
+ * active と present:条件を見て、子の振る舞いを(子孫まで)動かす・止める、子を DOM ごと置く・外す。
+ * 置いた子の差し込み口に自分の中身(children)があれば、その中のスタンザと条件もここで動かす。置いたら true を返す(中身の束縛を描き直す)。
+ */
+function lifecycle(inst: Instance): boolean {
+  let placed = false;
   for (const el of ownedStanzas(inst.root)) {
     const condition = el.getAttribute("data-stanza-active");
     const child = condition === null ? undefined : instances.get(el);
@@ -690,12 +692,21 @@ function lifecycle(inst: Instance) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
       inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, active: activeAt(inst, el) }));
+      // 差し込み口の中身にある、自分が置いたスタンザと条件
+      for (const childEl of el.querySelectorAll("[data-stanza]")) {
+        if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
+        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl), { parent: inst, active: activeAt(inst, childEl) }));
+      }
+      whens(inst, el);
+      placed = true;
     } else if (!want && current) {
+      stopInside(inst, next!);   // 差し込み口の中身に自分が置いたスタンザ
       current.stop();
       next!.remove();
       inst.children.delete(next!);
     }
   }
+  return placed;
 }
 
 /** 子の根の要素の active の条件(なければ true)。 */
@@ -725,7 +736,6 @@ function rawValueAt(inst: Instance, el: Element, source: string, key: string, pa
   }
   if (source === "i") return dig(hostItem(inst), key);
   if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
-  if (source.startsWith("c")) return dig(inst.contexts[Number(source.slice(1))]!.state.get(), key);
   if (source.startsWith("r")) {
     const row = el.closest("[data-key]");
     const item = row && inst.rows[Number(source.slice(1))]?.get(row.getAttribute("data-key")!);
@@ -767,7 +777,7 @@ function render(inst: Instance) {
       else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
     }
   }
-  lifecycle(inst);
+  if (lifecycle(inst)) { render(inst); return; }   // 差し込み口の中身を置いたので、その束縛と一覧を描く
   // 親の束縛を受け取っている子は、その値が変わったときだけ描き直す(一覧の行の子は reconcile が見ている)
   for (const child of inst.children.values()) if (boundNeeds(child.root).length) updateIfChanged(child);
 }

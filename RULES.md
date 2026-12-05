@@ -86,10 +86,8 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `useNeeds` | `const deps = useNeeds()` | 置き場所の属性で受け取る依存を宣言する(8 章) |
-| `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。一覧の行に置かれたスタンザは、状態の代わりに `useItem` の項目から作れる(`useEach(item, it => it.children, c => c.path)`) |
-| `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。状態の代わりに、項目(`useDerive(item, …)`)、受け取った値(`useDerive(deps, …)`)、共有状態(`useDerive(lib, …)`)からも計算できる。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
-| `useContext` | `const lib = useContext(libraryContext)` | いちばん近い祖先が `provide` した共有状態を受け取る(8 章) |
-| `provide` | `provide(libraryContext, state, actions)` | 自分の状態とアクションを、子孫に共有状態として渡す(8 章) |
+| `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。一覧の行に置かれたスタンザは、状態の代わりに `useItem` の項目から作れる(`useEach(item, it => it.children, c => c.path)`)。受け取った値からも作れる(`useEach(deps, d => d.rows, r => r.id)`) |
+| `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。状態の代わりに、項目(`useDerive(item, …)`)、受け取った値(`useDerive(deps, …)`)からも計算できる。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 | `useItem` | `const item = useItem<Shortcut>()` | 一覧の行に置かれたスタンザが、その行の項目を受け取る(8 章) |
 | `write` | `write(channel, state, st => ({ … }))` | 状態をチャネルに写す。チャネルのキーをすべて返す |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
@@ -97,7 +95,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 | `connect` | `connect(({ use, signal, borrow, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 | `expose` | `return expose(({ use }) => ({ … }))` | 他のスタンザに API を公開する。公開しないなら return しない |
 
-書く順序:ハンドル(`useItem` → `useContext` → `useState` → `useDerive` → `useRef` → `useEach` → `useNeeds`)→ `provide` → `write` → `html` → `css` → `connect` → `return expose`。
+書く順序:ハンドル(`useItem` → `useNeeds` → `useState` → `useDerive` → `useRef` → `useEach`)→ `write` → `html` → `css` → `connect` → `return expose`。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
@@ -149,7 +147,7 @@ export const ThemeSwitch = Stanza(({ useState, useRef, write, html, css, connect
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `html` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、`active` / `present` に使える。`connect` で `textContent` を書かない。
-- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素は渡せない。
+- **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい(条件の両側も可)。何か所かに置いたものを後から指すときは、`const left = useRef(Note)` と宣言して `<Note ref={left} />` と付ける(8 章)。子に渡せる属性は `ref`、`active` / `present` と、子が `useNeeds` で宣言した依存だけ。子要素(children)は、子が `<Slot />` を持つときだけ渡せる(8 章)。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 
 ---
@@ -174,7 +172,7 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 スタンザの `css` は、プラグインが `@scope` で包む。**自分の領域にだけ効き、子のスタンザの中身には効かない。**
 
 ```css
-@scope ([data-stanza="<このスタンザの ID>"]) to (:scope [data-stanza] > *) { /* 書いた CSS */ }
+@scope ([data-stanza="<このスタンザの ID>"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) { /* 書いた CSS */ }
 ```
 
 - **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(ビルドエラー)。`:scope { … }` か `&.sidebar { … }` と書く。
@@ -187,6 +185,18 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 ${layoutChannel.is("dense", true)} { gap: 4px; }               /* 根の要素 */
 ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中の要素 */
 ```
+
+**children の中身**(8 章)は、DOM の上では枠の中にあるが、見た目は書いた側が決める。
+
+```css
+/* children を渡したスタンザは、枠の中にある自分の差し込み口にもスコープする */
+@scope ([data-stanza="<ID>"], [data-slot-owner="<ID>"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) { … }
+```
+
+- **書いた側の CSS は、枠の中の中身に効く**(`.line b { … }`)。チャネルの子孫の形(`${ch.is(…)} .row`)も効く。
+- **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
+- **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(プラグインが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
+- 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
 
 ---
 
@@ -340,30 +350,44 @@ export const Header = Stanza(({ useNeeds, html, connect }: StanzaTools<{ sidebar
 - 一覧の項目は、描くたびに作り直してよい(`docs.map(doc => ({ id: doc.id, doc, selected }))`)。欄が同じなら同じとみなす。
 - 開発時は `window.__stanza.renders` にスタンザごとの描き直しの回数が出る。
 
-### 共有状態:`Context`、`provide`、`useContext`
+### 子要素:children と `Slot`
 
-```ts
-// library.context.ts:契約(型と名前)だけ
-export const libraryContext = Context<LibraryState, typeof actions>("library");
-```
+置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
-// ページ(またはスタンザ)が持って渡す
-const [state, actions] = useState(model.initial, model.actions);
-provide(libraryContext, state, actions);
+// 枠:中身を知らない
+export const Collapsible = Stanza(({ useNeeds, useState, html, css }: StanzaTools<{ title: string }>) => {
+  const deps = useNeeds();
+  const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
+  html(
+    <section data-open={state.bind.open}>
+      <button type="button" onClick={actions.toggle}>{deps.bind.title}</button>
+      <Slot class="body" />
+    </section>
+  );
+  css`:scope[data-open="false"] .body { display: none; }`;
+});
 
-// 子孫が受け取る(何段下でも、いちばん近い祖先のもの)
-const lib = useContext(libraryContext);
-const sum = useDerive(lib, model.summary);
-const rows = useEach(lib, model.rows, row => row.id);
-html(<button onClick={lib.actions.select.with(item.bind.id)}>{sum.bind.count}</button>);
+// 置く側:中身を書く
+html(
+  <div>
+    <Collapsible title="カウンター">
+      <p>回数:<b>{state.bind.count}</b></p>
+      <button type="button" onClick={actions.inc}>+1</button>
+      <Counter value={state.bind.count} reset={actions.reset} />
+    </Collapsible>
+  </div>
+);
 ```
 
-- 束縛(`lib.bind.x`)、派生、一覧で値を読むスタンザは購読し、共有状態が変わると描き直す(どの欄が変わっても)。アクションだけ使うスタンザは購読しない。
-- `lib.actions.x` は自分のアクションと同じく、`onClick` に書け、子にも渡せる。
-- `connect` では `use(lib)` で `get`、`subscribe`、`actions`。
-- 祖先に `provide` がないと、値を読むものはビルドエラー、アクションだけのものは動き始めるときの例外。
-- アプリ全体の状態はページが `provide` する。部分木だけで共有するなら、その根のスタンザが `provide` する。
+- **中身の持ち主は書いた側(置いた側)。**DOM の上では枠の中に入るが、中の束縛・イベント・一覧・ref・置いたスタンザは、すべて書いた側のもの。上の `state`、`actions`、`<Counter>` の依存は、置いた側のものである。React で children が書いた側の値を閉じ込めるのと同じ。
+- 枠は中身に何も渡さないし、中身から何も受け取らない。枠が中身に値を渡したくなったら、それは children ではなく依存(`useNeeds`)で受け取る子にする。
+- `<Slot />` は `<div data-slot data-slot-owner="置いた側の ID">` になる。書けるのは `class` だけ。中身の並べ方(`display: grid`、`gap`)は、枠がこの要素に書く。
+- `<Slot />` は 1 つのスタンザに 1 つだけ。**条件で出し入れする要素と一覧の行の中には置けない**(出し入れは、置いた側が中身に条件を書くか、枠を条件で置く)。置いたスタンザの children の中にも書けない(差し込み口を先へ渡せない)。どれもビルドエラー。
+- `<Slot />` のないスタンザに子要素を渡すとビルドエラー。`<Slot />` があって子要素を渡さなければ、空の差し込み口になる。
+- children を渡したスタンザに `active` は付けられない(中身の持ち主は置いた側なので、止まる範囲が決まっていない。未決)。`present` と条件(`{x && <Card>…</Card>}`)はよい。外すと、中身に置いたスタンザも止まる。
+- 一覧の行のスタンザ(`rows.map(() => <X>…</X>)`)には子要素を渡せない。
+- 枠の中に枠を入れ子にしてよい。中身はどの深さでも書いた側のもの。
 
 ### インスタンスを指す:`useRef(X)`
 
@@ -398,6 +422,8 @@ connect(({ use, signal }) => {
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
 - 分けるときは、状態を共通の親(ページでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。兄弟の `expose` を購読させるより、持ち主が 1 つにはっきりする。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `deps.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
+- **共有状態の仕組み(Context)はない。**遠い子孫にも、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={deps.select} />`)。一覧も受け取った値から作れる(`useEach(deps, d => d.rows, r => r.id)`)。
+- 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。
 
 ---
 
