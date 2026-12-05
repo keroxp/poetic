@@ -1,4 +1,4 @@
-import { useState, useDerive, useRef, useEach, html, css, connect, type Props } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect, type Props } from "poetic";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./workspace-model.ts";
 

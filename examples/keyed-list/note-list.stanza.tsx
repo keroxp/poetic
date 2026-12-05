@@ -1,4 +1,4 @@
-import { connect, css, html, useEach, useRef, useState } from "poetic/stanza";
+import { connect, css, html, useEach, useRef, useState } from "poetic";
 import * as model from "./notes-model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */

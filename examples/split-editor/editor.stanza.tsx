@@ -1,4 +1,4 @@
-import { useRef, html, css, connect, useState, useDerive, useEach } from "poetic/stanza";
+import { useRef, html, css, connect, useState, useDerive, useEach } from "poetic";
 import * as model from "./editor-model.ts";
 
 /** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */

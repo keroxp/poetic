@@ -1,7 +1,7 @@
-import { Page } from "poetic/stanza";
+import { html, css } from "poetic";
 import { NoteList } from "./note-list.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default function Page(): void {
   html(
     <html lang="ja">
       <head>
@@ -30,4 +30,4 @@ export default Page(({ html, css }) => {
     main { max-width: 640px; padding: 12px 16px; }
     .log { margin-top: 12px; color: var(--muted); font-size: 13px; }
   `;
-});
+}

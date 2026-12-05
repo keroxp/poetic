@@ -1,4 +1,4 @@
-import { useState, useEach, html, css, useDerive, type Props } from "poetic/stanza";
+import { useState, useEach, html, css, useDerive, type Props } from "poetic";
 import * as model from "./tree-model.ts";
 
 interface NodeProps {

@@ -1,4 +1,4 @@
-import { Channel, px } from "poetic/stanza";
+import { Channel, px } from "poetic";
 
 /** 文書の見た目への写し。ページが書き、DocView が CSS で読む。 */
 export const editorChannel = Channel("editor", {

@@ -2,7 +2,7 @@
 
 stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位である。Vite のプラグインがファイルを HTML、CSS、ブラウザ向けの JS に分ける。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
 
-この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `src/`(`import … from "poetic/stanza"`)。
+この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `src/`(`import … from "poetic"`)。
 
 ---
 
@@ -31,7 +31,7 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 ## 3. スタンザの形
 
 ```tsx
-import { useRef, html, css, connect, type Props } from "poetic/stanza";
+import { useRef, html, css, connect, type Props } from "poetic";
 import { themeChannel } from "./theme.channel.ts";
 
 export function ThemeSwitch(props: Props<{
@@ -57,7 +57,7 @@ export function ThemeSwitch(props: Props<{
 }
 ```
 
-- `.stanza.tsx` の最上位に、大文字で始まる名前の同期関数を `function X(): void` と宣言する。必要な道具を `poetic/stanza` から import し、関数の最上位で `html(…)` を呼ぶと、Vite プラグインが JSX で配置できる定義として登録する。他のファイルから配置する関数は export する。
+- `.stanza.tsx` の最上位に、大文字で始まる名前の同期関数を `function X(): void` と宣言する。必要な道具を `poetic` から import し、関数の最上位で `html(…)` を呼ぶと、Vite プラグインが JSX で配置できる定義として登録する。他のファイルから配置する関数は export する。
 - 置き場所から値や操作を受け取る場合は、引数を `props: Props<…>` とする。受け取るものがなければ引数は書かない。定義関数は `<X />` として配置する。
 - スタンザの ID はプラグインが「ファイルのパス#関数名」から決める。ID を自分で書かない。ID を localStorage のキーなどに使わない。
 - **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `html` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言と登録だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
@@ -193,11 +193,11 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 
 ## 7. チャネル
 
-チャネルは、ページの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ページやスタンザの CSS から同じ定義を import して読む。状態を書き込むのは `Page` の `write`。
+チャネルは、ページの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ページやスタンザの CSS から同じ定義を import して読む。状態を書き込むのはページの `write`。
 
 ```ts
 // layout.channel.ts
-import { Channel, oneOf, px } from "poetic/stanza";
+import { Channel, oneOf, px } from "poetic";
 
 export const layout = Channel("layout", {
   mode: oneOf(["list", "grid"], { default: "list" }),
@@ -207,17 +207,17 @@ export const layout = Channel("layout", {
 
 ```tsx
 // index.page.tsx
-import { Page } from "poetic/stanza";
+import { useState, write, html } from "poetic";
 import { layout } from "./layout.channel.ts";
 import { List } from "./list.stanza.tsx";
 
-export default Page(({ useState, write, html }) => {
+export default function Page(): void {
   const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
   const [state] = useState(initial, {});
   write(layout, state, st => ({ mode: st.mode, gap: st.gap }));
 
   html(<html lang="ja"><head><title>一覧</title></head><body><List /></body></html>);
-});
+}
 ```
 
 読み手のスタンザは、配置の深さにかかわらず同じ `layout` を import し、CSS で使う。
@@ -273,7 +273,7 @@ css`
 外のライブラリ(コードエディタ、地図、リッチテキスト)や `contenteditable` のように、**ランタイム以外が DOM の構造を作る部分**は、島に置く。
 
 ```tsx
-import { Island } from "poetic/stanza";
+import { Island } from "poetic";
 
 const body = useRef(Island);
 
@@ -309,7 +309,7 @@ connect(({ use, signal }) => {
 ### 依存:`props` と置き場所の属性
 
 ```tsx
-import { html, type Props } from "poetic/stanza";
+import { html, type Props } from "poetic";
 
 export function Header(props: Props<{ title: string; close: () => void }>): void {
   html(<header><h2>{props.bind.title}</h2><button onClick={props.close}>閉じる</button></header>);
@@ -351,7 +351,7 @@ export function Header(props: Props<{ title: string; close: () => void }>): void
 置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
-import { Slot, useState, html, css, type Props } from "poetic/stanza";
+import { Slot, useState, html, css, type Props } from "poetic";
 
 // 枠:中身を知らない
 export function Collapsible(props: Props<{ title: string }>): void {
@@ -431,10 +431,10 @@ connect(({ use, signal }) => {
 
 ```tsx
 // index.page.tsx
-import { Page } from "poetic/stanza";
+import { html, css } from "poetic";
 import { Header, Sidebar } from "./app.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default function Page(): void {
   html(
     <html lang="ja">
       <head>
@@ -448,9 +448,10 @@ export default Page(({ html, css }) => {
     </html>
   );
   css`body { margin: 0; }`;
-});
+}
 ```
 
+- ページは `index.page.tsx` の **default export の関数宣言**(名前付き、同期、引数なし)。`html` を呼ぶ。スタンザと同じ道具(`useState`、`useRef`、`useDerive`、`useEach`、`html`、`css`、`connect`)を `poetic` から import して使い、ページだけが `write` を使える(スタンザで呼ぶとエラー)。
 - `html` の根は `<html>`。`<head>` を必ず書く(CSS とスクリプトはプラグインが差し込む)。
 - ページの依存はページ自身が用意し、子への値と操作は props で渡す。
 - 振る舞いのない部分(見出し、説明文)は、スタンザにせずページに直接書いてよい。

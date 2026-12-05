@@ -1,4 +1,4 @@
-import { useState, html, css, connect } from "poetic/stanza";
+import { useState, html, css, connect } from "poetic";
 import { describeRoot } from "../../../examples/support.ts";
 
 /** 学習用:<html> に書かれた data-* と CSS 変数を表示する。 */

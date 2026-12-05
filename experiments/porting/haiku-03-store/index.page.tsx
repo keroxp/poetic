@@ -1,9 +1,9 @@
-import { Page } from "poetic/stanza";
+import { useState, write, html, css } from "poetic";
 import { statsChannel } from "./stats.channel.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import { Workspace } from "./workspace.stanza.tsx";
 
-export default Page(({ useState, write, html, css }) => {
+export default function Page(): void {
   const [stats, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
   write(statsChannel, stats, st => ({ open: st.open }));
 
@@ -29,4 +29,4 @@ export default Page(({ useState, write, html, css }) => {
   css`
     body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
   `;
-});
+}

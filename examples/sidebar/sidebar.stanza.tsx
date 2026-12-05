@@ -1,4 +1,4 @@
-import { useRef, html, css, connect, type Props } from "poetic/stanza";
+import { useRef, html, css, connect, type Props } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {

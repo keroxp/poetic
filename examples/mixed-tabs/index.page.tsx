@@ -1,9 +1,9 @@
-import { Page } from "poetic/stanza";
+import { useState, write, html, css } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import { fontSizeActions, fontSizeInitial } from "./tabs-model.ts";
 import { Workspace } from "./tabs.stanza.tsx";
 
-export default Page(({ useState, write, html, css }) => {
+export default function Page(): void {
   const [font, actions] = useState(fontSizeInitial, fontSizeActions);
 
   write(editorChannel, font, st => ({ fontSize: st.fontSize }));
@@ -33,4 +33,4 @@ export default Page(({ useState, write, html, css }) => {
     main { max-width: 720px; padding: 12px 16px; }
     .log { color: var(--muted); font-size: 13px; }
   `;
-});
+}

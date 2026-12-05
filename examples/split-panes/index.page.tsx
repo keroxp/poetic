@@ -1,7 +1,7 @@
-import { Page } from "poetic/stanza";
+import { html, css } from "poetic";
 import { SplitPanes } from "./split-panes.stanza.tsx";
 
-export default Page(({ html, css }) => {
+export default function Page(): void {
   html(
     <html lang="ja">
       <head>
@@ -23,4 +23,4 @@ export default Page(({ html, css }) => {
   css`
     body { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
   `;
-});
+}

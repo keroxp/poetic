@@ -1,4 +1,4 @@
-import { useRef, html, css, connect, useState, useDerive, useEach, type Props } from "poetic/stanza";
+import { useRef, html, css, connect, useState, useDerive, useEach, type Props } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs-model.ts";
 

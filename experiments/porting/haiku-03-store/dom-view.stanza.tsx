@@ -1,4 +1,4 @@
-import { useState, html, connect } from "poetic/stanza";
+import { useState, html, connect } from "poetic";
 import { describeRoot } from "../../../examples/support.ts";
 
 /** <html> に書かれた data-* を表示する。モジュールは互いを知らず、属性だけを見る。 */

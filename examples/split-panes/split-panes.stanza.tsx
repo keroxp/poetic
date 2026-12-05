@@ -1,4 +1,4 @@
-import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic";
 import * as model from "./panes-model.ts";
 
 /**

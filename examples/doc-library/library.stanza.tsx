@@ -1,4 +1,4 @@
-import { html, css, useDerive, useEach, useRef, connect, type Props } from "poetic/stanza";
+import { html, css, useDerive, useEach, useRef, connect, type Props } from "poetic";
 import * as model from "./library-model.ts";
 
 interface HeaderNeeds {

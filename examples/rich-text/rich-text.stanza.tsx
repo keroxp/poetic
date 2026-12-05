@@ -1,4 +1,4 @@
-import { Island, type IslandElement, useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
+import { Island, type IslandElement, useState, useDerive, useRef, html, css, connect, type Props } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note-model.ts";
 

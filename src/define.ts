@@ -336,6 +336,13 @@ export interface ConnectTools {
 // use* の道具は React のフックではない。定義関数の最上位で const に代入する宣言で、モジュールを読み込んだときに 1 回だけ動く。
 // 宣言(useXX)を connect の中で use(xx) すると、インスタンスごとの実体になる。
 
+interface PageOnlyTools {
+  /** このページの状態を、共有チャネルに写す(ページの定義関数の中だけ) */
+  write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
+}
+
+type DefinitionTools = CommonTools & PageOnlyTools;
+
 interface CommonTools {
   /**
    * 状態と、それを変えるアクションを組で宣言する。アクションは (state, ...args) => 新しい state の純粋な関数。
@@ -359,12 +366,8 @@ interface CommonTools {
   connect(fn: (tools: ConnectTools) => void): void;
 }
 
-export interface PageTools extends CommonTools {
-  /** このページの状態を、共有チャネルに写す。 */
-  write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
-}
-
-export type PageValue = { readonly [DEF]: Def };
+/** ページの定義関数。`export default function Page() { … }` と書く(ページの中だけで write を使える) */
+export type PageValue = () => void;
 
 // ---- 定義の中身(内部) ----
 
@@ -509,16 +512,22 @@ function createTools(def: Def) {
       def.css.push(String.raw(strings, ...values));   // 生の文字列を使う(CSS のエスケープ "\2014" を保つ)
     },
     connect(fn: (tools: ConnectTools) => void) { guard(def, "connect"); def.connects.push(fn); },
+    write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
+      guard(def, "write");
+      if (def.kind !== "page") throw new Error(`${def.id}: write を呼べるのはページの定義関数だけです`);
+      if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは各ページで 1 回だけです`);
+      def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
+    },
   };
 }
 
 let definitionTools: ReturnType<typeof createTools> | undefined;
 
-function definitionTool<K extends keyof CommonTools>(name: K): CommonTools[K] {
+function definitionTool<K extends keyof DefinitionTools>(name: K): DefinitionTools[K] {
   return ((...args: unknown[]) => {
     if (!definitionTools) throw new Error(`${name} はスタンザの定義関数の中で同期的に呼びます`);
     return Reflect.apply(definitionTools[name], undefined, args);
-  }) as CommonTools[K];
+  }) as DefinitionTools[K];
 }
 
 export const useState = definitionTool("useState");
@@ -528,6 +537,7 @@ export const useDerive = definitionTool("useDerive");
 export const html = definitionTool("html");
 export const css = definitionTool("css");
 export const connect = definitionTool("connect");
+export const write = definitionTool("write");
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
   const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
@@ -566,25 +576,18 @@ export function registerStanza(id: string, fn: (props?: PropsHandle<unknown>) =>
   Object.defineProperty(fn, DEF, { value: def });
 }
 
-// プラグインが ID を第 1 引数に差し込む。型は書き手から見た形だけを公開する。
-
-export function Page(fn: (tools: PageTools) => void): PageValue;
-export function Page(this: unknown, id: unknown, fn?: unknown): PageValue {
-  if (new.target) throw new TypeError("Page は new なしで呼びます: Page(({ … }) => { … })");
-  if (typeof id !== "string" || typeof fn !== "function") {
-    throw new Error("Page に ID が付いていません。ページは Vite のプラグインを通して読み込みます");
-  }
+/** 普通の関数宣言を、プラグインが同じ関数のまま配置できるページとして登録する。 */
+export function registerPage(id: string, fn: () => void): void {
   const def = define("page", id, def => {
-    fn({
-      ...createTools(def),
-      write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
-        guard(def, "write");
-        if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは各 Page で 1 回だけです`);
-        def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
-      },
-    });
+    const previous = definitionTools;
+    definitionTools = createTools(def);
+    try {
+      fn();
+    } finally {
+      definitionTools = previous;
+    }
   });
-  return { [DEF]: def };
+  Object.defineProperty(fn, DEF, { value: def });
 }
 
 export function defOf(value: unknown): Def {

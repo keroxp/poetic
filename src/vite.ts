@@ -1,10 +1,10 @@
 // stanza の Vite プラグイン。
-// - スタンザの関数宣言と Page に ID(「モジュールのパス#定義名」)を付ける
+// - スタンザとページの関数宣言に ID(「モジュールのパス#定義名」)を付ける
 // - useRef("tag") に変数名を差し込む(useRef("name", "tag"))。use* が定義関数の最上位の const 以外にあればエラー
 // - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
 // - html(…) の中の呼び出しに /* @__PURE__ */ を付ける(rows.map(…) などを束から消せるように)
 // - ブラウザ向けの束では、html(…) と css(…) を標準の tree-shaking で消す(manualPureFunctions)
-// - Page から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
+// - ページ(index.page.tsx の default export の関数)から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
 
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -31,7 +31,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
 
   const renderFor = async (server: ViteDevServer, pageFile: string) => {
     const page = await server.ssrLoadModule(pageFile);
-    const { renderPage } = await server.ssrLoadModule("poetic/stanza/render");
+    const { renderPage } = await server.ssrLoadModule("poetic/render");
     return renderPage(page.default) as { html: string; css: string };
   };
 
@@ -61,14 +61,14 @@ export function stanza(options: StanzaOptions = {}): Plugin {
       const config: Record<string, unknown> = {
         resolve: {
           alias: [
-            { find: /^poetic\/stanza\/jsx-runtime$/, replacement: path.join(SRC, "jsx-runtime.ts") },
-            { find: /^poetic\/stanza\/jsx-dev-runtime$/, replacement: path.join(SRC, "jsx-dev-runtime.ts") },
-            { find: /^poetic\/stanza\/runtime$/, replacement: path.join(SRC, "runtime.ts") },
-            { find: /^poetic\/stanza\/render$/, replacement: path.join(SRC, "render.ts") },
-            { find: /^poetic\/stanza$/, replacement: path.join(SRC, "index.ts") },
+            { find: /^poetic\/jsx-runtime$/, replacement: path.join(SRC, "jsx-runtime.ts") },
+            { find: /^poetic\/jsx-dev-runtime$/, replacement: path.join(SRC, "jsx-dev-runtime.ts") },
+            { find: /^poetic\/runtime$/, replacement: path.join(SRC, "runtime.ts") },
+            { find: /^poetic\/render$/, replacement: path.join(SRC, "render.ts") },
+            { find: /^poetic$/, replacement: path.join(SRC, "index.ts") },
           ],
         },
-        oxc: { jsx: { runtime: "automatic", importSource: "poetic/stanza" } },
+        oxc: { jsx: { runtime: "automatic", importSource: "poetic" } },
       };
       if (env.command === "build" && options.pages?.length) {
         const base = path.resolve(_.root ?? process.cwd());
@@ -116,7 +116,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
     async load(id) {
       if (id.endsWith(ENTRY)) {
         const file = "/" + path.relative(root, id.slice(0, -ENTRY.length)).split(path.sep).join("/");
-        return `import page from ${JSON.stringify(file)};\nimport { boot } from "poetic/stanza/runtime";\nboot(page);\n`;
+        return `import page from ${JSON.stringify(file)};\nimport { boot } from "poetic/runtime";\nboot(page);\n`;
       }
       const bare = id.split("?")[0]!;
       if (bare.endsWith(CSS)) {
@@ -136,9 +136,10 @@ export function stanza(options: StanzaOptions = {}): Plugin {
     },
 
     transform(code, id) {
+      if (id.endsWith(ENTRY)) return null;   // 起動用の仮想モジュール(ページ本体ではない)
       const file = id.split("?")[0]!;
       if (!/\.[jt]sx?$/.test(file) || file.includes("/node_modules/") || file.startsWith(SRC)) return null;
-      if (!code.includes("poetic/stanza") || (!isStanzaFile(file) && !/\bPage\(/.test(code))) return null;
+      if (!code.includes("poetic") || (!isStanzaFile(file) && !isPageFile(file))) return null;
       return transformStanza(code, file, path.relative(root, file).split(path.sep).join("/"), message => this.error(message));
     },
   };
@@ -149,19 +150,6 @@ export function transformStanza(code: string, file: string, relative: string, fa
   const parsed = parseSync(file, code, { lang: file.endsWith("x") ? "tsx" : "ts" });
   if (parsed.errors.length) return code;   // 構文エラーは後段に任せる
   const program = parsed.program as unknown as Node;
-
-  const allowedPages = new Map<Node, string>();   // Page の呼び出し → 変数名
-  for (const statement of program.body as Node[]) {
-    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-    if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
-      for (const d of declaration.declarations as Node[]) {
-        if (isPageCall(d.init) && d.id.type === "Identifier") allowedPages.set(d.init, d.id.name);
-      }
-    }
-    if (statement.type === "ExportDefaultDeclaration" && isPageCall(statement.declaration)) {
-      allowedPages.set(statement.declaration, "default");
-    }
-  }
 
   const edits: { start: number; end: number; text: string }[] = [];
   let usesWhen = false;
@@ -230,43 +218,40 @@ export function transformStanza(code: string, file: string, relative: string, fa
     }
   }
 
-  walk(program, node => {
-    if (!isPageCall(node)) return;
-    const name = allowedPages.get(node);
-    if (!name) fail(`${relative}: Page(…) は最上位の const に直接代入します(export default Page(…) は可)`);
-    const fn = node.arguments[0] as Node | undefined;
-    if (!fn) fail(`${relative}: Page に定義関数がありません`);
-    edits.push({ start: fn.start, end: fn.start, text: `${JSON.stringify(`${relative}#${name}`)}, ` });
-
-    const param = fn.params?.[0] as Node | undefined;
-    const pattern = param?.type === "ObjectPattern" ? param : param?.type === "AssignmentPattern" ? param.left : null;
-    const locals = new Map<string, string>();
-    for (const property of (pattern?.properties ?? []) as Node[]) {
-      if (property.type === "Property" && property.key.type === "Identifier" && property.value.type === "Identifier") {
-        locals.set(property.key.name, property.value.name);
-      }
-    }
-    transformDefinition(fn, locals);
-  });
-
   let usesRegister = false;
-  if (isStanzaFile(file)) {
+  let usesRegisterPage = false;
+  if (isStanzaFile(file) || isPageFile(file)) {
     const statements = program.body as Node[];
     const imports = new Map<string, string>();
     for (const statement of statements) {
-      if (statement.type !== "ImportDeclaration" || statement.source.value !== "poetic/stanza" || statement.importKind === "type") continue;
+      if (statement.type !== "ImportDeclaration" || statement.source.value !== "poetic" || statement.importKind === "type") continue;
       for (const specifier of statement.specifiers as Node[]) {
         if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") imports.set(specifier.imported.name, specifier.local.name);
       }
     }
     const html = imports.get("html");
-    if (html) for (const statement of statements) {
+    const registersHtml = (fn: Node) => (fn.body.body as Node[]).some(line =>
+      line.type === "ExpressionStatement" && line.expression.type === "CallExpression" && line.expression.callee.name === html);
+    const checkSignature = (fn: Node, maxParams: number) => {
+      if (fn.params.length > maxParams || fn.async || fn.generator) {
+        fail(maxParams ? `${relative}: 関数宣言のスタンザは同期関数にし、引数は props のみ受け取れます` : `${relative}: ページは同期関数にし、引数は取りません`);
+      }
+    };
+    if (isPageFile(file)) {
+      // ページは default export の関数宣言 1 つ
+      const exported = statements.find(statement => statement.type === "ExportDefaultDeclaration");
+      const fn = exported?.declaration as Node | undefined;
+      if (fn?.type !== "FunctionDeclaration" || !fn.body || !fn.id) fail(`${relative}: ページは export default function Page() { … } と書きます`);
+      if (!html || !registersHtml(fn)) fail(`${relative}: ページの関数は html(<html>…</html>) を呼びます`);
+      checkSignature(fn, 0);
+      transformDefinition(fn, imports, true);
+      edits.push({ start: exported!.end, end: exported!.end, text: `\n${REGISTER_PAGE}(${JSON.stringify(`${relative}#default`)}, ${fn.id.name});` });
+      usesRegisterPage = true;
+    } else if (html) for (const statement of statements) {
       const fn = statement.type === "ExportNamedDeclaration" ? statement.declaration as Node | undefined : statement;
       if (fn?.type !== "FunctionDeclaration" || !fn.body || !/^[A-Z]/.test(fn.id?.name ?? "")) continue;
-      const registersHtml = (fn.body.body as Node[]).some(line =>
-        line.type === "ExpressionStatement" && line.expression.type === "CallExpression" && line.expression.callee.name === html);
-      if (!registersHtml) continue;
-      if (fn.params.length > 1 || fn.async || fn.generator) fail(`${relative}: 関数宣言のスタンザは同期関数にし、引数は props のみ受け取れます`);
+      if (!registersHtml(fn)) continue;
+      checkSignature(fn, 1);
       transformDefinition(fn, imports, true);
       const name = fn.id.name as string;
       edits.push({ start: statement.end, end: statement.end, text: `\n${REGISTER}(${JSON.stringify(`${relative}#${name}`)}, ${name}, ${fn.params.length === 1});` });
@@ -279,8 +264,9 @@ export function transformStanza(code: string, file: string, relative: string, fa
   edits.sort((a, b) => b.start - a.start || order.get(b)! - order.get(a)!);
   let out = code;
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
-  if (usesWhen) out = `import { when as ${WHEN}, choose as ${CHOOSE} } from "poetic/stanza/jsx-runtime";\n` + out;
-  if (usesRegister) out = `import { registerStanza as ${REGISTER} } from "poetic/stanza/jsx-runtime";\n` + out;
+  if (usesWhen) out = `import { when as ${WHEN}, choose as ${CHOOSE} } from "poetic/jsx-runtime";\n` + out;
+  if (usesRegisterPage) out = `import { registerPage as ${REGISTER_PAGE} } from "poetic/jsx-runtime";\n` + out;
+  if (usesRegister) out = `import { registerStanza as ${REGISTER} } from "poetic/jsx-runtime";\n` + out;
   return out;
 }
 
@@ -300,12 +286,10 @@ function desugarTagged(code: string, e: Node): string {
 
 const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive"];
 const REGISTER = "__stanzaRegister";
+const REGISTER_PAGE = "__stanzaRegisterPage";
 
 const isStanzaFile = (file: string) => /\.stanza\.[jt]sx$/.test(file);
-
-function isPageCall(node: Node | null | undefined): node is Node {
-  return node?.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "Page";
-}
+const isPageFile = (file: string) => /\.page\.[jt]sx$/.test(file);
 
 const WHEN = "__stanzaWhen";
 const CHOOSE = "__stanzaChoose";

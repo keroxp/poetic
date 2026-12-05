@@ -1,5 +1,5 @@
 // サイドバーのチャネル:ページとサイドバーの CSS が共有する契約。
-import { Channel, bool, px } from "poetic/stanza";
+import { Channel, bool, px } from "poetic";
 import { DEFAULT_WIDTH, MAX_WIDTH, MIN_WIDTH } from "./sidebar-model.ts";
 
 export const sidebarChannel = Channel("sidebar", {

@@ -1,4 +1,4 @@
-import { useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
+import { useState, useDerive, useRef, html, css, connect, type Props } from "poetic";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.stanza.tsx";
 import * as model from "./settings-model.ts";
 

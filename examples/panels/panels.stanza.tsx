@@ -1,4 +1,4 @@
-import { Slot, useState, html, css, useEach, type Props } from "poetic/stanza";
+import { Slot, useState, html, css, useEach, type Props } from "poetic";
 import * as model from "./board-model.ts";
 
 /**

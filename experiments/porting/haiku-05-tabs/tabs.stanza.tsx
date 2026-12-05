@@ -1,4 +1,4 @@
-import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic";
 import { persisted } from "../../../examples/support.ts";
 import * as model from "./tabs-model.ts";
 
