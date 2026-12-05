@@ -11,7 +11,7 @@ interface NodeProps {
  * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと置かない(`state.bind.open && <ul>…</ul>`)。
  */
 // 自分自身を html に置くので、型を書いておく(TypeScript が型を推論できない)
-export const TreeNode: StanzaValue<void, NodeProps> = Stanza(({ props, useState, useEach, html, css }: StanzaTools<NodeProps>) => {
+export const TreeNode: StanzaValue<NodeProps> = Stanza(({ props, useState, useEach, html, css }: StanzaTools<NodeProps>) => {
   const item = props.bind.item;
   const [state, actions] = useState({ open: false }, { toggle: s => ({ open: !s.open }) });
   const children = useEach(props, p => p.item.children, child => child.path);

@@ -22,7 +22,6 @@ interface Instance {
   rows: Map<string, object>[];
   /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
   attached: Map<Element, Instance>;
-  api: unknown;
   /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
   rendering: boolean;
   dirty: boolean;
@@ -122,7 +121,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
     states: [], actions: [], children: new Map(), rows: [], attached: new Map(),
-    api: undefined, rendering: false, dirty: false,
+    rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stop: () => own.abort(),
   };
@@ -133,35 +132,21 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   });
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   instances.set(root, inst);
-  inst.signal.addEventListener("abort", () => {
-    inst.api = undefined;
-    instances.delete(root);
-  }, { once: true });
+  inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
-  // 1. 子を動かす(依存される側を先に)
-  // 子の根の要素は自分自身が data-stanza を持つので、親の要素から持ち主をたどる。一覧の行の子(data-key)は描画で動かす
-  const childEls = ownedStanzas(root).filter(el => !el.hasAttribute("data-key"));
-  const visiting = new Set<Element>();
-  const startChild = (el: Element): void => {
-    if (inst.children.has(el)) return;
+  // 1. 子を動かす。一覧の行のスタンザは描画時に動かす。
+  for (const el of ownedStanzas(root)) {
+    if (el.hasAttribute("data-key") || inst.children.has(el)) continue;
     const childDef = defById(el.getAttribute("data-stanza")!);
-    if (visiting.has(el)) throw new Error(`${def.id}: 子の依存が循環しています(${childDef.id})`);
-    visiting.add(el);
-    const resolved = resolveDeps(inst, el, depEl => {
-      if (!childEls.includes(depEl)) throw new Error(`${def.id}: ${childDef.id} に渡したスタンザは、このスタンザに固定で置かれていません`);
-      startChild(depEl);   // 依存される側を先に動かす
-    });
-    inst.children.set(el, start(childDef, el, inst.signal, resolved));
-    visiting.delete(el);
-  };
-  for (const el of childEls) startChild(el);
+    inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
+  }
 
   // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と条件の子もここで動く
   update(inst);
   inst.mounted = true;
   inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
 
-  // 3, 4. connect と expose は最初の描画後に動かす
+  // 3. connect は最初の描画後に動かす
   connectInstance(inst);
   return inst;
 }
@@ -177,19 +162,7 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => placementOwner(el) === root);
 }
 
-interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; stanza?: string; ref?: string; bind?: string; value?: unknown }
-
-/** 固定で置いた子のうち、ref={name} の付いたもの。 */
-function childElementByRef(inst: Instance, name: string): Element | undefined {
-  return ownedStanzas(inst.root).find(el => !el.hasAttribute("data-key") && el.getAttribute("data-stanza-ref") === name);
-}
-
-/** 固定で置いた子のうち、スタンザ def のもの。何か所にも置いていれば、どれか決められないので ref を使う。 */
-function childElementByDef(inst: Instance, def: Def): Element | undefined {
-  const found = ownedStanzas(inst.root).filter(el => !el.hasAttribute("data-key") && el.getAttribute("data-stanza") === def.id);
-  if (found.length > 1) throw new Error(`${inst.def.id}: ${def.id} を ${found.length} か所に置いているので、スタンザでは指せません。useRef(${def.id.split("#")[1]}) と ref={…} で指します`);
-  return found[0];
-}
+interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; bind?: string; value?: unknown }
 
 /** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。要素ごとに覚える。 */
 const boundCache = new WeakMap<Element, string[]>();
@@ -228,9 +201,9 @@ function operation(inst: Instance, target: string): (...args: unknown[]) => void
 
 /**
  * 子の根の要素の data-stanza-needs(置き場所の属性)から、子に渡す依存を作る。
- * アクションは呼べる関数、状態は読むだけの実体、スタンザはその API(読むたびに引くので、止まっている間は undefined)。
+ * アクションは呼べる関数、状態は読むだけの実体。束縛は親の現在値を返す。
  */
-function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void = () => {}): Record<string, unknown> | undefined {
+function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | undefined {
   const text = el.getAttribute("data-stanza-needs");
   if (text === null) return undefined;
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
@@ -244,13 +217,6 @@ function resolveDeps(inst: Instance, el: Element, ensure: (el: Element) => void 
     } else if (need.bind !== undefined) {
       // 親の束縛(props)。読むたびに親のいまの値を引く
       Object.defineProperty(deps, name, { enumerable: true, get: () => valueAt(inst, el, need.bind!) });
-    } else if (need.stanza !== undefined || need.ref !== undefined) {
-      // 依存されるインスタンス。読むたびに引く(条件で入れ替わっても、止まっていれば undefined)
-      const find = () => need.ref !== undefined ? childElementByRef(inst, need.ref) : childElementByDef(inst, defById(need.stanza!));
-      const depEl = find();
-      if (!depEl && need.ref !== undefined && !inst.def.refs[need.ref]) throw new Error(`${inst.def.id}: ref ${need.ref} がありません`);
-      if (depEl) ensure(depEl);
-      Object.defineProperty(deps, name, { enumerable: true, get: () => { const at = find(); return at && inst.children.get(at)?.api; } });
     } else {
       deps[name] = need.value;
     }
@@ -266,26 +232,16 @@ function connectInstance(inst: Instance) {
     for (const connect of inst.def.connects) {
       connect({
         signal,
-        use: handle => useIn(inst, handle, "connect"),
+        use: handle => useIn(inst, handle),
         unsafeElement: handle => rawOf(handle) as HTMLElement,
       });
     }
-    if (inst.def.expose) inst.api = inst.def.expose({ use: handle => useIn(inst, handle, "expose") });
   });
 }
 
-function safeDef(value: unknown): Def | undefined {
-  try { return defOf(value); } catch { return undefined; }
-}
-
-function useIn(inst: Instance, handle: unknown, stage: string): never {
+function useIn(inst: Instance, handle: unknown): never {
   const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
-  if (!info) {
-    const childDef = safeDef(handle);
-    if (!childDef) throw new TypeError(`${inst.def.id}: use に渡せない値です`);
-    const el = childElementByDef(inst, childDef);
-    return (el && inst.children.get(el)?.api) as never;
-  }
+  if (!info) throw new TypeError(`${inst.def.id}: use に渡せない値です`);
   if (info.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザ(${info.owner.id})のハンドルを use しています`);
   switch (info.kind) {
     case "state": return inst.states[info.index]!.view as never;
@@ -315,14 +271,6 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
         const el = owned(inst.root, `[data-island][data-ref="${info.name}"]`)[0];
         if (!el) throw new Error(`${inst.def.id}: 島 ${info.name} の要素が見つかりません`);
         return el as never;
-      }
-      if (tag.startsWith("stanza:")) {
-        // スタンザへの参照:いま置かれていて動いているインスタンスの API。一覧の行に付けた ref は use(rows).ref(key, x) で引く
-        if (owned(inst.root, "template[data-row-ref]").some(t => t.getAttribute("data-row-ref") === info.name)) {
-          throw new Error(`${inst.def.id}: ref ${info.name} は一覧の行に付いています。use(rows).ref(key, ${info.name}) で引きます`);
-        }
-        const el = childElementByRef(inst, info.name);
-        return (el && inst.children.get(el)?.api) as never;
       }
       // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く
       for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
@@ -413,10 +361,6 @@ function rowsLive(inst: Instance, index: number): RowsLive {
       checkRef(ref);
       const row = rowElement(key);
       if (!row) return undefined as never;
-      if (ref.tag.startsWith("stanza:")) {
-        if (row.getAttribute("data-stanza-ref") !== ref.name) throw new Error(`${inst.def.id}: 一覧の行に ref ${ref.name} は付いていません`);
-        return inst.attached.get(row)?.api as never;
-      }
       const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
         .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
       if (el && ref.tag === "island") return el as never;   // 島は生の要素
@@ -526,7 +470,6 @@ function reconcile(inst: Instance) {
     const rowStanza = template.getAttribute("data-row-stanza");
     const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
     const needs = template.getAttribute("data-stanza-needs");
-    const rowRef = template.getAttribute("data-row-ref");
     const existing = new Map<string, Element>();
     for (const el of container.children) {
       const key = el.getAttribute("data-key");
@@ -540,7 +483,6 @@ function reconcile(inst: Instance) {
         el = (source.content.firstElementChild!.cloneNode(true)) as Element;
         el.setAttribute("data-key", key);
         if (needs !== null) el.setAttribute("data-stanza-needs", needs);
-        if (rowRef !== null) el.setAttribute("data-stanza-ref", rowRef);
         container.insertBefore(el, cursor.nextSibling);
       } else if (cursor.nextElementSibling !== el) {
         // moveBefore は要素の状態(フォーカスなど)を保ったまま動かす。ない環境では insertBefore
@@ -769,7 +711,7 @@ function runtimeWrite<T>(fn: () => T): T {
   finally { if (--depth === 0) observer?.takeRecords(); }
 }
 
-/** 書き手のコード(connect、expose、subscribe)を呼ぶ区間。描き直しの中から呼んでも、ここでの変化は見張る。 */
+/** 書き手のコード(connect、subscribe)を呼ぶ区間。描き直しの中から呼んでも、ここでの変化は見張る。 */
 function userCode<T>(fn: () => T): T {
   if (!observer || depth === 0) return fn();
   observer.takeRecords();   // ここまではランタイムの変化

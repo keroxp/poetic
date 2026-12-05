@@ -245,10 +245,6 @@ export type ElementOf<T extends string> = T extends Tag ? HTMLElementTagNameMap[
 /** useRef の戻り値。JSX の ref に書き、connect で use(ref) すると要素の取っ手になる。 */
 export type RefHandle<T extends string> = RefMarker<T> & Live<HandleOf<ElementOf<T>>>;
 
-/** スタンザのインスタンスへの参照。印の tag は "stanza:<ID>"。use(ref) で、そのインスタンスが expose した API(いなければ undefined)。 */
-export type StanzaTag = `stanza:${string}`;
-export type StanzaRef<A> = RefMarker<StanzaTag> & Live<A | undefined>;
-
 /**
  * 置き場所で受け取る依存。connect で use(props) すると実体になる。
  * 関数の依存は、マークアップでも操作として書ける(onClick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
@@ -278,8 +274,6 @@ export interface RowHandle<I> {
 export interface RowsLive {
   /** 行の根の要素 */
   element(key: string): ElementHandle | undefined;
-  /** 行に置いたスタンザ(rows.map(() => <X ref={x} />))の API。止まっているか、行がなければ undefined */
-  ref<A>(key: string, ref: StanzaRef<A>): A | undefined;
   /** 行の中の ref の要素 */
   /** 行の中の島:生の要素 */
   ref(key: string, ref: IslandRef): HTMLElement | undefined;
@@ -298,15 +292,14 @@ export type EachHandle<I> = Live<RowsLive> & {
  * - 関数 → 親のアクション(actions.x。.with(…) で引数を束縛してもよい)
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
  * - 文字列・数値・真偽値 → そのままか、親の束縛(子は props.bind.x で読み、親の描き直しで変わる)
- * - それ以外(API)→ その API を expose する、同じ親に置いたスタンザ
  */
 export type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
 type SourceOf<T> =
   [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
   : [T] extends [StateView<infer S extends object>] ? StateHandle<S>
   : [T] extends [string | number | boolean | null | undefined] ? T | Binding<T>
-  // オブジェクトは、置いたスタンザの API か、親の束縛(項目ごと渡す props:doc={row.bind.doc})
-  : ({ readonly [DEF]: Def } & Live<T>) | StanzaRef<T> | Binding<T>;
+  // オブジェクトは親の束縛で渡す(doc={row.bind.doc})
+  : Binding<T>;
 
 export interface Use {
   <L>(handle: Live<L>): L;
@@ -322,9 +315,6 @@ export interface ConnectTools {
   unsafeElement(handle: ElementHandle): HTMLElement;
 }
 
-declare const NEEDS: unique symbol;
-declare const EXPOSED: unique symbol;
-export interface Exposed<A> { readonly [EXPOSED]: A }
 
 // use* の道具は React のフックではない。定義関数の最上位で const に代入する宣言で、モジュールを読み込んだときに 1 回だけ動く。
 // 宣言(useXX)を connect の中で use(xx) すると、インスタンスごとの実体になる。
@@ -339,8 +329,6 @@ interface CommonTools {
   useRef<T extends Tag>(tag: T): RefHandle<T>;
   /** 島への参照:`const body = useRef(Island)`、`<Island ref={body} />`。use(body) は生の要素(中はランタイムの外) */
   useRef(island: typeof Island): IslandRef;
-  /** スタンザのインスタンスへの参照:`const left = useRef(Editor)`、`<Editor ref={left} />`。同じスタンザを何か所に置いても、ref で区別する */
-  useRef<S extends { readonly [DEF]: Def }>(stanza: S): StanzaRef<Api<S>>;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
@@ -360,7 +348,6 @@ export interface StanzaTools<N = {}> extends CommonTools {
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
   useDerive<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
-  expose<A>(fn: (tools: { use: Use }) => A): Exposed<A>;
 }
 
 export interface PageTools extends CommonTools {
@@ -370,15 +357,12 @@ export interface PageTools extends CommonTools {
 
 /**
  * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
- * 置き場所では ref と、子が props で受け取る依存(N)を渡せる。
+ * 置き場所では子が props で受け取る依存(N)を渡せる。
  */
-export type StanzaValue<A, N = {}> = ((props: NeedsProps<N> & {
-  /** このインスタンスを指す参照(useRef(X))。同じスタンザを何か所に置くときに区別する */
-  ref?: StanzaRef<A>;
+export type StanzaValue<N = {}> = ((props: NeedsProps<N> & {
   /** 差し込み口(<Slot />)に描く中身。持ち主は書いた側 */
   children?: JSX.Element;
-}) => JSX.Element) & Live<A> & { readonly [DEF]: Def; readonly [NEEDS]?: N };
-export type Api<S> = S extends Live<infer A> ? A : never;
+}) => JSX.Element) & { readonly [DEF]: Def };
 export type PageValue = { readonly [DEF]: Def };
 
 // ---- 定義の中身(内部) ----
@@ -405,7 +389,6 @@ export interface Def {
   tree?: JSX.Element;
   css: string[];
   connects: ((tools: ConnectTools) => void)[];
-  expose?: (tools: { use: Use }) => unknown;
   sealed: boolean;
 }
 
@@ -461,13 +444,11 @@ function createTools(def: Def) {
 
   function useRef(name: unknown, tag?: unknown) {
     guard("useRef");
-    // スタンザへの参照は tag を "stanza:<ID>" にする(定義はまだ動かさない。自分自身を指してもよい)
-    const stanzaId = typeof tag === "function" && tag !== Island ? (tag as { [DEF]?: Def })[DEF]?.id : undefined;
-    if (typeof name !== "string" || (typeof tag !== "string" && !stanzaId && tag !== Island)) {
-      throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") / useRef(Stanza) と、定義関数の最上位で const に代入します`);
+    if (typeof name !== "string" || (typeof tag !== "string" && tag !== Island)) {
+      throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") / useRef(Island) と、定義関数の最上位で const に代入します`);
     }
     if (name in def.refs) throw new Error(`${def.id}: ref ${name} はもう宣言しています`);
-    const resolved = tag === Island ? "island" : stanzaId ? `stanza:${stanzaId}` : tag as string;
+    const resolved = tag === Island ? "island" : tag as string;
     def.refs[name] = resolved;
     const marker = new RefMarker(def, name, resolved);
     Object.defineProperty(marker, HANDLE, { value: { kind: "ref", owner: def, name } });
@@ -541,25 +522,16 @@ function createTools(def: Def) {
       },
     };
   }
-  const stanzaTools = {
-    ...tools,
-    expose(fn: (tools: { use: Use }) => unknown) {
-      guard("expose");
-      if (def.expose) throw new Error(`${def.id}: expose は 1 回だけ呼べます`);
-      def.expose = fn;
-      return { exposed: true } as never;
-    },
-  };
   let props: PropsHandle<unknown> | undefined;
   // tools の残余プロパティを分割代入しただけでは、props を宣言しない。
-  Object.defineProperty(stanzaTools, "props", {
+  Object.defineProperty(tools, "props", {
     get() {
       guard("props");
       def.needs = true;
       return props ??= createProps();
     },
   });
-  return stanzaTools;
+  return tools;
 }
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
@@ -589,8 +561,7 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
 
 // プラグインが ID を第 1 引数に差し込む。型は書き手から見た形だけを公開する。
 
-export function Stanza<A, N = {}>(fn: (tools: StanzaTools<N>) => Exposed<A>): StanzaValue<A, N>;
-export function Stanza<N = {}>(fn: (tools: StanzaTools<N>) => void): StanzaValue<void, N>;
+export function Stanza<N = {}>(fn: (tools: StanzaTools<N>) => void): StanzaValue<N>;
 export function Stanza(this: unknown, id: unknown, fn?: unknown): unknown {
   noNew("Stanza", new.target, "Stanza(({ … }) => { … })");
   const def = define("stanza", id, fn);

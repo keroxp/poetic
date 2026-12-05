@@ -1,109 +1,50 @@
-import { Stanza, type Api, type StanzaTools } from "poetic/stanza";
+import { Stanza } from "poetic/stanza";
 import * as model from "./editor-model.ts";
 
-// ---- ペイン(一覧の行に置くスタンザ。行ごとにインスタンスができる) ----
-
-interface PaneProps extends model.PaneView {
-  focus: (id: string) => void;
-}
-
-/** エディタのペイン 1 つ。本文は入力欄が持ち、折り返しはインスタンスごとの状態。外には API で操作させる */
-export const Editor = Stanza(({ props, useState, useRef, html, css, expose }: StanzaTools<PaneProps>) => {
-  const [state, actions] = useState({ wrap: true }, { toggleWrap: s => ({ wrap: !s.wrap }) });
-  const area = useRef("textarea");
-
-  html(
-    <section class="pane" data-focused={props.bind.focused} data-wrap={state.bind.wrap}>
-      <header>
-        <span class="title">{props.bind.title}</span>
-        <span class="position">#<span>{props.bind.position}</span></span>
-        <button type="button" onClick={actions.toggleWrap}>折り返し</button>
-      </header>
-      <textarea ref={area} aria-label="本文" onFocus={props.focus.with(props.bind.id)}></textarea>
-    </section>
-  );
-
-  css`
-    :scope { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 6px; }
-    :scope[data-focused="true"] { border-color: var(--accent); }
-    header { display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: var(--surface); font-size: 13px; }
-    .position { color: var(--muted); margin-right: auto; }
-    textarea { flex: 1; min-height: 160px; border: 0; padding: 8px; font: inherit; background: var(--paper); color: inherit; resize: none; white-space: pre; }
-    :scope[data-wrap="true"] textarea { white-space: pre-wrap; }
-  `;
-
-  return expose(({ use }) => {
-    const field = use(area);
-    return {
-      /** 選んでいる範囲を大文字にする。選んでいなければ全体 */
-      uppercase(): void {
-        const { value } = field;
-        const start = field.selectionStart ?? 0, end = field.selectionEnd ?? 0;
-        const [from, to] = start === end ? [0, value.length] : [start, end];
-        field.value = value.slice(0, from) + value.slice(from, to).toUpperCase() + value.slice(to);
-        field.setSelectionRange(from, to);
-      },
-      stats: () => ({ chars: [...field.value].length, lines: field.value === "" ? 0 : field.value.split("\n").length }),
-      focus: () => field.focus(),
-    };
-  });
-});
-
-// ---- 下書き(固定で 2 か所に置くスタンザ) ----
-
-export const Note = Stanza(({ props, useRef, html, css, expose }: StanzaTools<{ label: string }>) => {
-  const area = useRef("textarea");
-
-  html(
-    <label class="note">
-      <span>{props.bind.label}</span>
-      <textarea ref={area}></textarea>
-    </label>
-  );
-
-  css`
-    :scope { display: flex; flex-direction: column; gap: 4px; flex: 1; font-size: 13px; color: var(--muted); }
-    textarea { min-height: 60px; font: inherit; color: var(--text); background: var(--paper); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
-  `;
-
-  return expose(({ use }) => {
-    const field = use(area);
-    return {
-      text: () => field.value,
-      setText: (text: string) => { field.value = text; },
-    };
-  });
-});
-
-/** 2 つの下書きを入れ替える。兄弟のインスタンスを ref で受け取る */
-export const DraftTools = Stanza(({ props, useRef, html, connect }: StanzaTools<{ a: Api<typeof Note>; b: Api<typeof Note> }>) => {
+/** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */
+const DraftPair = Stanza(({ useRef, html, css, connect }) => {
+  const draftA = useRef("textarea");
+  const draftB = useRef("textarea");
   const swap = useRef("button");
 
   html(
-    <div class="draft-tools">
-      <button type="button" ref={swap}>A と B を入れ替え</button>
+    <div class="drafts">
+      <label class="note">
+        <span>下書き A</span>
+        <textarea ref={draftA}></textarea>
+      </label>
+      <label class="note">
+        <span>下書き B</span>
+        <textarea ref={draftB}></textarea>
+      </label>
+      <div>
+        <button type="button" ref={swap}>A と B を入れ替え</button>
+      </div>
     </div>
   );
 
+  css`
+    :scope { display: flex; gap: 8px; align-items: end; margin-top: 12px; }
+    .note { display: flex; flex-direction: column; gap: 4px; flex: 1; font-size: 13px; color: var(--muted); }
+    textarea { min-height: 60px; font: inherit; color: var(--text); background: var(--paper); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+  `;
+
   connect(({ use, signal }) => {
+    const a = use(draftA);
+    const b = use(draftB);
     use(swap).addEventListener("click", () => {
-      const { a, b } = use(props);
-      const text = a.text();
-      a.setText(b.text());
-      b.setText(text);
+      const text = a.value;
+      a.value = b.value;
+      b.value = text;
     }, { signal });
   });
 });
-
-// ---- 全体 ----
 
 export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, css, connect }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const panes = useEach(state, model.panes, pane => pane.id);
-  const editor = useRef(Editor);
-  const draftA = useRef(Note);
-  const draftB = useRef(Note);
+  const area = useRef("textarea");
   const upper = useRef("button");
   const count = useRef("button");
 
@@ -119,14 +60,17 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, c
       </div>
       <div class="panes">
         {panes.map(row => (
-          <Editor ref={editor} id={row.bind.id} title={row.bind.title} focused={row.bind.focused} position={row.bind.position} focus={actions.focus} />
+          <section class="pane" data-focused={row.bind.focused} data-wrap={row.bind.wrap}>
+            <header>
+              <span class="title">{row.bind.title}</span>
+              <span class="position">#<span>{row.bind.position}</span></span>
+              <button type="button" onClick={actions.toggleWrap.with(row.bind.id)}>折り返し</button>
+            </header>
+            <textarea ref={area} aria-label="本文" onFocus={actions.focus.with(row.bind.id)}></textarea>
+          </section>
         ))}
       </div>
-      <div class="drafts">
-        <Note ref={draftA} label="下書き A" />
-        <Note ref={draftB} label="下書き B" />
-        <DraftTools a={draftA} b={draftB} />
-      </div>
+      <DraftPair />
     </div>
   );
 
@@ -134,20 +78,36 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, c
     .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
     .status { color: var(--muted); font-size: 13px; margin-left: auto; }
     .panes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-    .drafts { display: flex; gap: 8px; align-items: end; margin-top: 12px; }
+    .pane { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 6px; }
+    .pane[data-focused="true"] { border-color: var(--accent); }
+    .pane header { display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: var(--surface); font-size: 13px; }
+    .position { color: var(--muted); margin-right: auto; }
+    .pane textarea { flex: 1; min-height: 160px; border: 0; padding: 8px; font: inherit; background: var(--paper); color: inherit; resize: none; white-space: pre; }
+    .pane[data-wrap="true"] textarea { white-space: pre-wrap; }
   `;
 
   connect(({ use, signal }) => {
     const live = use(actions);
-    // 操作しているペインの API を、行のキーで引く
-    const focusedEditor = () => use(panes).ref(use(state).get().focused, editor);
+    const current = use(state);
+    const rows = use(panes);
+    const focusedField = () => rows.ref(current.get().focused, area);
     use(upper).addEventListener("click", () => {
-      focusedEditor()?.uppercase();
-      focusedEditor()?.focus();
+      const field = focusedField();
+      if (!field) return;
+      const { value } = field;
+      const start = field.selectionStart ?? 0;
+      const end = field.selectionEnd ?? 0;
+      const [from, to] = start === end ? [0, value.length] : [start, end];
+      field.value = value.slice(0, from) + value.slice(from, to).toUpperCase() + value.slice(to);
+      field.setSelectionRange(from, to);
+      field.focus();
     }, { signal });
     use(count).addEventListener("click", () => {
-      const stats = focusedEditor()?.stats();
-      live.report(stats ? `${stats.chars} 文字 / ${stats.lines} 行` : "ペインがありません");
+      const field = focusedField();
+      if (!field) return live.report("ペインがありません");
+      const text = field.value;
+      const lines = text === "" ? 0 : text.split("\n").length;
+      live.report(`${[...text].length} 文字 / ${lines} 行`);
     }, { signal });
   });
 });

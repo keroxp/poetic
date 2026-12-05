@@ -10,42 +10,17 @@ export const texts: Record<EditorId, string> = {
   b: "夏は夜。月のころはさらなり。やみもなほ、蛍の多く飛びちがひたる。",
 };
 
-// ---- 頻出語パネルの開閉 ----
-
-export interface ToggleState { open: boolean }
-export const toggleInitial: ToggleState = { open: false };
-export const toggleActions = {
-  toggle: (st: ToggleState): ToggleState => ({ open: !st.open }),
-};
-
-// ---- エディタ(操作対象) ----
-
-export interface EditorsState {
-  /** 操作対象のエディタ。共有ストアの値に当たる */
-  active: EditorId;
-  /** 文章が編集された回数。文章そのものはブラウザの textarea が持つので、購読者への通知にだけ使う */
-  edits: number;
-}
-export const editorsInitial: EditorsState = { active: "a", edits: 0 };
-export const editorsActions = {
-  activate: (st: EditorsState, id: EditorId): EditorsState => (st.active === id ? st : { ...st, active: id }),
-  edited: (st: EditorsState): EditorsState => ({ ...st, edits: st.edits + 1 }),
-};
-export const editorsView = (st: EditorsState) => ({ aActive: st.active === "a", bActive: st.active === "b" });
-
-// ---- ステータスバー ----
-
-export interface StatusState { name: string; length: number }
-export const statusInitial: StatusState = { name: names.a, length: texts.a.length };
-export const statusActions = {
-  show: (_: StatusState, name: string, length: number): StatusState => ({ name, length }),
-};
-
-// ---- 頻出語パネル ----
-
 export interface Top { char: string; label: string }
-export interface StatsState { top: Top[]; computed: number }
-export const statsInitial: StatsState = { top: [], computed: 0 };
+
+interface StoreState {
+  open: boolean;
+  active: EditorId;
+  texts: Record<EditorId, string>;
+  top: Top[];
+  computed: number;
+}
+
+export const initial: StoreState = { open: false, active: "a", texts, top: [], computed: 0 };
 
 /** 頻出する文字の上位 8 件。空白と句読点は数えない。 */
 export const top = (text: string): Top[] => {
@@ -54,7 +29,22 @@ export const top = (text: string): Top[] => {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([char, n]) => ({ char, label: `${char} × ${n}` }));
 };
 
-export const statsActions = {
-  /** 計算した結果を入れる。回数は結果が同じでも増える */
-  show: (st: StatsState, top: Top[]): StatsState => ({ top, computed: st.computed + 1 }),
+function measure(state: StoreState): StoreState {
+  if (!state.open) return state;
+  return { ...state, top: top(state.texts[state.active]), computed: state.computed + 1 };
+}
+
+export const actions = {
+  toggle: (state: StoreState): StoreState => measure({ ...state, open: !state.open }),
+  activate: (state: StoreState, id: EditorId): StoreState =>
+    state.active === id ? state : measure({ ...state, active: id }),
+  edit: (state: StoreState, id: EditorId, text: string): StoreState =>
+    measure({ ...state, texts: { ...state.texts, [id]: text } }),
 };
+
+export const view = (state: StoreState) => ({
+  aActive: state.active === "a",
+  bActive: state.active === "b",
+  name: names[state.active],
+  length: state.texts[state.active].length,
+});

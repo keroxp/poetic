@@ -1,5 +1,4 @@
-import { Stanza } from "poetic/stanza";
-import type { Api, StanzaTools, StateView } from "poetic/stanza";
+import { Stanza, type StanzaTools } from "poetic/stanza";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./store-model.ts";
 
@@ -14,23 +13,23 @@ export const StatsToggle = Stanza(({ props, html, css }: StanzaTools<{ open: boo
   css`:scope { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }`;
 });
 
-/**
- * エディタ群。フォーカスされたら操作対象(共有ストア)を書き換える。
- * 他のスタンザには、操作対象の状態と、そのエディタの文章を返す関数だけを公開する。
- */
-export const Editors = Stanza(({ useState, useDerive, useRef, html, css, connect, expose }) => {
-  const [state, actions] = useState(model.editorsInitial, model.editorsActions);
-  const view = useDerive(state, model.editorsView);
+/** エディタ群。入力とフォーカスを、ページのアクションへ渡す。 */
+export const Editors = Stanza(({ props, useRef, html, css, connect }: StanzaTools<{
+  aActive: boolean;
+  bActive: boolean;
+  activate: (id: model.EditorId) => void;
+  edit: (id: model.EditorId, text: string) => void;
+}>) => {
   const textA = useRef("textarea");
   const textB = useRef("textarea");
 
   html(
     <div class="editors">
-      <section class="editor" data-editor="a" data-active={view.bind.aActive}>
+      <section class="editor" data-editor="a" data-active={props.bind.aActive}>
         <h2>{model.names.a}</h2>
         <textarea aria-label={model.names.a} ref={textA}>{model.texts.a}</textarea>
       </section>
-      <section class="editor" data-editor="b" data-active={view.bind.bActive}>
+      <section class="editor" data-editor="b" data-active={props.bind.bActive}>
         <h2>{model.names.b}</h2>
         <textarea aria-label={model.names.b} ref={textB}>{model.texts.b}</textarea>
       </section>
@@ -48,55 +47,34 @@ export const Editors = Stanza(({ useState, useDerive, useRef, html, css, connect
   `;
 
   connect(({ use, signal }) => {
-    const live = use(actions);
+    const live = use(props);
     const fields = { a: use(textA), b: use(textB) };
     for (const id of ["a", "b"] as const) {
       fields[id].addEventListener("focus", () => live.activate(id), { signal });
-      fields[id].addEventListener("input", () => live.edited(), { signal });
+      fields[id].addEventListener("input", () => live.edit(id, fields[id].value), { signal });
     }
-  });
-
-  return expose(({ use }) => {
-    const current = use(state);
-    const fields = { a: use(textA), b: use(textB) };
-    return {
-      state: current,
-      /** 操作対象のエディタの文章。フォームの値はブラウザが持つので、読むときに引く */
-      text: () => fields[current.get().active].value,
-    };
   });
 });
 
-/** ステータスバー。エディタの中身を知らず、公開された状態と文章だけを見る。 */
-export const Status = Stanza(({ props, useState, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors> }>) => {
-  const [state, actions] = useState(model.statusInitial, model.statusActions);
-
+/** ページが計算した操作対象と文字数を表示する。 */
+export const Status = Stanza(({ props, html, css }: StanzaTools<{ name: string; length: number }>) => {
   html(
     <footer class="status" aria-live="polite">
-      <span>操作対象: <output>{state.bind.name}</output></span>
-      <span>文字数: <output>{state.bind.length}</output></span>
+      <span>操作対象: <output>{props.bind.name}</output></span>
+      <span>文字数: <output>{props.bind.length}</output></span>
     </footer>
   );
 
   css`:scope { display: flex; gap: 16px; padding: 4px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }`;
 
-  connect(({ use, signal }) => {
-    const live = use(actions);
-    const { editors } = use(props);
-    if (!editors) return;
-    const render = () => live.show(model.names[editors.state.get().active], editors.text().length);
-    editors.state.subscribe(render, { signal });
-    render();
-  });
 });
 
-/**
- * 頻出語パネル。重い計算なので、開いているときだけ行う。
- * 開閉はページから受け取った状態を購読して知る。見た目の出し分けは <html> の属性(チャネル)を CSS が読む。
- */
-export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors>; toggle: StateView<model.ToggleState> }>) => {
-  const [state, actions] = useState(model.statsInitial, model.statsActions);
-  const rows = useEach(state, st => st.top, row => row.char);
+/** ページが計算した頻出語を表示する。開閉はチャネルを CSS で読む。 */
+export const Stats = Stanza(({ props, useEach, html, css }: StanzaTools<{
+  top: model.Top[];
+  computed: number;
+}>) => {
+  const rows = useEach(props, p => p.top, row => row.char);
 
   html(
     <aside class="stats" aria-label="頻出語">
@@ -104,7 +82,7 @@ export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: S
       <ol>
         {rows.map(row => <li>{row.bind.label}</li>)}
       </ol>
-      <p class="stats-note">計算した回数: <output>{state.bind.computed}</output>(閉じている間は計算しない)</p>
+      <p class="stats-note">計算した回数: <output>{props.bind.computed}</output>(閉じている間は計算しない)</p>
     </aside>
   );
 
@@ -115,17 +93,4 @@ export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: S
     ol { margin: 0; padding-left: 20px; }
     .stats-note { color: var(--muted); }
   `;
-
-  connect(({ use, signal }) => {
-    const live = use(actions);
-    const { editors, toggle } = use(props);
-    if (!editors || !toggle) return;
-    const render = () => {
-      if (!toggle.get().open) return;
-      live.show(model.top(editors.text()));
-    };
-    toggle.subscribe(render, { signal });
-    editors.state.subscribe(render, { signal });
-    render();
-  });
 });

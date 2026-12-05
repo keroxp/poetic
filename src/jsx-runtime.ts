@@ -17,7 +17,7 @@ export interface ElementNode {
 export interface PlaceNode {
   readonly kind: "place";
   readonly stanza: StanzaValue<unknown>;
-  /** 子の props と ref に渡す値 */
+  /** 子の props に渡す値 */
   readonly props: Record<string, unknown>;
   /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
   readonly when?: Binding<boolean>;
@@ -90,6 +90,7 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
   }
   if (typeof type === "function") {
     if ("present" in rest) throw new Error("present はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
+    if ("ref" in rest) throw new Error("スタンザには ref を付けられません。ref は要素または Island に付けます");
     if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
     return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest, children: flatten(children) };
   }

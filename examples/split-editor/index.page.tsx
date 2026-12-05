@@ -12,8 +12,8 @@ export default Page(({ html, css }) => {
       </head>
       <body>
         <header class="sample-header">
-          <h1>分割エディタ:同じスタンザを何か所にも置き、ref で指す</h1>
-          <p>ペインは一覧の行ごとのインスタンス、下書きは同じスタンザを 2 か所に固定で置いたもの。どちらも ref で指して API を呼ぶ。<a href="/index.html">一覧へ</a></p>
+          <h1>分割エディタ</h1>
+          <p>ツールバーは選択したペインの入力欄を操作します。下書き A と B は内容を入れ替えられます。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Workspace />
