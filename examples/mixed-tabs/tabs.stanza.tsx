@@ -12,14 +12,13 @@ interface DocNeeds {
 }
 
 /** 文書。本文は親の項目から束縛で受け取り(props)、確定したら親に返す。入力中の値はブラウザが持つ */
-export const DocView = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaTools<DocNeeds>) => {
-  const deps = useNeeds();
+export const DocView = Stanza(({ props, useRef, html, css, connect }: StanzaTools<DocNeeds>) => {
   const area = useRef("textarea");
 
   html(
     <div class="doc">
-      <textarea ref={area} aria-label="本文">{deps.bind.text}</textarea>
-      <p class="meta"><span>{deps.bind.chars}</span> 文字(確定した本文)</p>
+      <textarea ref={area} aria-label="本文">{props.bind.text}</textarea>
+      <p class="meta"><span>{props.bind.chars}</span> 文字(確定した本文)</p>
     </div>
   );
 
@@ -31,7 +30,7 @@ export const DocView = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaT
   connect(({ use, signal }) => {
     const field = use(area);
     const save = () => {
-      const d = use(deps);
+      const d = use(props);
       if (field.value !== d.text) d.setText({ id: d.id, text: field.value });
     };
     field.addEventListener("change", save, { signal });
@@ -44,15 +43,14 @@ interface ImageNeeds {
 }
 
 /** 画像。拡大はインスタンスごとの状態。z キーで拡大を切り替える(見えていないタブでは active で止める) */
-export const ImageView = Stanza(({ useNeeds, useState, html, css, connect }: StanzaTools<ImageNeeds>) => {
-  const deps = useNeeds();
+export const ImageView = Stanza(({ props, useState, html, css, connect }: StanzaTools<ImageNeeds>) => {
   const [state, actions] = useState({ zoomed: false, toggles: 0 }, {
     toggle: s => ({ zoomed: !s.zoomed, toggles: s.toggles + 1 }),
   });
 
   html(
     <figure class="image" data-zoomed={state.bind.zoomed}>
-      <img src={deps.bind.src} alt={deps.bind.title} />
+      <img src={props.bind.src} alt={props.bind.title} />
       <figcaption>
         <button type="button" onClick={actions.toggle}>拡大 / 縮小(z)</button>
         <span class="count">切り替えた回数: <b>{state.bind.toggles}</b></span>
@@ -83,14 +81,13 @@ interface SettingsNeeds {
 }
 
 /** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = Stanza(({ useNeeds, html, css }: StanzaTools<SettingsNeeds>) => {
-  const deps = useNeeds();
+export const SettingsView = Stanza(({ props, html, css }: StanzaTools<SettingsNeeds>) => {
 
   html(
     <div class="settings">
-      <p>文字の大きさ: <b>{deps.bind.fontSize}</b>px</p>
-      <button type="button" onClick={deps.fontDown}>小さく</button>
-      <button type="button" onClick={deps.fontUp}>大きく</button>
+      <p>文字の大きさ: <b>{props.bind.fontSize}</b>px</p>
+      <button type="button" onClick={props.fontDown}>小さく</button>
+      <button type="button" onClick={props.fontUp}>大きく</button>
     </div>
   );
 
@@ -102,7 +99,8 @@ export const SettingsView = Stanza(({ useNeeds, html, css }: StanzaTools<Setting
 
 // ---- タブの行 ----
 
-interface BodyNeeds {
+interface BodyProps extends Omit<model.TabView, "active"> {
+  selected: boolean;
   fontSize: number;
   setText: (change: { id: string; text: string }) => void;
   fontUp: () => void;
@@ -110,17 +108,14 @@ interface BodyNeeds {
 }
 
 /** タブ 1 つの中身。項目の kind で、置くスタンザを選ぶ(項目が変われば、同じ行のまま入れ替わる) */
-export const TabBody = Stanza(({ useItem, useNeeds, html, css }: StanzaTools<BodyNeeds>) => {
-  const item = useItem<model.TabView>();
-  const deps = useNeeds();
-
+export const TabBody = Stanza(({ props, html, css }: StanzaTools<BodyProps>) => {
   html(
-    <section class="body" role="tabpanel" hidden={item.bind.active.not()}>
-      {item.bind.kind.is("doc") && <DocView id={item.bind.id} text={item.bind.text} chars={item.bind.chars} setText={deps.setText} />}
-      {item.bind.kind.is("image")
-        ? <ImageView active={item.bind.active} src={item.bind.src} title={item.bind.title} />
+    <section class="body" role="tabpanel" hidden={props.bind.selected.not()}>
+      {props.bind.kind.is("doc") && <DocView id={props.bind.id} text={props.bind.text} chars={props.bind.chars} setText={props.setText} />}
+      {props.bind.kind.is("image")
+        ? <ImageView active={props.bind.selected} src={props.bind.src} title={props.bind.title} />
         : null}
-      {item.bind.kind.is("settings") && <SettingsView fontSize={deps.bind.fontSize} fontUp={deps.fontUp} fontDown={deps.fontDown} />}
+      {props.bind.kind.is("settings") && <SettingsView fontSize={props.bind.fontSize} fontUp={props.fontUp} fontDown={props.fontDown} />}
     </section>
   );
 
@@ -157,8 +152,20 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, write, html, cs
         ))}
       </ul>
       <div class="bodies">
-        {bodies.map(() => (
-          <TabBody fontSize={state.bind.fontSize} setText={actions.setText} fontUp={actions.fontUp} fontDown={actions.fontDown} />
+        {bodies.map(row => (
+          <TabBody
+            id={row.bind.id}
+            kind={row.bind.kind}
+            title={row.bind.title}
+            text={row.bind.text}
+            src={row.bind.src}
+            chars={row.bind.chars}
+            selected={row.bind.active}
+            fontSize={state.bind.fontSize}
+            setText={actions.setText}
+            fontUp={actions.fontUp}
+            fontDown={actions.fontDown}
+          />
         ))}
       </div>
       {view.bind.empty && <p class="empty">タブがありません</p>}

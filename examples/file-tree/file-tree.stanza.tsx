@@ -1,7 +1,8 @@
 import { Stanza, type StanzaTools, type StanzaValue } from "poetic/stanza";
 import * as model from "./tree-model.ts";
 
-interface NodeNeeds {
+interface NodeProps {
+  item: model.TreeItem;
   select: (path: string) => void;
 }
 
@@ -10,21 +11,20 @@ interface NodeNeeds {
  * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと置かない(`state.bind.open && <ul>…</ul>`)。
  */
 // 自分自身を html に置くので、型を書いておく(TypeScript が型を推論できない)
-export const TreeNode: StanzaValue<void, NodeNeeds> = Stanza(({ useItem, useNeeds, useState, useEach, html, css }: StanzaTools<NodeNeeds>) => {
-  const item = useItem<model.TreeItem>();
-  const deps = useNeeds();
+export const TreeNode: StanzaValue<void, NodeProps> = Stanza(({ props, useState, useEach, html, css }: StanzaTools<NodeProps>) => {
+  const item = props.bind.item;
   const [state, actions] = useState({ open: false }, { toggle: s => ({ open: !s.open }) });
-  const children = useEach(item, it => it.children, child => child.path);
+  const children = useEach(props, p => p.item.children, child => child.path);
 
   html(
     <li class="node" role="treeitem" data-kind={item.bind.kind} data-open={state.bind.open} aria-selected={item.bind.selected}>
       <div class="line">
         <button type="button" class="twisty" aria-label="開閉" onClick={actions.toggle}>▸</button>
-        <button type="button" class="name" onClick={deps.select.with(item.bind.path)}>{item.bind.name}</button>
+        <button type="button" class="name" onClick={props.select.with(item.bind.path)}>{item.bind.name}</button>
       </div>
       {state.bind.open && (
         <ul role="group" class="children">
-          {children.map(() => <TreeNode select={deps.select} />)}
+          {children.map(row => <TreeNode item={row.value} select={props.select} />)}
         </ul>
       )}
     </li>
@@ -58,7 +58,7 @@ export const FileTree = Stanza(({ useState, useDerive, useEach, html, css }) => 
         <button type="button" onClick={actions.remove} disabled={view.bind.cannotRemove}>削除</button>
       </div>
       <ul role="tree" class="tree" aria-label="ファイル">
-        {top.map(() => <TreeNode select={actions.select} />)}
+        {top.map(row => <TreeNode item={row.value} select={actions.select} />)}
       </ul>
       <p class="status">選択中: <span>{view.bind.selectedLabel}</span></p>
     </div>

@@ -19,7 +19,7 @@ export interface TabsState {
   next: number;
 }
 
-/** 画面に渡すタブ。表示に要る値はここで計算する(行のスタンザは useDerive を持てないため) */
+/** 表示に要る情報を足したタブ。タブの一覧と中身の両方に使う */
 export interface TabView extends Tab {
   active: boolean;
   chars: number;

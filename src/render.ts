@@ -12,9 +12,7 @@ const escapeAttr = (text: string) => text.replace(/[&"<>]/g, c => ({ "&": "&amp;
 /** 一覧の行を描いているときの、行の項目。item が null なら行のテンプレート(値は書かない)。 */
 interface Row {
   index: number;
-  item: Record<string, unknown> | null;
-  /** 一覧の行に置かれたスタンザを描いているとき(item.bind.x で項目を読む) */
-  host?: boolean;
+  item: object | null;
 }
 
 interface Context {
@@ -80,7 +78,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, placed: Set<Def>, r
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return renderSlot(node, owner, ctx);
   if (node.kind === "place") {
-    if (row && !row.host) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
+    if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
     return renderPlace(node, owner, ctx, placed, row);
   }
   if (node.kind === "when") return renderWhen(node, owner, ctx, placed, row);
@@ -89,7 +87,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, placed: Set<Def>, r
 }
 
 /**
- * 置き場所で受け取った値(deps.bind.x)の、ビルド時の値。描いているスタンザごとに積む(再帰で同じスタンザを描いても、いちばん上が今のもの)。
+ * 置き場所で受け取った props のビルド時の値。描いているスタンザごとに積む(再帰で同じスタンザを描いても、いちばん上が今のもの)。
  * values が null なら、テンプレートを描いているとき。
  */
 const needStack: { def: Def; values: Record<string, { value: unknown } | null> | null }[] = [];
@@ -100,20 +98,13 @@ function withNeeds<T>(def: Def, values: Record<string, { value: unknown } | null
 }
 
 /** 一覧と派生の値の出どころの、ビルド時の値。null はテンプレートを描いているとき。 */
-function sourceValue(owner: Def, source: Source, row: Row | undefined): object | null {
-  if (typeof source === "number") return owner.states[source]!.initial as object;
-  if (source === "item") {
-    if (!row?.host) throw new Error(`${owner.id}: 項目は、一覧の行に置かれたときだけ使えます`);
-    return row.item;
-  }
-  if (source === "needs") {
-    const entry = needStack.findLast(e => e.def === owner);
-    if (!entry?.values) return null;
-    const values: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(entry.values)) { if (!v) return null; values[k] = v.value; }
-    return values;
-  }
-  throw new Error(`${owner.id}: 値の出どころ ${String(source)} がわかりません`);
+function sourceValue(owner: Def, source: Source): object | null {
+  if (typeof source === "number") return owner.states[source]!.initial;
+  const entry = needStack.findLast(e => e.def === owner);
+  if (!entry?.values) return null;
+  const values: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(entry.values)) { if (!v) return null; values[k] = v.value; }
+  return values;
 }
 
 /** 束縛の、ビルド時の値。null はテンプレートを描いているとき(値を書かない)。is(…) / not() の比較も当てる。 */
@@ -125,28 +116,20 @@ function valueOf(binding: Binding, owner: Def, row: Row | undefined): { value: u
 function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value: unknown } | null {
   if (binding.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの状態です`);
   const { source, key } = binding;
-  if (source === "n") {
+  if (source === "n" && key !== undefined) {
     const [head, ...rest] = key.split(".");
     const entry = needStack.findLast(e => e.def === owner);
     const value = entry?.values?.[head!];
     return value ? { value: rest.length ? dig(value.value, rest.join(".")) : value.value } : null;
   }
-  if (source === "i") {
-    if (!row?.host) throw new Error(`${owner.id}: item.bind.${key} は、一覧の行に置かれたときだけ使えます`);
-    return row.item ? { value: dig(row.item, key) } : null;
-  }
   if (source.startsWith("r")) {
-    if (!row || row.host || row.index !== Number(source.slice(1))) throw new Error(`${owner.id}: 行の束縛(row.bind.${key})は、その rows.map(…) の中でだけ使えます`);
+    if (!row || row.index !== Number(source.slice(1))) throw new Error(`${owner.id}: 行の束縛(row.value / row.bind)は、その rows.map(…) の中でだけ使えます`);
     return row.item ? { value: dig(row.item, key) } : null;
   }
   if (source.startsWith("d")) {
     const derive = owner.derives[Number(source.slice(1))]!;
-    const input = sourceValue(owner, derive.state, row);
+    const input = sourceValue(owner, derive.state);
     return input ? { value: dig(derive.fn(input), key) } : null;
-  }
-  if (source.startsWith("c")) {
-    const state = sourceValue(owner, source as Source, row);
-    return state ? { value: dig(state, key) } : null;
   }
   return { value: dig(owner.states[Number(source)]!.initial, key) };
 }
@@ -166,7 +149,7 @@ function stanzaRoot(def: Def): ElementNode {
  * ブラウザでは、キー(data-key)で行を使い回し、新しい項目だけテンプレートを複製する。
  */
 function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): string {
-  if (row && !row.host) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
+  if (row) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
   if (node.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの一覧です`);
   if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は置けません`);
   const each = owner.eaches[node.index]!;
@@ -175,23 +158,22 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   if (roots.length !== 1 || typeof root !== "object" || root === null || (root.kind !== "element" && root.kind !== "place")) {
     throw new Error(`${owner.id}: 一覧の行は根の要素(またはスタンザ)を 1 つにします`);
   }
-  // 行がスタンザなら(attach)、行ごとにそのスタンザのインスタンスができる。スタンザは item.bind.x で項目を読む
+  // 行がスタンザなら、行ごとにインスタンスができ、置き場所から props を受け取る
   const def = root.kind === "place" ? defOf(root.stanza) : undefined;
   if (root.kind === "place") {
     if (root.props.active || root.when) throw new Error(`${owner.id}: 一覧の行のスタンザに active や条件は付けられません(行を出し入れするのは一覧の項目です)`);
     if (root.children.some(c => !(typeof c === "string" && c.trim() === ""))) throw new Error(`${owner.id}: 一覧の行のスタンザに子要素は渡せません`);
-    if (!def!.item) throw new Error(`${def!.id}: 一覧の行に置くスタンザは useItem() で項目を受け取ります`);
     visitDef(def!, ctx);
     stanzaTemplate(def!, ctx);
   }
   const rowRef = root.kind === "place" ? stanzaRefName(root, owner, def!) : undefined;
-  const renderRow = (item: Record<string, unknown>, key: string) => {
+  const renderRow = (item: object, key: string) => {
     if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item }, key });
     const needs = needsAttr(root, owner, def!, { index: node.index, item });
     const extra = needs?.attrs ?? new Map<string, string>();
     if (rowRef) extra.set("data-stanza-ref", rowRef);
     return withNeeds(def!, needs?.values ?? null, () =>
-      renderElement(stanzaRoot(def!), def!, ctx, { stanza: def!.id, row: { index: node.index, item, host: true }, key, extra }));
+      renderElement(stanzaRoot(def!), def!, ctx, { stanza: def!.id, key, extra }));
   };
   // 行のテンプレート。スタンザの行は、そのスタンザのテンプレート(<body> の最後)を ID で指す(自分自身を置いても有限になる)
   let template: string;
@@ -204,7 +186,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     template = `<template data-each="${node.index}" data-row-stanza="${escapeAttr(def!.id)}"${needs ? ` data-stanza-needs="${escapeAttr(needs)}"` : ""}${rowRef ? ` data-row-ref="${escapeAttr(rowRef)}"` : ""}></template>`;
   }
   if (ctx.templating) return template;
-  const source = sourceValue(owner, each.state, row);
+  const source = sourceValue(owner, each.state);
   if (!source) return template;   // 項目のない行のテンプレート
   const items = each.items(source);
   const keys = new Set<string>();
@@ -212,7 +194,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     const key = each.key(item);
     if (keys.has(key)) throw new Error(`${owner.id}: 一覧のキー ${key} が重複しています`);
     keys.add(key);
-    return renderRow(item as Record<string, unknown>, key);
+    return renderRow(item, key);
   });
   return template + rows.join("");
 }
@@ -222,7 +204,7 @@ function stanzaTemplate(def: Def, ctx: Context) {
   if (ctx.templates.has(def.id)) return;
   ctx.templates.set(def.id, "");   // 自分自身を置いていても、ここで止まる
   ctx.templating++;
-  ctx.templates.set(def.id, withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, row: { index: -1, item: null, host: true } })));
+  ctx.templates.set(def.id, withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id })));
   ctx.templating--;
 }
 
@@ -336,7 +318,6 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, placed: Set<Def>
   const def = defOf(node.stanza);
   if (def.kind !== "stanza") throw new Error(`${owner.id}: Page は配置できません`);
   placed.add(def);
-  if (def.item) throw new Error(`${def.id} は Item() で項目を受け取るので、一覧の行(rows.map(row => <X />))に置きます`);
   const children = node.children.filter(c => !(typeof c === "string" && c.trim() === ""));
   if (children.length) {
     const slots = countSlots(def.tree);
@@ -391,17 +372,17 @@ function stanzaRefName(node: PlaceNode, owner: Def, def: Def): string | undefine
 }
 
 /**
- * 置き場所の属性で渡した依存(子の useNeeds)を、data-stanza-needs に JSON で書き出す。
+ * 置き場所の属性で渡した子の props を、data-stanza-needs に JSON で書き出す。
  * 渡せるのは名前で指せる値だけ:親のアクション、親の状態(読むだけ)、同じ親に置いたスタンザ、文字列・数値・真偽値。
  */
 function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined): { attrs: Map<string, string>; values: Record<string, { value: unknown } | null> } | undefined {
   const { active: _active, ref: _ref, ...needs } = node.props as Record<string, unknown>;
   const entries = Object.entries(needs);
   if (!def.needs) {
-    if (entries.length) throw new Error(`${owner.id}: ${def.id} は useNeeds を宣言していないので、属性(${entries.map(([k]) => k).join("、")})は渡せません`);
+    if (entries.length) throw new Error(`${owner.id}: ${def.id} は定義関数の引数で props を受け取っていないので、属性(${entries.map(([k]) => k).join("、")})は渡せません`);
     return undefined;
   }
-  if (!entries.length) throw new Error(`${owner.id}: ${def.id} は useNeeds で依存を受け取ります。<X name={…} /> のように属性で渡します`);
+  if (!entries.length) throw new Error(`${owner.id}: ${def.id} は定義関数の引数で props を受け取ります。<X name={…} /> のように属性で渡します`);
   const spec: Record<string, unknown> = {};
   const values: Record<string, { value: unknown } | null> = {};
   for (const [name, value] of entries) {

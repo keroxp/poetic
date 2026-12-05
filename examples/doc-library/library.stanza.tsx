@@ -10,15 +10,14 @@ interface HeaderNeeds {
 }
 
 /** 件数と、絞り込みの切り替え。ページが計算した値を束縛で受け取る */
-export const Header = Stanza(({ useNeeds, html, css }: StanzaTools<HeaderNeeds>) => {
-  const deps = useNeeds();
+export const Header = Stanza(({ props, html, css }: StanzaTools<HeaderNeeds>) => {
 
   html(
     <div class="lib-header">
-      <span><b>{deps.bind.count}</b> 件</span>
-      <span>★ <b>{deps.bind.starred}</b></span>
-      <button type="button" onClick={deps.add}>追加</button>
-      <button type="button" onClick={deps.toggleStarredOnly}>{deps.bind.filterLabel}</button>
+      <span><b>{props.bind.count}</b> 件</span>
+      <span>★ <b>{props.bind.starred}</b></span>
+      <button type="button" onClick={props.add}>追加</button>
+      <button type="button" onClick={props.toggleStarredOnly}>{props.bind.filterLabel}</button>
     </div>
   );
 
@@ -28,21 +27,23 @@ export const Header = Stanza(({ useNeeds, html, css }: StanzaTools<HeaderNeeds>)
   `;
 });
 
-interface RowNeeds {
+interface RowActions {
   toggleStar: (id: string) => void;
   select: (id: string) => void;
 }
 
-/** 一覧の行。項目ごと(doc)受け取り、その欄を束縛する。印と選択は、一覧が中継したページのアクション */
-export const DocRow = Stanza(({ useItem, useNeeds, useDerive, html, css }: StanzaTools<RowNeeds>) => {
-  const item = useItem<model.Row>();
-  const deps = useNeeds();
-  const view = useDerive(item, row => ({ star: row.doc.starred ? "★" : "☆", tags: row.doc.tags.join(", ") }));
+interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred" | "tags"> {
+  selected: boolean;
+}
+
+/** 一覧の行。表示する値と、一覧が中継したページのアクションを受け取る */
+export const DocRow = Stanza(({ props, useDerive, html, css }: StanzaTools<RowProps>) => {
+  const view = useDerive(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
 
   html(
-    <li class="row" data-selected={item.bind.selected}>
-      <button type="button" class="star" aria-label="印" onClick={deps.toggleStar.with(item.bind.id)}>{view.bind.star}</button>
-      <button type="button" class="title" onClick={deps.select.with(item.bind.id)}>{item.bind.doc.bind.title}</button>
+    <li class="row" data-selected={props.bind.selected}>
+      <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
+      <button type="button" class="title" onClick={props.select.with(props.bind.id)}>{props.bind.title}</button>
       <span class="tags">{view.bind.tags}</span>
     </li>
   );
@@ -57,13 +58,22 @@ export const DocRow = Stanza(({ useItem, useNeeds, useDerive, html, css }: Stanz
 });
 
 /** 一覧。行の項目を束縛で受け取り、行に印と選択のアクションを中継する */
-export const DocList = Stanza(({ useNeeds, useEach, html, css }: StanzaTools<{ rows: model.Row[] } & RowNeeds>) => {
-  const deps = useNeeds();
-  const rows = useEach(deps, d => d.rows, row => row.id);
+export const DocList = Stanza(({ props, useEach, html, css }: StanzaTools<{ rows: model.Row[] } & RowActions>) => {
+  const rows = useEach(props, d => d.rows, row => row.id);
 
   html(
     <ul class="list">
-      {rows.map(() => <DocRow toggleStar={deps.toggleStar} select={deps.select} />)}
+      {rows.map(row => (
+        <DocRow
+          id={row.bind.id}
+          title={row.bind.doc.bind.title}
+          starred={row.bind.doc.bind.starred}
+          tags={row.bind.doc.bind.tags}
+          selected={row.bind.selected}
+          toggleStar={props.toggleStar}
+          select={props.select}
+        />
+      ))}
     </ul>
   );
 
@@ -73,15 +83,14 @@ export const DocList = Stanza(({ useNeeds, useEach, html, css }: StanzaTools<{ r
 });
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export const Meta = Stanza(({ useNeeds, useDerive, html, css }: StanzaTools<{ doc: model.Doc | null }>) => {
-  const deps = useNeeds();
-  const view = useDerive(deps, d => ({ tags: d.doc?.tags.join(", ") ?? "", star: d.doc?.starred ? "付いている" : "なし" }));
+export const Meta = Stanza(({ props, useDerive, html, css }: StanzaTools<{ doc: model.Doc | null }>) => {
+  const view = useDerive(props, d => ({ tags: d.doc?.tags.join(", ") ?? "", star: d.doc?.starred ? "付いている" : "なし" }));
 
   html(
     <dl class="meta">
       <dt>タグ</dt><dd>{view.bind.tags}</dd>
       <dt>印</dt><dd>{view.bind.star}</dd>
-      <dt>更新</dt><dd>{deps.bind.doc.bind.updated}</dd>
+      <dt>更新</dt><dd>{props.bind.doc.bind.updated}</dd>
     </dl>
   );
 
@@ -98,16 +107,15 @@ interface EditorNeeds {
 }
 
 /** 選んだ文書の編集。文書をオブジェクトごと受け取る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
-export const DocEditor = Stanza(({ useNeeds, useDerive, useRef, html, css, connect }: StanzaTools<EditorNeeds>) => {
-  const deps = useNeeds();
-  const current = useDerive(deps, d => ({ id: d.doc?.id ?? "", title: d.doc?.title ?? "" }));
+export const DocEditor = Stanza(({ props, useDerive, useRef, html, css, connect }: StanzaTools<EditorNeeds>) => {
+  const current = useDerive(props, d => ({ id: d.doc?.id ?? "", title: d.doc?.title ?? "" }));
   const input = useRef("input");
 
   html(
     <div class="editor">
-      <h2>{deps.bind.doc.bind.title}</h2>
+      <h2>{props.bind.doc.bind.title}</h2>
       <label>題名 <input ref={input} /></label>
-      <Meta doc={deps.bind.doc} />
+      <Meta doc={props.bind.doc} />
     </div>
   );
 
@@ -124,18 +132,17 @@ export const DocEditor = Stanza(({ useNeeds, useDerive, useRef, html, css, conne
     view.subscribe(next => { if (field.value !== next.title) field.value = next.title; }, { signal });
     field.addEventListener("change", () => {
       const { id, title } = view.get();
-      if (id && field.value !== title) use(deps).rename({ id, title: field.value });
+      if (id && field.value !== title) use(props).rename({ id, title: field.value });
     }, { signal });
   });
 });
 
 /** 右側。選んでいる文書を束縛で受け取り、編集のスタンザにそのまま渡す */
-export const Detail = Stanza(({ useNeeds, html, css }: StanzaTools<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>) => {
-  const deps = useNeeds();
+export const Detail = Stanza(({ props, html, css }: StanzaTools<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>) => {
 
   html(
     <section class="detail">
-      {deps.bind.none ? <p class="empty">選んでいません</p> : <DocEditor doc={deps.bind.doc} rename={deps.rename} />}
+      {props.bind.none ? <p class="empty">選んでいません</p> : <DocEditor doc={props.bind.doc} rename={props.rename} />}
     </section>
   );
 

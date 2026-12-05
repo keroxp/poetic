@@ -27,8 +27,6 @@ interface Instance {
   rows: Map<string, object>[];
   /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
   attached: Map<Element, Instance>;
-  /** 一覧の行に置かれたとき、項目を引く場所 */
-  host: { parent: Instance; index: number; key: string } | undefined;
   /** connect と expose が動いている間の寿命。active が false の間は null */
   activation: AbortController | null;
   api: unknown;
@@ -37,7 +35,7 @@ interface Instance {
   dirty: boolean;
   /** use(derive) で購読された派生の値(前の値と、知らせる先) */
   derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
-  /** 親から受け取った入力(項目と束縛)の前の値。変わったときだけ描き直す */
+  /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
   stop(): void;
 }
@@ -45,7 +43,6 @@ interface Instance {
 interface StartOptions {
   /** false なら、DOM と状態はあるが connect / expose を動かさない */
   active?: boolean;
-  host?: Instance["host"];
   parent?: Instance;
 }
 
@@ -138,7 +135,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     signal: AbortSignal.any([parentSignal, own.signal]),
     parent: options.parent, enabled: options.active !== false, mounted: false,
     states: [], actions: [], children: new Map(), leases: new Set(), rows: [], attached: new Map(),
-    host: options.host, activation: null, api: undefined, rendering: false, dirty: false,
+    activation: null, api: undefined, rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stop: () => { deactivate(inst); own.abort(); },
   };
@@ -147,8 +144,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
-  if (def.needs && !deps) throw new Error(`${def.id} は依存(useNeeds)を宣言していますが、置き場所で属性として渡されていません`);
-  if (def.item && !options.host) throw new Error(`${def.id} は useItem() で項目を受け取るので、一覧の行に置きます`);
+  if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
@@ -217,12 +213,9 @@ function boundNeeds(el: Element): string[] {
   return names;
 }
 
-/** 子が親から受け取る入力:行の項目の欄と、束縛で受け取った値。浅く比べる。 */
+/** 子が親の束縛から受け取る値。浅く比べる。 */
 function inputsOf(child: Instance): unknown[] {
-  const inputs: unknown[] = [];
-  if (child.host) for (const [k, v] of Object.entries(hostItem(child))) inputs.push(k, v);
-  for (const name of boundNeeds(child.root)) inputs.push(child.deps?.[name]);
-  return inputs;
+  return boundNeeds(child.root).map(name => child.deps?.[name]);
 }
 
 /** 入力が前と変わっていれば描き直す。 */
@@ -340,7 +333,6 @@ function useIn(inst: Instance, handle: unknown, stage: string): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
-    case "item": return { get: () => hostItem(inst) } as never;
     case "derive": {
       const cell = inst.derived[info.index]!;
       return Object.freeze({
@@ -532,7 +524,6 @@ function shallowEqual(a: object, b: object): boolean {
 /** 一覧と派生の値の出どころの、いまの値。 */
 function sourceAt(inst: Instance, source: Source): object {
   if (typeof source === "number") return inst.states[source]!.get();
-  if (source === "item") return hostItem(inst);
   return inst.deps ?? {};
 }
 
@@ -605,7 +596,7 @@ function reconcile(inst: Instance) {
       stopInside(inst, el);
       el.remove();
     }
-    // 行がスタンザなら(attach)、行ごとにインスタンスを作る。項目が変わったら描き直す
+    // 行がスタンザなら、キーごとにインスタンスを作る。props の束縛が変わったら描き直す
     for (const el of container.children) {
       const key = el.getAttribute("data-key");
       const id = el.getAttribute("data-stanza");
@@ -613,7 +604,7 @@ function reconcile(inst: Instance) {
       const child = inst.attached.get(el);
       if (child) { updateIfChanged(child); continue; }
       const childDef = defById(id);
-      const started = start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst, host: { parent: inst, index, key } });
+      const started = start(childDef, el, inst.signal, resolveDeps(inst, el), { parent: inst });
       inst.attached.set(el, started);
     }
   });
@@ -715,26 +706,18 @@ function activeAt(inst: Instance, el: Element): boolean {
   return condition === null || Boolean(valueAt(inst, el, condition));
 }
 
-function hostItem(inst: Instance): object {
-  const host = inst.host;
-  const item = host && host.parent.rows[host.index]?.get(host.key);
-  if (!item) throw new Error(`${inst.def.id}: 一覧の行の項目が見つかりません`);
-  return item;
-}
-
 /** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */
 function valueAt(inst: Instance, el: Element, path: string): unknown {
   const parsed = parsePath(path);
   return applyTest(parsed, rawValueAt(inst, el, parsed.source, parsed.key, path));
 }
 
-function rawValueAt(inst: Instance, el: Element, source: string, key: string, path: string): unknown {
-  if (source === "n") {
+function rawValueAt(inst: Instance, el: Element, source: string, key: string | undefined, path: string): unknown {
+  if (source === "n" && key !== undefined) {
     const dot = key.indexOf(".");
     const value = inst.deps?.[dot < 0 ? key : key.slice(0, dot)];
     return dot < 0 ? value : dig(value, key.slice(dot + 1));
   }
-  if (source === "i") return dig(hostItem(inst), key);
   if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
   if (source.startsWith("r")) {
     const row = el.closest("[data-key]");

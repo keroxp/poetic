@@ -3,25 +3,23 @@ import * as model from "./editor-model.ts";
 
 // ---- ペイン(一覧の行に置くスタンザ。行ごとにインスタンスができる) ----
 
-interface PaneNeeds {
+interface PaneProps extends model.PaneView {
   focus: (id: string) => void;
 }
 
 /** エディタのペイン 1 つ。本文は入力欄が持ち、折り返しはインスタンスごとの状態。外には API で操作させる */
-export const Editor = Stanza(({ useItem, useNeeds, useState, useRef, html, css, expose }: StanzaTools<PaneNeeds>) => {
-  const item = useItem<model.PaneView>();
-  const deps = useNeeds();
+export const Editor = Stanza(({ props, useState, useRef, html, css, expose }: StanzaTools<PaneProps>) => {
   const [state, actions] = useState({ wrap: true }, { toggleWrap: s => ({ wrap: !s.wrap }) });
   const area = useRef("textarea");
 
   html(
-    <section class="pane" data-focused={item.bind.focused} data-wrap={state.bind.wrap}>
+    <section class="pane" data-focused={props.bind.focused} data-wrap={state.bind.wrap}>
       <header>
-        <span class="title">{item.bind.title}</span>
-        <span class="position">#<span>{item.bind.position}</span></span>
+        <span class="title">{props.bind.title}</span>
+        <span class="position">#<span>{props.bind.position}</span></span>
         <button type="button" onClick={actions.toggleWrap}>折り返し</button>
       </header>
-      <textarea ref={area} aria-label="本文" onFocus={deps.focus.with(item.bind.id)}></textarea>
+      <textarea ref={area} aria-label="本文" onFocus={props.focus.with(props.bind.id)}></textarea>
     </section>
   );
 
@@ -53,13 +51,12 @@ export const Editor = Stanza(({ useItem, useNeeds, useState, useRef, html, css, 
 
 // ---- 下書き(固定で 2 か所に置くスタンザ) ----
 
-export const Note = Stanza(({ useNeeds, useRef, html, css, expose }: StanzaTools<{ label: string }>) => {
-  const deps = useNeeds();
+export const Note = Stanza(({ props, useRef, html, css, expose }: StanzaTools<{ label: string }>) => {
   const area = useRef("textarea");
 
   html(
     <label class="note">
-      <span>{deps.bind.label}</span>
+      <span>{props.bind.label}</span>
       <textarea ref={area}></textarea>
     </label>
   );
@@ -79,8 +76,7 @@ export const Note = Stanza(({ useNeeds, useRef, html, css, expose }: StanzaTools
 });
 
 /** 2 つの下書きを入れ替える。兄弟のインスタンスを ref で受け取る */
-export const DraftTools = Stanza(({ useNeeds, useRef, html, connect }: StanzaTools<{ a: Api<typeof Note>; b: Api<typeof Note> }>) => {
-  const deps = useNeeds();
+export const DraftTools = Stanza(({ props, useRef, html, connect }: StanzaTools<{ a: Api<typeof Note>; b: Api<typeof Note> }>) => {
   const swap = useRef("button");
 
   html(
@@ -91,7 +87,7 @@ export const DraftTools = Stanza(({ useNeeds, useRef, html, connect }: StanzaToo
 
   connect(({ use, signal }) => {
     use(swap).addEventListener("click", () => {
-      const { a, b } = use(deps);
+      const { a, b } = use(props);
       const text = a.text();
       a.setText(b.text());
       b.setText(text);
@@ -122,7 +118,9 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, c
         <span class="status">{state.bind.status}</span>
       </div>
       <div class="panes">
-        {panes.map(() => <Editor ref={editor} focus={actions.focus} />)}
+        {panes.map(row => (
+          <Editor ref={editor} id={row.bind.id} title={row.bind.title} focused={row.bind.focused} position={row.bind.position} focus={actions.focus} />
+        ))}
       </div>
       <div class="drafts">
         <Note ref={draftA} label="下書き A" />

@@ -37,8 +37,7 @@ interface AppearanceNeeds {
 }
 
 /** 見た目のパネル。値は親(Settings)の状態にあり、置き場所で渡された状態とアクションで読み書きする。 */
-export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }: StanzaTools<AppearanceNeeds>) => {
-  const deps = useNeeds();
+export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: StanzaTools<AppearanceNeeds>) => {
   const light = useRef("input");
   const dark = useRef("input");
   const size = useRef("input");
@@ -61,7 +60,7 @@ export const AppearancePanel = Stanza(({ useNeeds, useRef, html, css, connect }:
   `;
 
   connect(({ use, signal }) => {
-    const { settings, setMode, setFontSize } = use(deps);
+    const { settings, setMode, setFontSize } = use(props);
     const lightRadio = use(light);
     const darkRadio = use(dark);
     const slider = use(size);
@@ -100,10 +99,12 @@ export const FontPreview = Stanza(({ useState, useDerive, html, css }) => {
   `;
 });
 
-/** ショートカットの 1 行。項目は useItem() で受け取り、記録中かどうかは自分の状態に持つ。 */
-export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, connect }: StanzaTools<{ setCombo: (id: string, combo: string) => void }>) => {
-  const item = useItem<model.Shortcut>();
-  const deps = useNeeds();
+interface ShortcutRowProps extends model.Shortcut {
+  setCombo: (id: string, combo: string) => void;
+}
+
+/** ショートカットの 1 行。記録中かどうかは自分の状態に持つ。 */
+export const ShortcutRow = Stanza(({ props, useState, html, css, connect }: StanzaTools<ShortcutRowProps>) => {
   const [state, actions] = useState({ recording: false }, {
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
@@ -111,8 +112,8 @@ export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, con
 
   html(
     <li class="shortcut" data-recording={state.bind.recording}>
-      <span class="label">{item.bind.label}</span>
-      <kbd>{item.bind.combo}</kbd>
+      <span class="label">{props.bind.label}</span>
+      <kbd>{props.bind.combo}</kbd>
       <button type="button" onClick={actions.start}>変更</button>
       <span class="hint">キーを押してください(Esc で取り消し)</span>
     </li>
@@ -130,8 +131,7 @@ export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, con
   connect(({ use, signal }) => {
     const current = use(state);
     const live = use(actions);
-    const { setCombo } = use(deps);
-    const shortcut = use(item);
+    const shortcut = use(props);
     // 記録中だけキーを横取りする。Esc はダイアログを閉じずに取り消しにする
     window.addEventListener("keydown", event => {
       if (!current.get().recording) return;
@@ -140,7 +140,7 @@ export const ShortcutRow = Stanza(({ useState, useItem, useNeeds, html, css, con
       if (event.key === "Escape") return live.stop();
       const combo = model.comboOf(event);
       if (!combo) return;
-      setCombo(shortcut.get().id, combo);
+      shortcut.setCombo(shortcut.id, combo);
       live.stop();
     }, { signal, capture: true });
   });
@@ -156,7 +156,9 @@ export const ShortcutsPanel = Stanza(({ useState, useEach, html, css }) => {
   html(
     <section class="panel shortcuts-panel" aria-label="ショートカット">
       <h2>ショートカット</h2>
-      <ul class="shortcuts">{rows.map(() => <ShortcutRow setCombo={actions.setCombo} />)}</ul>
+      <ul class="shortcuts">
+        {rows.map(row => <ShortcutRow id={row.bind.id} label={row.bind.label} combo={row.bind.combo} setCombo={actions.setCombo} />)}
+      </ul>
     </section>
   );
 

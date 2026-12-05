@@ -74,9 +74,8 @@ export const Editors = Stanza(({ useState, useDerive, useRef, html, css, connect
 });
 
 /** ステータスバー。エディタの中身を知らず、公開された状態と文章だけを見る。 */
-export const Status = Stanza(({ useState, useNeeds, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors> }>) => {
+export const Status = Stanza(({ props, useState, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors> }>) => {
   const [state, actions] = useState(model.statusInitial, model.statusActions);
-  const deps = useNeeds();
 
   html(
     <footer class="status" aria-live="polite">
@@ -89,7 +88,7 @@ export const Status = Stanza(({ useState, useNeeds, html, css, connect }: Stanza
 
   connect(({ use, signal }) => {
     const live = use(actions);
-    const { editors } = use(deps);
+    const { editors } = use(props);
     if (!editors) return;
     const render = () => live.show(model.names[editors.state.get().active], editors.text().length);
     editors.state.subscribe(render, { signal });
@@ -101,10 +100,9 @@ export const Status = Stanza(({ useState, useNeeds, html, css, connect }: Stanza
  * 頻出語パネル。重い計算なので、開いているときだけ行う。
  * 開閉は StatsToggle の状態を購読して知る。見た目の出し分けは <html> の属性(チャネル)を CSS が読む。
  */
-export const Stats = Stanza(({ useState, useEach, useNeeds, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors>; toggle: Api<typeof StatsToggle> }>) => {
+export const Stats = Stanza(({ props, useState, useEach, html, css, connect }: StanzaTools<{ editors: Api<typeof Editors>; toggle: Api<typeof StatsToggle> }>) => {
   const [state, actions] = useState(model.statsInitial, model.statsActions);
   const rows = useEach(state, st => st.top, row => row.char);
-  const deps = useNeeds();
 
   html(
     <aside class="stats" aria-label="頻出語">
@@ -126,7 +124,7 @@ export const Stats = Stanza(({ useState, useEach, useNeeds, html, css, connect }
 
   connect(({ use, signal }) => {
     const live = use(actions);
-    const { editors, toggle } = use(deps);
+    const { editors, toggle } = use(props);
     if (!editors || !toggle) return;
     const render = () => {
       if (!toggle.state.get().open) return;

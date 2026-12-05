@@ -14,43 +14,43 @@ export const DEF = Symbol("poetic.stanza.def");
 /**
  * 値への束縛。source は値の出どころで、data-bind / data-on にもそのまま書く。
  * - "0":状態(`state.bind.x`、State の番号)
- * - "r0":一覧の行の項目(`row.bind.x`、Each の番号)
+ * - "r0":一覧の行の項目(`row.value`、`row.bind.x`、Each の番号)
  * - "d0":状態から計算した値(`view.bind.x`、Derive の番号)
- * - "i":このスタンザを置いた一覧の行の項目(`item.bind.x`、attach)
- * - "n":置き場所で受け取った値(`deps.bind.x`、props)
+ * - "n":置き場所で受け取った値(`props.bind.x`)
  */
 export class Binding<T = unknown> {
   declare readonly __value?: T;
   readonly owner: Def;
   readonly source: string;
-  readonly key: string;
+  readonly key: string | undefined;
   /** 値をそのまま使わず、比べた結果(真偽値)にする。is(…) と not() が作る */
   readonly test: { not: boolean; eq?: unknown } | undefined;
-  constructor(owner: Def, source: string, key: string, test?: { not: boolean; eq?: unknown }) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
+  constructor(owner: Def, source: string, key?: string, test?: { not: boolean; eq?: unknown }) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
   /**
    * data-bind などに書く場所。比べるときは "!" と "=値" を付ける(値は JSON を URI の形に):
-   * "0.open"、"!0.open"、"i.kind=%22doc%22"、"!i.kind=%22doc%22"
+   * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"
    */
   get path() {
     const eq = this.test && "eq" in this.test ? `=${encodeURIComponent(JSON.stringify(this.test.eq))}` : "";
-    return `${this.test?.not ? "!" : ""}${this.source}.${this.key}${eq}`;
+    const field = this.key === undefined ? "" : `.${this.key}`;
+    return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}`;
   }
-  /** 値が value と等しいか:`{item.bind.kind.is("doc") && <DocView />}` */
+  /** 値が value と等しいか:`{props.bind.kind.is("doc") && <DocView />}` */
   is(value: T): Binding<boolean> {
     if (this.test) throw new Error(`${this.owner.id}: is(…) は束縛そのものに付けます(${this.key})`);
     return new Binding(this.owner, this.source, this.key, { not: false, eq: value });
   }
   /**
-   * 値がオブジェクトなら、その欄への束縛:`deps.bind.doc.bind.title`。場所は "n.doc.title" になる。
-   * オブジェクトごと子に渡すときは、束縛そのもの(`doc={deps.bind.doc}`)を渡す。
+   * 値がオブジェクトなら、その欄への束縛:`props.bind.doc.bind.title`。場所は "n.doc.title" になる。
+   * オブジェクトごと子に渡すときは、束縛そのもの(`doc={props.bind.doc}`)を渡す。
    */
   get bind(): FieldsOf<T> {
     if (this.test) throw new Error(`${this.owner.id}: 比べた束縛(is / not)の欄は読めません`);
     return new Proxy({}, {
-      get: (_, field) => typeof field === "string" ? new Binding(this.owner, this.source, `${this.key}.${field}`) : undefined,
+      get: (_, field) => typeof field === "string" ? new Binding(this.owner, this.source, this.key === undefined ? field : `${this.key}.${field}`) : undefined,
     }) as never;
   }
-  /** 真偽を反転する:`hidden={item.bind.active.not()}` */
+  /** 真偽を反転する:`hidden={props.bind.active.not()}` */
   not(): Binding<boolean> {
     return new Binding(this.owner, this.source, this.key, { ...this.test, not: !this.test?.not });
   }
@@ -72,7 +72,8 @@ export type FieldsOf<T> = unknown extends T ? any
     : never;
 
 /** 束縛の key("doc.title")で、値の中を下りる。 */
-export function dig(root: unknown, key: string): unknown {
+export function dig(root: unknown, key: string | undefined): unknown {
+  if (key === undefined) return root;
   if (!key.includes(".")) return root === null || root === undefined ? undefined : (root as Record<string, unknown>)[key];
   let value = root;
   for (const field of key.split(".")) {
@@ -83,7 +84,7 @@ export function dig(root: unknown, key: string): unknown {
 }
 
 /** Binding.path を読み戻す(ランタイムが使う)。 */
-export function parsePath(path: string): { source: string; key: string; test?: { not: boolean; eq?: unknown } } {
+export function parsePath(path: string): { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown } } {
   const not = path.startsWith("!");
   let rest = not ? path.slice(1) : path;
   let test: { not: boolean; eq?: unknown } | undefined = not ? { not } : undefined;
@@ -93,11 +94,12 @@ export function parsePath(path: string): { source: string; key: string; test?: {
     rest = rest.slice(0, at);
   }
   const dot = rest.indexOf(".");
+  if (dot === -1) return { source: rest, key: undefined, test };
   return { source: rest.slice(0, dot), key: rest.slice(dot + 1), test };
 }
 
 /**
- * 操作への参照。via が "action" なら自分の useState のアクション、"need" なら置き場所で受け取った依存(useNeeds)の関数。
+ * 操作への参照。via が "action" なら自分の useState のアクション、"need" なら置き場所で受け取った props の関数。
  */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
@@ -248,32 +250,27 @@ export type StanzaTag = `stanza:${string}`;
 export type StanzaRef<A> = RefMarker<StanzaTag> & Live<A | undefined>;
 
 /**
- * 置き場所で受け取る依存。connect で use(deps) すると実体になる。
- * 関数の依存は、マークアップでも操作として書ける(onClick={deps.select.with(item.bind.path)}、<Child select={deps.select} />)。
+ * 置き場所で受け取る依存。connect で use(props) すると実体になる。
+ * 関数の依存は、マークアップでも操作として書ける(onClick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
  */
-export type NeedsHandle<T> = Live<T> & { readonly kind: "needs" } & {
+export type PropsHandle<T> = Live<T> & { readonly kind: "needs" } & {
   readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never;
 } & {
-  /** 置き場所で受け取った値への束縛(props):`<span>{deps.bind.title}</span>`。親が束縛を渡していれば、親の描き直しで変わる */
+  /** 置き場所で受け取った値への束縛:`<span>{props.bind.title}</span>`。親が束縛を渡していれば、親の描き直しで変わる */
   readonly bind: { readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? never : K]-?: Binding<T[K]> };
 };
 
 /**
- * 状態(または項目、受け取った値、共有状態)から計算した値。`view.bind.x` で束縛する(テキスト、属性、条件、active、.with の引数)。
+ * 状態または props から計算した値。`view.bind.x` で束縛する(テキスト、属性、条件、active、.with の引数)。
  * connect で use(view) すると get() と subscribe()。subscribe は、描き直した後に値が(浅く比べて)変わったときに呼ばれる。
  */
 export type DeriveHandle<D> = Live<StateView<D>> & {
   readonly bind: { readonly [K in keyof D]-?: Binding<D[K]> };
 };
 
-/** 一覧の行に置かれたスタンザが受け取る、その行の項目。 */
-export type ItemHandle<T> = Live<{ get(): T }> & {
-  readonly kind: "item";
-  readonly bind: { readonly [K in keyof T]-?: Binding<T[K]> };
-};
-
-/** 一覧の行。`row.bind.x` で行の項目に束縛する。 */
+/** 一覧の行。`row.value` は項目全体、`row.bind.x` は項目の欄への束縛。 */
 export interface RowHandle<I> {
+  readonly value: Binding<I>;
   readonly bind: { readonly [K in keyof I]-?: Binding<I[K]> };
 }
 
@@ -302,10 +299,10 @@ export interface Lease<T> {
 }
 
 /**
- * 置き場所の JSX で、子の依存(useNeeds)に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
+ * 置き場所の JSX で、子の props に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
  * - 関数 → 親のアクション(actions.x。.with(…) で引数を束縛してもよい)
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
- * - 文字列・数値・真偽値 → そのままか、親の束縛(子は deps.bind.x で読み、親の描き直しで変わる)
+ * - 文字列・数値・真偽値 → そのままか、親の束縛(子は props.bind.x で読み、親の描き直しで変わる)
  * - それ以外(API)→ その API を expose する、同じ親に置いたスタンザ
  */
 export type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
@@ -354,10 +351,8 @@ interface CommonTools {
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
-  /** 一覧の行に置かれたスタンザが、受け取った項目から一覧を作る(木を再帰で描く) */
-  useEach<T extends object, I extends object>(item: ItemHandle<T>, items: (item: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
-  useEach<T, I extends object>(deps: NeedsHandle<T>, items: (deps: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  useEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
   html(tree: JSX.Element): void;
   css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
@@ -366,15 +361,12 @@ interface CommonTools {
 
 /** N は親から受け取る依存の型。定義関数の引数に型注釈 `StanzaTools<{ … }>` を付けて決める。 */
 export interface StanzaTools<N = {}> extends CommonTools {
-  useNeeds(): NeedsHandle<N>;
-  /** 一覧の行(rows.map(row => <X />))に置かれたとき、その行の項目を受け取る。T は親の項目の型 */
-  useItem<T extends object>(): ItemHandle<T>;
+  /** 置き場所で受け取る依存。定義関数の引数から取り出すと宣言される。 */
+  readonly props: PropsHandle<N>;
   // 継いだインターフェースで同名を宣言すると元の多重定義が隠れるので、状態の形も書き直す
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
-  /** 項目から値を計算する */
-  useDerive<T extends object, D extends object>(item: ItemHandle<T>, fn: (item: T) => D): DeriveHandle<D>;
   /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
-  useDerive<T, D extends object>(deps: NeedsHandle<T>, fn: (deps: T) => D): DeriveHandle<D>;
+  useDerive<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
   expose<A>(fn: (tools: { use: Use }) => A): Exposed<A>;
 }
 
@@ -387,7 +379,7 @@ export interface PlaceProps {
 
 /**
  * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
- * 置き場所の属性は、active と、子が useNeeds で受け取る依存(N)。
+ * 置き場所の属性は、active と、子が props で受け取る依存(N)。
  */
 export type StanzaValue<A, N = {}> = ((props: PlaceProps & NeedsProps<N> & {
   /** このインスタンスを指す参照(useRef(X))。同じスタンザを何か所に置くときに区別する */
@@ -406,8 +398,8 @@ export interface WriteEntry {
   map: (state: any) => Record<string, unknown>;
 }
 
-/** 一覧と派生の値の出どころ:自分の状態の番号、置かれた行の項目、受け取った値、共有状態("c番号")。 */
-export type Source = number | "item" | "needs";
+/** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props。 */
+export type Source = number | "needs";
 
 export interface Def {
   readonly id: string;
@@ -417,10 +409,8 @@ export interface Def {
   refs: Record<string, string>;
   needs: boolean;
   writes: WriteEntry[];
-  /** state が "item" なら、置かれた一覧の行の項目から作る */
   eaches: { state: Source; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: Source; fn: (state: any) => object }[];
-  item: boolean;
   tree?: JSX.Element;
   css: string[];
   connects: ((tools: ConnectTools) => void)[];
@@ -447,7 +437,6 @@ export type HandleInfo =
   | { kind: "actions"; owner: Def; index: number }
   | { kind: "ref"; owner: Def; name: string }
   | { kind: "needs"; owner: Def }
-  | { kind: "item"; owner: Def }
   | { kind: "each"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number };
 
@@ -494,13 +483,12 @@ function createTools(def: Def) {
     return marker;
   }
 
-  /** ハンドル(状態、項目、受け取った値)から、一覧と派生の値の出どころを決める */
+  /** ハンドル(状態または props)から、一覧と派生の値の出どころを決める */
   function sourceOf(handle: unknown, tool: string): Source {
     const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
-    if (!info) throw new TypeError(`${def.id}: ${tool} には状態、項目、受け取った値のハンドルを渡します`);
+    if (!info) throw new TypeError(`${def.id}: ${tool} には状態か props のハンドルを渡します`);
     if (info.owner !== def) throw new Error(`${def.id}: 別のスタンザ(${info.owner.id})のハンドルです`);
     if (info.kind === "state") return info.index;
-    if (info.kind === "item") return "item";
     if (info.kind === "needs") return "needs";
     throw new TypeError(`${def.id}: ${tool} に ${info.kind} のハンドルは渡せません`);
   }
@@ -509,12 +497,11 @@ function createTools(def: Def) {
     guard("useEach");
     const from = sourceOf(source, "useEach");
     const index = def.eaches.push({ state: from, items, key }) - 1;
-    const bind = new Proxy({}, {
-      get: (_, name) => typeof name === "string" ? new Binding(def, `r${index}`, name) : undefined,
-    });
+    const value = new Binding<object>(def, `r${index}`);
+    const bind = value.bind;
     return {
-      map(row: (row: { bind: object }) => unknown) {
-        return { kind: "each", owner: def, index, row: row({ bind }) };
+      map(row: (row: RowHandle<object>) => unknown) {
+        return { kind: "each", owner: def, index, row: row({ value, bind }) };
       },
       [HANDLE]: { kind: "each", owner: def, index },
     } as never;
@@ -527,19 +514,10 @@ function createTools(def: Def) {
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
-  function useItem() {
-    guard("useItem");
-    def.item = true;
-    const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "i", key) : undefined });
-    return { kind: "item", bind, [HANDLE]: { kind: "item", owner: def } } as never;
-  }
-
-  function useNeeds() {
-    guard("useNeeds");
-    def.needs = true;
+  function createProps(): PropsHandle<unknown> {
     const info = { kind: "needs", owner: def };
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "n", key) : undefined });
-    // deps.x は、受け取った関数をマークアップで呼ぶための参照
+    // props.x は、受け取った関数をマークアップで呼ぶための参照
     return new Proxy({ kind: "needs" }, {
       get: (target, key) => key === HANDLE ? info : typeof key === "symbol" || key === "kind" ? (target as Record<string | symbol, unknown>)[key]
         : key === "bind" ? bind : new ActionRef(def, key, undefined, "need"),
@@ -551,8 +529,6 @@ function createTools(def: Def) {
     useRef,
     useEach,
     useDerive,
-    useItem,
-    useNeeds,
     write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
       guard("write");
       def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
@@ -574,6 +550,17 @@ function createTools(def: Def) {
       return { exposed: true } as never;
     },
   };
+  if (def.kind === "stanza") {
+    let props: PropsHandle<unknown> | undefined;
+    // tools の残余プロパティを分割代入しただけでは、props を宣言しない。
+    Object.defineProperty(tools, "props", {
+      get() {
+        guard("props");
+        def.needs = true;
+        return props ??= createProps();
+      },
+    });
+  }
   return tools;
 }
 
@@ -589,15 +576,13 @@ function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
     throw new Error(`${kind === "stanza" ? "Stanza" : "Page"} に ID が付いていません。スタンザのファイルは Vite のプラグインを通して読み込みます`);
   }
   const def: Def = {
-    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], item: false, css: [], connects: [], sealed: false,
+    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], connects: [], sealed: false,
   };
   // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
   // そのため html の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {
     const tools = createTools(def);
     if (kind === "page") {
-      delete (tools as Partial<typeof tools>).useNeeds;
-      delete (tools as Partial<typeof tools>).useItem;
       delete (tools as Partial<typeof tools>).expose;
     }
     (fn as (tools: unknown) => void)(tools);

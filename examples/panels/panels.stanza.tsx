@@ -5,13 +5,12 @@ import * as model from "./board-model.ts";
  * 開閉する枠。中身(children)を知らない。開閉の状態だけを持ち、差し込み口の要素(.body)を CSS で隠す。
  * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
  */
-export const Collapsible = Stanza(({ useNeeds, useState, html, css }: StanzaTools<{ title: string }>) => {
-  const deps = useNeeds();
+export const Collapsible = Stanza(({ props, useState, html, css }: StanzaTools<{ title: string }>) => {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   html(
     <section class="collapsible" data-open={state.bind.open}>
-      <button type="button" aria-expanded={state.bind.open} onClick={actions.toggle}>{deps.bind.title}</button>
+      <button type="button" aria-expanded={state.bind.open} onClick={actions.toggle}>{props.bind.title}</button>
       <Slot class="body" />
     </section>
   );
@@ -27,12 +26,11 @@ export const Collapsible = Stanza(({ useNeeds, useState, html, css }: StanzaTool
 });
 
 /** 見出しのある枠。状態を持たない */
-export const Card = Stanza(({ useNeeds, html, css }: StanzaTools<{ heading: string }>) => {
-  const deps = useNeeds();
+export const Card = Stanza(({ props, html, css }: StanzaTools<{ heading: string }>) => {
 
   html(
     <aside class="card">
-      <h3>{deps.bind.heading}</h3>
+      <h3>{props.bind.heading}</h3>
       <Slot />
     </aside>
   );
@@ -44,13 +42,12 @@ export const Card = Stanza(({ useNeeds, html, css }: StanzaTools<{ heading: stri
 });
 
 /** 中身に置く小さなスタンザ。置いたのは Board なので、依存も Board から受け取る */
-export const Counter = Stanza(({ useNeeds, html, css }: StanzaTools<{ value: number; reset: () => void }>) => {
-  const deps = useNeeds();
+export const Counter = Stanza(({ props, html, css }: StanzaTools<{ value: number; reset: () => void }>) => {
 
   html(
     <div class="counter">
-      <output>{deps.bind.value}</output>
-      <button type="button" onClick={deps.reset}>0 に戻す</button>
+      <output>{props.bind.value}</output>
+      <button type="button" onClick={props.reset}>0 に戻す</button>
     </div>
   );
 

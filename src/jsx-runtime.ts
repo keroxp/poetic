@@ -17,7 +17,7 @@ export interface ElementNode {
 export interface PlaceNode {
   readonly kind: "place";
   readonly stanza: StanzaValue<unknown>;
-  /** active と、子の依存(useNeeds)に渡す値 */
+  /** active と、子の props に渡す値 */
   readonly props: PlaceProps & Record<string, unknown>;
   /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
   readonly when?: Binding<boolean>;

@@ -108,8 +108,7 @@ export const Sidebar = Stanza(({ useState, useRef, write, html, css, connect, ex
 });
 
 /** 本文の上の操作ボタン。サイドバーの API に依存する。 */
-export const Toolbar = Stanza(({ useState, useNeeds, useRef, html, css, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
-  const deps = useNeeds();
+export const Toolbar = Stanza(({ props, useState, useRef, html, css, connect }: StanzaTools<{ sidebar: Api<typeof Sidebar> }>) => {
   // サイドバーの開閉を、自分の状態に写す(aria-pressed は状態から描く)
   const [state, actions] = useState({ open: true }, { reflect: (_, open: boolean) => ({ open }) });
   const toggle = useRef("button");
@@ -125,7 +124,7 @@ export const Toolbar = Stanza(({ useState, useNeeds, useRef, html, css, connect 
   css`:scope { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }`;
 
   connect(({ use, signal }) => {
-    const { sidebar } = use(deps);
+    const { sidebar } = use(props);
 
     // 他のスタンザの状態は、購読して自分の状態に写す。属性はランタイムが描く
     const live = use(actions);

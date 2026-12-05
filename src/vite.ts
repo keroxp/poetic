@@ -269,7 +269,7 @@ function desugarTagged(code: string, e: Node): string {
   return `${e.tag.name}({ raw: [${raw.join(", ")}] }, ${values.join(", ")})`.replace(/, \)$/, ")");
 }
 
-const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive", "useItem", "useNeeds"];
+const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive"];
 
 function isDefineCall(node: Node | null | undefined): node is Node {
   return node?.type === "CallExpression" && node.callee?.type === "Identifier" && (node.callee.name === "Stanza" || node.callee.name === "Page");

@@ -20,11 +20,10 @@ const countChars = (el: HTMLElement) => [...(el.textContent ?? "").replace(/\s/g
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = Stanza(({ useNeeds, useState, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string; commit: (body: string) => void }>) => {
-  const deps = useNeeds();
+export const Editor = Stanza(({ props, useState, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string; commit: (body: string) => void }>) => {
   const [state, actions] = useState(model.editorInitial, model.editorActions);
   const view = useDerive(state, model.editorView);
-  const saved = useDerive(deps, d => ({ body: d.body }));
+  const saved = useDerive(props, d => ({ body: d.body }));
   const bold = useRef("button");
   const italic = useRef("button");
   const list = useRef("button");
@@ -59,7 +58,7 @@ export const Editor = Stanza(({ useNeeds, useState, useDerive, useRef, html, css
 
   connect(({ use, signal }) => {
     const el = use(body);   // 島:生の要素。中は自由に書いてよい
-    const { commit } = use(deps);
+    const { commit } = use(props);
     const current = use(state);
     const act = use(actions);
 
@@ -67,7 +66,7 @@ export const Editor = Stanza(({ useNeeds, useState, useDerive, useRef, html, css
       el.innerHTML = sanitize(html);
       act.clean(countChars(el));
     };
-    load(use(deps).body);
+    load(use(props).body);
 
     // 外 → 島:保存した本文が変わったら(保存した値の読み込みなど)、未保存の変更がなければ入れ直す
     use(saved).subscribe(({ body: next }) => {
@@ -104,7 +103,7 @@ export const Editor = Stanza(({ useNeeds, useState, useDerive, useRef, html, css
       act.clean(countChars(el));
     };
     use(save).addEventListener("click", doSave, { signal });
-    use(revert).addEventListener("click", () => load(use(deps).body), { signal });
+    use(revert).addEventListener("click", () => load(use(props).body), { signal });
     el.addEventListener("keydown", event => {
       if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); doSave(); }
     }, { signal });
@@ -112,9 +111,8 @@ export const Editor = Stanza(({ useNeeds, useState, useDerive, useRef, html, css
 });
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = Stanza(({ useNeeds, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string }>) => {
-  const deps = useNeeds();
-  const view = useDerive(deps, d => ({ body: d.body }));
+export const Preview = Stanza(({ props, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string }>) => {
+  const view = useDerive(props, d => ({ body: d.body }));
   const out = useRef(Island);
 
   html(
@@ -130,7 +128,7 @@ export const Preview = Stanza(({ useNeeds, useDerive, useRef, html, css, connect
 
   connect(({ use, signal }) => {
     const el = use(out);
-    el.innerHTML = sanitize(use(deps).body);
+    el.innerHTML = sanitize(use(props).body);
     use(view).subscribe(({ body }) => { el.innerHTML = sanitize(body); }, { signal });
   });
 });
