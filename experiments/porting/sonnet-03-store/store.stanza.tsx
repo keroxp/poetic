@@ -1,9 +1,9 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { html, css, useRef, connect, useEach, type Props } from "poetic/stanza";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./store-model.ts";
 
 /** ページが持つ頻出語パネルの開閉を切り替える。 */
-export const StatsToggle = Stanza(({ props, html, css }: StanzaTools<{ open: boolean; toggle: () => void }>) => {
+export function StatsToggle(props: Props<{ open: boolean; toggle: () => void }>): void {
   html(
     <div class="toolbar">
       <button type="button" aria-pressed={props.bind.open} onClick={props.toggle}>頻出語パネル</button>
@@ -11,15 +11,15 @@ export const StatsToggle = Stanza(({ props, html, css }: StanzaTools<{ open: boo
   );
 
   css`:scope { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); }`;
-});
+}
 
 /** エディタ群。入力とフォーカスを、ページのアクションへ渡す。 */
-export const Editors = Stanza(({ props, useRef, html, css, connect }: StanzaTools<{
+export function Editors(props: Props<{
   aActive: boolean;
   bActive: boolean;
   activate: (id: model.EditorId) => void;
   edit: (id: model.EditorId, text: string) => void;
-}>) => {
+}>): void {
   const textA = useRef("textarea");
   const textB = useRef("textarea");
 
@@ -54,10 +54,10 @@ export const Editors = Stanza(({ props, useRef, html, css, connect }: StanzaTool
       fields[id].addEventListener("input", () => live.edit(id, fields[id].value), { signal });
     }
   });
-});
+}
 
 /** ページが計算した操作対象と文字数を表示する。 */
-export const Status = Stanza(({ props, html, css }: StanzaTools<{ name: string; length: number }>) => {
+export function Status(props: Props<{ name: string; length: number }>): void {
   html(
     <footer class="status" aria-live="polite">
       <span>操作対象: <output>{props.bind.name}</output></span>
@@ -67,13 +67,13 @@ export const Status = Stanza(({ props, html, css }: StanzaTools<{ name: string; 
 
   css`:scope { display: flex; gap: 16px; padding: 4px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }`;
 
-});
+}
 
 /** ページが計算した頻出語を表示する。開閉はチャネルを CSS で読む。 */
-export const Stats = Stanza(({ props, useEach, html, css }: StanzaTools<{
+export function Stats(props: Props<{
   top: model.Top[];
   computed: number;
-}>) => {
+}>): void {
   const rows = useEach(props, p => p.top, row => row.char);
 
   html(
@@ -93,4 +93,4 @@ export const Stats = Stanza(({ props, useEach, html, css }: StanzaTools<{
     ol { margin: 0; padding-left: 20px; }
     .stats-note { color: var(--muted); }
   `;
-});
+}

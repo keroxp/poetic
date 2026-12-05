@@ -1,8 +1,8 @@
-import { Stanza } from "poetic/stanza";
+import { useRef, html, css, connect, useState, useDerive, useEach } from "poetic/stanza";
 import * as model from "./editor-model.ts";
 
 /** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */
-const DraftPair = Stanza(({ useRef, html, css, connect }) => {
+function DraftPair(): void {
   const draftA = useRef("textarea");
   const draftB = useRef("textarea");
   const swap = useRef("button");
@@ -38,9 +38,9 @@ const DraftPair = Stanza(({ useRef, html, css, connect }) => {
       b.value = text;
     }, { signal });
   });
-});
+}
 
-export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, css, connect }) => {
+export function Workspace(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const panes = useEach(state, model.panes, pane => pane.id);
@@ -110,4 +110,4 @@ export const Workspace = Stanza(({ useState, useDerive, useEach, useRef, html, c
       live.report(`${[...text].length} 文字 / ${lines} 行`);
     }, { signal });
   });
-});
+}

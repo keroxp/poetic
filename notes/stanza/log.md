@@ -769,3 +769,8 @@ PoC 4 で入れた Context(`Context`、`provide`、`useContext`)を外し、共�
 - 頻出語の移植実験では、エディタの入力とフォーカスをページのアクションへ渡し、ページが表示する値を props で配る。パネルが開いているときだけ頻出語を計算する。
 - `expose`、`use(Stanza)`、`useRef(Stanza)` とその HTML の印、兄弟の API を解決するための起動順の調整を削除した。要素と Island の ref、一覧のキーによる要素参照は従来どおり使える。
 - Chrome でペインの並べ替え後の折り返しと入力、選択範囲の大文字化とフォーカス、文字数と行数、下書きの入れ替え、頻出語の集計タイミングを確認した。
+
+## スタンザを関数宣言に移した
+
+- `.stanza.tsx` の最上位に `function Child(props: Props<…>): void` と書く。`useState` などの宣言と `html`、`css`、`connect` は `poetic/stanza` から import する。プラグインは `html(…)` を呼ぶ大文字始まりの関数を登録し、JSX から配置できるようにする。
+- `Stanza(...)` と専用の型、ラッパーを扱う Vite の変換を削除した。ページの入口は `Page(...)` で宣言し、共有チャネルへの書き込みは `write` で登録する。

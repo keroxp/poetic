@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.stanza.tsx";
 import * as model from "./settings-model.ts";
 
@@ -6,10 +6,10 @@ import * as model from "./settings-model.ts";
  * 開いているタブのパネルだけを置き、再表示するときに使う状態は設定側が持つ。
  * 配色と文字の大きさはページから受け取る。
  */
-export const Settings = Stanza(({ props, useState, useDerive, useRef, html, css, connect }: StanzaTools<model.Appearance & {
+export function Settings(props: Props<model.Appearance & {
   setMode: (mode: model.Mode) => void;
   setFontSize: (size: number) => void;
-}>) => {
+}>): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const dialog = useRef("dialog");
@@ -51,4 +51,4 @@ export const Settings = Stanza(({ props, useState, useDerive, useRef, html, css,
     }, { signal });
     box.addEventListener("close", () => live.close(), { signal });
   });
-});
+}

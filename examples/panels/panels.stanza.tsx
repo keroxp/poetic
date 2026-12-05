@@ -1,11 +1,11 @@
-import { Slot, Stanza, type StanzaTools } from "poetic/stanza";
+import { Slot, useState, html, css, useEach, type Props } from "poetic/stanza";
 import * as model from "./board-model.ts";
 
 /**
  * 開閉する枠。中身(children)を知らない。開閉の状態だけを持ち、差し込み口の要素(.body)を CSS で隠す。
  * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
  */
-export const Collapsible = Stanza(({ props, useState, html, css }: StanzaTools<{ title: string }>) => {
+export function Collapsible(props: Props<{ title: string }>): void {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   html(
@@ -23,10 +23,10 @@ export const Collapsible = Stanza(({ props, useState, html, css }: StanzaTools<{
     .body { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; }
     :scope[data-open="false"] .body { display: none; }
   `;
-});
+}
 
 /** 見出しのある枠。状態を持たない */
-export const Card = Stanza(({ props, html, css }: StanzaTools<{ heading: string }>) => {
+export function Card(props: Props<{ heading: string }>): void {
 
   html(
     <aside class="card">
@@ -39,10 +39,10 @@ export const Card = Stanza(({ props, html, css }: StanzaTools<{ heading: string 
     :scope { padding: 10px 12px; border-left: 4px solid var(--accent, #2563eb); background: var(--surface); border-radius: 4px; }
     h3 { margin: 0 0 6px; font-size: 14px; }
   `;
-});
+}
 
 /** 中身に置く小さなスタンザ。置いたのは Board なので、依存も Board から受け取る */
-export const Counter = Stanza(({ props, html, css }: StanzaTools<{ value: number; reset: () => void }>) => {
+export function Counter(props: Props<{ value: number; reset: () => void }>): void {
 
   html(
     <div class="counter">
@@ -55,13 +55,13 @@ export const Counter = Stanza(({ props, html, css }: StanzaTools<{ value: number
     :scope { display: flex; gap: 8px; align-items: center; }
     output { min-width: 3ch; font-variant-numeric: tabular-nums; font-size: 20px; }
   `;
-});
+}
 
 /**
  * 中身の持ち主。枠に children を渡す。中身の束縛・イベント・一覧・置いたスタンザは、すべて Board のもの。
  * Board の CSS は、枠の中にある中身にも効く(枠の要素には効かない)。
  */
-export const Board = Stanza(({ useState, useEach, html, css }) => {
+export function Board(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const notes = useEach(state, st => st.notes, note => note.id);
 
@@ -109,4 +109,4 @@ export const Board = Stanza(({ useState, useEach, html, css }) => {
     .notes li[data-done="true"] button { text-decoration: line-through; color: var(--muted); }
     .tips { color: var(--muted); }
   `;
-});
+}

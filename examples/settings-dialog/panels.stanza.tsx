@@ -1,14 +1,14 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useState, html, css, connect, useRef, useDerive, useEach, type Props } from "poetic/stanza";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings-model.ts";
 
 /**
  * タブを開くたびに秒数を 0 から数える。開いた累計は親が持つ。
  */
-export const GeneralPanel = Stanza(({ props, useState, html, css, connect }: StanzaTools<{
+export function GeneralPanel(props: Props<{
   visits: number;
   visit: () => void;
-}>) => {
+}>): void {
   const [state, actions] = useState({ seconds: 0 }, {
     tick: st => ({ seconds: st.seconds + 1 }),
   });
@@ -28,7 +28,7 @@ export const GeneralPanel = Stanza(({ props, useState, html, css, connect }: Sta
     const timer = setInterval(use(actions).tick, 1000);
     signal.addEventListener("abort", () => clearInterval(timer), { once: true });
   });
-});
+}
 
 interface AppearanceProps extends model.Appearance {
   setMode(mode: model.Mode): void;
@@ -36,7 +36,7 @@ interface AppearanceProps extends model.Appearance {
 }
 
 /** 見た目のパネル。ページが持つ配色と文字サイズを編集する。 */
-export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: StanzaTools<AppearanceProps>) => {
+export function AppearancePanel(props: Props<AppearanceProps>): void {
   const light = useRef("input");
   const dark = useRef("input");
   const size = useRef("input");
@@ -72,13 +72,13 @@ export const AppearancePanel = Stanza(({ props, useRef, html, css, connect }: St
     }
     slider.addEventListener("input", () => setFontSize(Number(slider.value)), { signal });
   });
-});
+}
 
 /**
  * 文字のプレビュー。{条件 && <FontPreview />} で置かれ、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
-export const FontPreview = Stanza(({ useState, useDerive, html, css }) => {
+export function FontPreview(): void {
   const [state, actions] = useState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
   const view = useDerive(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
 
@@ -95,14 +95,14 @@ export const FontPreview = Stanza(({ useState, useDerive, html, css }) => {
     ${settingsChannel.is("mode", "dark")} .sample { color: #eee; background: #222; padding: 4px 6px; }
     .meta { color: var(--muted); font-size: 12px; margin: 0; }
   `;
-});
+}
 
 interface ShortcutRowProps extends model.Shortcut {
   setCombo: (id: string, combo: string) => void;
 }
 
 /** ショートカットの 1 行。記録中かどうかは自分の状態に持つ。 */
-export const ShortcutRow = Stanza(({ props, useState, html, css, connect }: StanzaTools<ShortcutRowProps>) => {
+export function ShortcutRow(props: Props<ShortcutRowProps>): void {
   const [state, actions] = useState({ recording: false }, {
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
@@ -142,15 +142,15 @@ export const ShortcutRow = Stanza(({ props, useState, html, css, connect }: Stan
       live.stop();
     }, { signal, capture: true });
   });
-});
+}
 
 /**
  * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
  */
-export const ShortcutsPanel = Stanza(({ props, useEach, html, css }: StanzaTools<{
+export function ShortcutsPanel(props: Props<{
   shortcuts: model.Shortcut[];
   setCombo: ShortcutRowProps["setCombo"];
-}>) => {
+}>): void {
   const rows = useEach(props, p => p.shortcuts, s => s.id);
 
   html(
@@ -163,4 +163,4 @@ export const ShortcutsPanel = Stanza(({ props, useEach, html, css }: StanzaTools
   );
 
   css`.shortcuts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }`;
-});
+}

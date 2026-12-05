@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useRef, html, css, connect, type Props } from "poetic/stanza";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {
@@ -10,7 +10,7 @@ interface SidebarProps {
 }
 
 /** サイドバー本体と、幅を変えるつまみ。 */
-export const Sidebar = Stanza(({ props, useRef, html, css, connect }: StanzaTools<SidebarProps>) => {
+export function Sidebar(props: Props<SidebarProps>): void {
   const sidebar = useRef("aside");
   const resizer = useRef("div");
 
@@ -80,14 +80,14 @@ export const Sidebar = Stanza(({ props, useRef, html, css, connect }: StanzaTool
     }, { signal });
 
   });
-});
+}
 
 /** 本文の上の操作ボタン。 */
-export const Toolbar = Stanza(({ props, html, css }: StanzaTools<{
+export function Toolbar(props: Props<{
   open: boolean;
   toggle: () => void;
   reset: () => void;
-}>) => {
+}>): void {
   html(
     <div class="actions">
       <button type="button" aria-pressed={props.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" onClick={props.toggle}>サイドバー</button>
@@ -96,4 +96,4 @@ export const Toolbar = Stanza(({ props, html, css }: StanzaTools<{
   );
 
   css`:scope { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }`;
-});
+}

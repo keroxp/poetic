@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect, type Props } from "poetic/stanza";
 import { statsChannel } from "./stats.channel.ts";
 import * as model from "./workspace-model.ts";
 
@@ -6,10 +6,10 @@ import * as model from "./workspace-model.ts";
  * 作業領域。エディタ 2 つ、頻出語パネル、ステータスバーを 1 つの状態に持つ。
  * 操作対象のエディタは状態に、文字数と頻出語は測ったものを状態に入れる(入力の値そのものは textarea が持つ)。
  */
-export const Workspace = Stanza(({ props, useState, useDerive, useRef, useEach, html, css, connect }: StanzaTools<{
+export function Workspace(props: Props<{
   statsOpen: boolean;
   toggleStats: () => void;
-}>) => {
+}>): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const rows = useEach(state, st => st.top, item => item.char);
@@ -92,4 +92,4 @@ export const Workspace = Stanza(({ props, useState, useDerive, useRef, useEach, 
 
     remeasure();
   });
-});
+}

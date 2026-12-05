@@ -1,8 +1,8 @@
-import { Stanza } from "poetic/stanza";
+import { connect, css, html, useEach, useRef, useState } from "poetic/stanza";
 import * as model from "./notes-model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
-export const NoteList = Stanza(({ useState, useRef, useEach, html, css, connect }) => {
+export function NoteList(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const add = useRef("button");
   const shuffle = useRef("button");
@@ -146,4 +146,4 @@ export const NoteList = Stanza(({ useState, useRef, useEach, html, css, connect 
       if (renaming) finish(lines.ref(renaming, rename)!.value);
     }, { signal });
   });
-});
+}

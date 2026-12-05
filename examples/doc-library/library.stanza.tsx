@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { html, css, useDerive, useEach, useRef, connect, type Props } from "poetic/stanza";
 import * as model from "./library-model.ts";
 
 interface HeaderNeeds {
@@ -10,7 +10,7 @@ interface HeaderNeeds {
 }
 
 /** 件数と、絞り込みの切り替え。ページが計算した値を束縛で受け取る */
-export const Header = Stanza(({ props, html, css }: StanzaTools<HeaderNeeds>) => {
+export function Header(props: Props<HeaderNeeds>): void {
 
   html(
     <div class="lib-header">
@@ -25,7 +25,7 @@ export const Header = Stanza(({ props, html, css }: StanzaTools<HeaderNeeds>) =>
     :scope { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
     button:first-of-type { margin-left: auto; }
   `;
-});
+}
 
 interface RowActions {
   toggleStar: (id: string) => void;
@@ -37,7 +37,7 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
 }
 
 /** 一覧の行。表示する値と、一覧が中継したページのアクションを受け取る */
-export const DocRow = Stanza(({ props, useDerive, html, css }: StanzaTools<RowProps>) => {
+export function DocRow(props: Props<RowProps>): void {
   const view = useDerive(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
 
   html(
@@ -55,10 +55,10 @@ export const DocRow = Stanza(({ props, useDerive, html, css }: StanzaTools<RowPr
     .title { flex: 1; }
     .tags { color: var(--muted); font-size: 12px; }
   `;
-});
+}
 
 /** 一覧。行の項目を束縛で受け取り、行に印と選択のアクションを中継する */
-export const DocList = Stanza(({ props, useEach, html, css }: StanzaTools<{ rows: model.Row[] } & RowActions>) => {
+export function DocList(props: Props<{ rows: model.Row[] } & RowActions>): void {
   const rows = useEach(props, d => d.rows, row => row.id);
 
   html(
@@ -80,10 +80,10 @@ export const DocList = Stanza(({ props, useEach, html, css }: StanzaTools<{ rows
   css`
     :scope { list-style: none; margin: 0; padding: 0; max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
   `;
-});
+}
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export const Meta = Stanza(({ props, useDerive, html, css }: StanzaTools<{ doc: model.Doc | null }>) => {
+export function Meta(props: Props<{ doc: model.Doc | null }>): void {
   const view = useDerive(props, d => ({ tags: d.doc?.tags.join(", ") ?? "", star: d.doc?.starred ? "付いている" : "なし" }));
 
   html(
@@ -99,7 +99,7 @@ export const Meta = Stanza(({ props, useDerive, html, css }: StanzaTools<{ doc: 
     dt { color: var(--muted); }
     dd { margin: 0; }
   `;
-});
+}
 
 interface EditorNeeds {
   doc: model.Doc | null;
@@ -107,7 +107,7 @@ interface EditorNeeds {
 }
 
 /** 選んだ文書の編集。文書をオブジェクトごと受け取る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
-export const DocEditor = Stanza(({ props, useDerive, useRef, html, css, connect }: StanzaTools<EditorNeeds>) => {
+export function DocEditor(props: Props<EditorNeeds>): void {
   const current = useDerive(props, d => ({ id: d.doc?.id ?? "", title: d.doc?.title ?? "" }));
   const input = useRef("input");
 
@@ -135,10 +135,10 @@ export const DocEditor = Stanza(({ props, useDerive, useRef, html, css, connect 
       if (id && field.value !== title) use(props).rename({ id, title: field.value });
     }, { signal });
   });
-});
+}
 
 /** 右側。選んでいる文書を束縛で受け取り、編集のスタンザにそのまま渡す */
-export const Detail = Stanza(({ props, html, css }: StanzaTools<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>) => {
+export function Detail(props: Props<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>): void {
 
   html(
     <section class="detail">
@@ -150,4 +150,4 @@ export const Detail = Stanza(({ props, html, css }: StanzaTools<{ doc: model.Doc
     :scope { padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
     .empty { color: var(--muted); }
   `;
-});
+}

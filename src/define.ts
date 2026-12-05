@@ -293,7 +293,11 @@ export type EachHandle<I> = Live<RowsLive> & {
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
  * - 文字列・数値・真偽値 → そのままか、親の束縛(子は props.bind.x で読み、親の描き直しで変わる)
  */
-export type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
+type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
+/** 関数内で使うハンドルを、JSX の配置で渡す属性の型に戻す。 */
+export type PlacementProps<P> = P extends { readonly kind: "needs" } & Live<infer N>
+  ? NeedsProps<N> & { children?: JSX.Element }
+  : never;
 type SourceOf<T> =
   [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
   : [T] extends [StateView<infer S extends object>] ? StateHandle<S>
@@ -331,6 +335,8 @@ interface CommonTools {
   useRef(island: typeof Island): IslandRef;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
+  /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
+  useDerive<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
@@ -340,29 +346,11 @@ interface CommonTools {
   connect(fn: (tools: ConnectTools) => void): void;
 }
 
-/** N は親から受け取る依存の型。定義関数の引数に型注釈 `StanzaTools<{ … }>` を付けて決める。 */
-export interface StanzaTools<N = {}> extends CommonTools {
-  /** 置き場所で受け取る依存。定義関数の引数から取り出すと宣言される。 */
-  readonly props: PropsHandle<N>;
-  // 継いだインターフェースで同名を宣言すると元の多重定義が隠れるので、状態の形も書き直す
-  useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
-  /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
-  useDerive<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
-}
-
 export interface PageTools extends CommonTools {
   /** このページの状態を、共有チャネルに写す。 */
   write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
 }
 
-/**
- * 配置できる値。JSX の部品として型が通るように関数の形をしているが、呼んではいけない。
- * 置き場所では子が props で受け取る依存(N)を渡せる。
- */
-export type StanzaValue<N = {}> = ((props: NeedsProps<N> & {
-  /** 差し込み口(<Slot />)に描く中身。持ち主は書いた側 */
-  children?: JSX.Element;
-}) => JSX.Element) & { readonly [DEF]: Def };
 export type PageValue = { readonly [DEF]: Def };
 
 // ---- 定義の中身(内部) ----
@@ -415,17 +403,24 @@ export type HandleInfo =
   | { kind: "derive"; owner: Def; index: number };
 
 
-function noNew(name: string, target: unknown, usage: string) {
-  if (target) throw new TypeError(`${name} は new なしで呼びます: ${usage}`);
+function createProps(def: Def): PropsHandle<unknown> {
+  def.needs = true;
+  const info = { kind: "needs", owner: def };
+  const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "n", key) : undefined });
+  // props.x は、受け取った関数をマークアップで呼ぶための参照
+  return new Proxy({ kind: "needs" }, {
+    get: (target, key) => key === HANDLE ? info : typeof key === "symbol" || key === "kind" ? (target as Record<string | symbol, unknown>)[key]
+      : key === "bind" ? bind : new ActionRef(def, key, undefined, "need"),
+  }) as never;
+}
+
+function guard(def: Def, name: string): void {
+  if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
 }
 
 function createTools(def: Def) {
-  const guard = (name: string) => {
-    if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
-  };
-
   function useState(initial: object, fns: Record<string, (s: any, ...a: any[]) => any>) {
-    guard("useState");
+    guard(def, "useState");
     if (!fns || typeof fns !== "object") throw new TypeError(`${def.id}: useState には初期値とアクションを渡します:useState(initial, { name: (state, …) => next })`);
     const index = def.states.push({ initial: structuredClone(initial) }) - 1;
     const bind = new Proxy({}, {
@@ -443,7 +438,7 @@ function createTools(def: Def) {
   }
 
   function useRef(name: unknown, tag?: unknown) {
-    guard("useRef");
+    guard(def, "useRef");
     if (typeof name !== "string" || (typeof tag !== "string" && tag !== Island)) {
       throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") / useRef(Island) と、定義関数の最上位で const に代入します`);
     }
@@ -466,7 +461,7 @@ function createTools(def: Def) {
   }
 
   function useEach(source: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
-    guard("useEach");
+    guard(def, "useEach");
     const from = sourceOf(source, "useEach");
     const index = def.eaches.push({ state: from, items, key }) - 1;
     const value = new Binding<object>(def, `r${index}`);
@@ -480,59 +475,46 @@ function createTools(def: Def) {
   }
 
   function useDerive(source: StateHandle<object>, fn: (s: any) => object) {
-    guard("useDerive");
+    guard(def, "useDerive");
     const index = def.derives.push({ state: sourceOf(source, "useDerive"), fn }) - 1;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `d${index}`, key) : undefined });
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
-  function createProps(): PropsHandle<unknown> {
-    const info = { kind: "needs", owner: def };
-    const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, "n", key) : undefined });
-    // props.x は、受け取った関数をマークアップで呼ぶための参照
-    return new Proxy({ kind: "needs" }, {
-      get: (target, key) => key === HANDLE ? info : typeof key === "symbol" || key === "kind" ? (target as Record<string | symbol, unknown>)[key]
-        : key === "bind" ? bind : new ActionRef(def, key, undefined, "need"),
-    }) as never;
-  }
-
-  const tools = {
+  return {
     useState,
     useRef,
     useEach,
     useDerive,
     html(tree: JSX.Element) {
-      guard("html");
+      guard(def, "html");
       if (def.tree !== undefined) throw new Error(`${def.id}: html は 1 回だけ呼びます`);
       def.tree = tree;
     },
     css(strings: TemplateStringsArray, ...values: (string | number)[]) {
-      guard("css");
+      guard(def, "css");
       def.css.push(String.raw(strings, ...values));   // 生の文字列を使う(CSS のエスケープ "\2014" を保つ)
     },
-    connect(fn: (tools: ConnectTools) => void) { guard("connect"); def.connects.push(fn); },
+    connect(fn: (tools: ConnectTools) => void) { guard(def, "connect"); def.connects.push(fn); },
   };
-  if (def.kind === "page") {
-    return {
-      ...tools,
-      write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
-        guard("write");
-        if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは各 Page で 1 回だけです`);
-        def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
-      },
-    };
-  }
-  let props: PropsHandle<unknown> | undefined;
-  // tools の残余プロパティを分割代入しただけでは、props を宣言しない。
-  Object.defineProperty(tools, "props", {
-    get() {
-      guard("props");
-      def.needs = true;
-      return props ??= createProps();
-    },
-  });
-  return tools;
 }
+
+let definitionTools: ReturnType<typeof createTools> | undefined;
+
+function definitionTool<K extends keyof CommonTools>(name: K): CommonTools[K] {
+  return ((...args: unknown[]) => {
+    if (!definitionTools) throw new Error(`${name} はスタンザの定義関数の中で同期的に呼びます`);
+    return Reflect.apply(definitionTools[name], undefined, args);
+  }) as CommonTools[K];
+}
+
+export const useState = definitionTool("useState");
+export const useRef = definitionTool("useRef");
+export const useEach = definitionTool("useEach");
+export const useDerive = definitionTool("useDerive");
+export const html = definitionTool("html");
+export const css = definitionTool("css");
+export const connect = definitionTool("connect");
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
   const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
@@ -541,42 +523,55 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
   return info as never;
 }
 
-function define(kind: "stanza" | "page", id: unknown, fn: unknown) {
-  if (typeof id !== "string" || typeof fn !== "function") {
-    throw new Error(`${kind === "stanza" ? "Stanza" : "Page"} に ID が付いていません。スタンザのファイルは Vite のプラグインを通して読み込みます`);
-  }
+function define(kind: Def["kind"], id: string, run: (def: Def) => void): Def {
   const def: Def = {
     id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], connects: [], sealed: false,
   };
   // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
   // そのため html の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {
-    (fn as (tools: unknown) => void)(createTools(def));
+    run(def);
     def.sealed = true;
   });
-  // ID はパスと変数名から決まるので重複しない。同じ ID が来るのは、開発中にモジュールを評価し直したときだけ
+  // ID はパスと定義名から決まる。同じ ID が来るのは、開発中にモジュールを評価し直したときだけ
   registry.set(id, def);
   return def;
 }
 
-// プラグインが ID を第 1 引数に差し込む。型は書き手から見た形だけを公開する。
-
-export function Stanza<N = {}>(fn: (tools: StanzaTools<N>) => void): StanzaValue<N>;
-export function Stanza(this: unknown, id: unknown, fn?: unknown): unknown {
-  noNew("Stanza", new.target, "Stanza(({ … }) => { … })");
-  const def = define("stanza", id, fn);
-  const value = function placed() {
-    throw new Error(`${def.id}: スタンザは関数として呼ばず、html の中に <X /> として置きます`);
-  };
-  Object.defineProperty(value, DEF, { value: def });
-  Object.defineProperty(value, "name", { value: def.id });
-  return value;
+/** 普通の関数宣言を、プラグインが同じ関数のまま配置できる定義として登録する。 */
+export function registerStanza(id: string, fn: (props?: PropsHandle<unknown>) => void, withProps: boolean): void {
+  const def = define("stanza", id, def => {
+    const previous = definitionTools;
+    definitionTools = createTools(def);
+    try {
+      if (withProps) fn(createProps(def));
+      else fn();
+    } finally {
+      definitionTools = previous;
+    }
+  });
+  Object.defineProperty(fn, DEF, { value: def });
 }
 
+// プラグインが ID を第 1 引数に差し込む。型は書き手から見た形だけを公開する。
+
 export function Page(fn: (tools: PageTools) => void): PageValue;
-export function Page(this: unknown, id: unknown, fn?: unknown): unknown {
-  noNew("Page", new.target, "Page(({ … }) => { … })");
-  return { [DEF]: define("page", id, fn) };
+export function Page(this: unknown, id: unknown, fn?: unknown): PageValue {
+  if (new.target) throw new TypeError("Page は new なしで呼びます: Page(({ … }) => { … })");
+  if (typeof id !== "string" || typeof fn !== "function") {
+    throw new Error("Page に ID が付いていません。ページは Vite のプラグインを通して読み込みます");
+  }
+  const def = define("page", id, def => {
+    fn({
+      ...createTools(def),
+      write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
+        guard(def, "write");
+        if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは各 Page で 1 回だけです`);
+        def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
+      },
+    });
+  });
+  return { [DEF]: def };
 }
 
 export function defOf(value: unknown): Def {

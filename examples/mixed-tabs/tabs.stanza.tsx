@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useRef, html, css, connect, useState, useDerive, useEach, type Props } from "poetic/stanza";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs-model.ts";
 
@@ -14,7 +14,7 @@ interface DocNeeds {
 }
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
-export const DocView = Stanza(({ props, useRef, html, css, connect }: StanzaTools<DocNeeds>) => {
+export function DocView(props: Props<DocNeeds>): void {
   const area = useRef("textarea");
 
   html(
@@ -39,7 +39,7 @@ export const DocView = Stanza(({ props, useRef, html, css, connect }: StanzaTool
       if (field.value !== doc.text || field.value !== doc.draft) doc.setText({ id: doc.id, text: field.value });
     }, { signal });
   });
-});
+}
 
 interface ImageNeeds {
   src: string;
@@ -50,7 +50,7 @@ interface ImageNeeds {
 }
 
 /** 画像。拡大状態は親が持つ。画像を置いている間だけ z キーを受け取る。 */
-export const ImageView = Stanza(({ props, html, css, connect }: StanzaTools<ImageNeeds>) => {
+export function ImageView(props: Props<ImageNeeds>): void {
   html(
     <figure class="image" data-zoomed={props.bind.zoomed}>
       <img src={props.bind.src} alt={props.bind.title} />
@@ -75,7 +75,7 @@ export const ImageView = Stanza(({ props, html, css, connect }: StanzaTools<Imag
       if (event.key === "z" && !(event.target instanceof HTMLTextAreaElement)) toggle();
     }, { signal });
   });
-});
+}
 
 interface FontProps {
   fontSize: number;
@@ -84,7 +84,7 @@ interface FontProps {
 }
 
 /** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = Stanza(({ props, html, css }: StanzaTools<FontProps>) => {
+export function SettingsView(props: Props<FontProps>): void {
 
   html(
     <div class="settings">
@@ -98,7 +98,7 @@ export const SettingsView = Stanza(({ props, html, css }: StanzaTools<FontProps>
     :scope { display: flex; gap: 8px; align-items: center; }
     p { margin: 0 8px 0 0; }
   `;
-});
+}
 
 // ---- タブの行 ----
 
@@ -109,7 +109,7 @@ interface BodyProps extends model.TabView, FontProps {
 }
 
 /** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
-export const TabBody = Stanza(({ props, html, css }: StanzaTools<BodyProps>) => {
+export function TabBody(props: Props<BodyProps>): void {
   html(
     <div class="body">
       {props.bind.selected && (
@@ -129,11 +129,11 @@ export const TabBody = Stanza(({ props, html, css }: StanzaTools<BodyProps>) => 
   css`
     :scope > section { padding: 12px; }
   `;
-});
+}
 
 // ---- 全体 ----
 
-export const Workspace = Stanza(({ props, useState, useDerive, useEach, html, css }: StanzaTools<FontProps>) => {
+export function Workspace(props: Props<FontProps>): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const strip = useEach(state, model.tabs, tab => tab.id);
@@ -195,4 +195,4 @@ export const Workspace = Stanza(({ props, useState, useDerive, useEach, html, cs
     .bodies { border: 1px solid var(--border); border-top: 0; min-height: 200px; }
     .empty { color: var(--muted); }
   `;
-});
+}

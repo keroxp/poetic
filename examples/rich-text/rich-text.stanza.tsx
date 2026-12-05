@@ -1,4 +1,4 @@
-import { Island, Stanza, type StanzaTools } from "poetic/stanza";
+import { Island, useState, useDerive, useRef, html, css, connect, type Props } from "poetic/stanza";
 import { persisted } from "../support.ts";
 import * as model from "./note-model.ts";
 
@@ -20,7 +20,7 @@ const countChars = (el: HTMLElement) => [...(el.textContent ?? "").replace(/\s/g
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = Stanza(({ props, useState, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string; commit: (body: string) => void }>) => {
+export function Editor(props: Props<{ body: string; commit: (body: string) => void }>): void {
   const [state, actions] = useState(model.editorInitial, model.editorActions);
   const view = useDerive(state, model.editorView);
   const saved = useDerive(props, d => ({ body: d.body }));
@@ -108,10 +108,10 @@ export const Editor = Stanza(({ props, useState, useDerive, useRef, html, css, c
       if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); doSave(); }
     }, { signal });
   });
-});
+}
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = Stanza(({ props, useDerive, useRef, html, css, connect }: StanzaTools<{ body: string }>) => {
+export function Preview(props: Props<{ body: string }>): void {
   const view = useDerive(props, d => ({ body: d.body }));
   const out = useRef(Island);
 
@@ -131,10 +131,10 @@ export const Preview = Stanza(({ props, useDerive, useRef, html, css, connect }:
     el.innerHTML = sanitize(use(props).body);
     use(view).subscribe(({ body }) => { el.innerHTML = sanitize(body); }, { signal });
   });
-});
+}
 
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
-export const Note = Stanza(({ useState, useDerive, html, css, connect }) => {
+export function Note(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
 
@@ -159,4 +159,4 @@ export const Note = Stanza(({ useState, useDerive, html, css, connect }) => {
     use(actions).restore(store.read());
     use(state).subscribe(st => store.write(st.body), { signal });
   });
-});
+}

@@ -31,13 +31,13 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 ## 3. スタンザの形
 
 ```tsx
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { useRef, html, css, connect, type Props } from "poetic/stanza";
 import { themeChannel } from "./theme.channel.ts";
 
-export const ThemeSwitch = Stanza(({ props, useRef, html, css, connect }: StanzaTools<{
+export function ThemeSwitch(props: Props<{
   dark: boolean;
   toggle: () => void;
-}>) => {
+}>): void {
   const button = useRef("button");
 
   html(
@@ -54,11 +54,12 @@ export const ThemeSwitch = Stanza(({ props, useRef, html, css, connect }: Stanza
   connect(({ use, signal }) => {
     use(button).addEventListener("focus", () => { /* … */ }, { signal });
   });
-});
+}
 ```
 
-- `Stanza(fn)` は**最上位の `const` に直接代入する**(`export const X = Stanza(…)`)。関数の中や条件の中で作ってはいけない(ビルドエラー)。
-- スタンザの ID はプラグインが「ファイルのパス#変数名」から決める。ID を自分で書かない。ID を localStorage のキーなどに使わない。
+- `.stanza.tsx` の最上位に、大文字で始まる名前の同期関数を `function X(): void` と宣言する。必要な道具を `poetic/stanza` から import し、関数の最上位で `html(…)` を呼ぶと、Vite プラグインが JSX で配置できる定義として登録する。他のファイルから配置する関数は export する。
+- 置き場所から値や操作を受け取る場合は、引数を `props: Props<…>` とする。受け取るものがなければ引数は書かない。定義関数は `<X />` として配置する。
+- スタンザの ID はプラグインが「ファイルのパス#関数名」から決める。ID を自分で書かない。ID を localStorage のキーなどに使わない。
 - **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `html` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言と登録だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
 - 定義関数が return した後に道具を呼ぶと例外になる(`setTimeout` の中から `html(…)` を呼ぶなど)。
 
@@ -78,7 +79,7 @@ export const ThemeSwitch = Stanza(({ props, useRef, html, css, connect }: Stanza
 |---|---|---|
 | `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は変数名からプラグインが差し込む。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
-| `props` | `Stanza(({ props, html }: StanzaTools<{ title: string }>) => …)` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
+| `props` | `function Title(props: Props<{ title: string }>): void` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 | `write` | `write(layout, state, st => ({ … }))` | ページの状態を共有チャネルに写す。チャネルのキーをすべて返す |
@@ -129,7 +130,7 @@ export const ThemeSwitch = Stanza(({ props, useRef, html, css, connect }: Stanza
   - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る。新しいキーの行だけテンプレートを複製する。
   - 項目には、行に写す値をすべて入れる(選択中か、星付きかなど)。行の見た目は `data-*` に束縛して CSS で決める。行ごとに要素を出し入れしない(名前の変更中の入力欄も、最初から置いて CSS で出し分ける)。
   - 行の根にはスタンザを置ける(`rows.map(() => <X />)`。8 章の attach)。同じスタンザの中で一覧を入れ子にはできない。入れ子にするときは行をスタンザにし、その中で一覧を作る。
-  - **再帰**:行のスタンザは、自分の一覧の行に自分自身を置ける(ファイルツリー)。そのときは、TypeScript が型を推論できないので、`export const TreeNode: StanzaValue<Needs> = Stanza(…)` と型を書く。
+  - **再帰**。行のスタンザは、自分の一覧の行に自分自身を置ける(ファイルツリーの `TreeNode`)。
   - 行の中にも `ref={rename}` を書ける。行ごとにあるので、`use(rename)` ではなく `use(rows).ref(key, rename)` で引く(`use(rename)` は例外になる)。
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
@@ -305,14 +306,14 @@ connect(({ use, signal }) => {
 ### 依存:`props` と置き場所の属性
 
 ```tsx
-import { Stanza, type StanzaTools } from "poetic/stanza";
+import { html, type Props } from "poetic/stanza";
 
-export const Header = Stanza(({ props, html }: StanzaTools<{ title: string; close: () => void }>) => {
+export function Header(props: Props<{ title: string; close: () => void }>): void {
   html(<header><h2>{props.bind.title}</h2><button onClick={props.close}>閉じる</button></header>);
-});
+}
 ```
 
-親は、子を置くところで属性として渡す。属性の型は、子の `StanzaTools<…>` の型引数から決まる。
+親は、子を置くところで属性として渡す。属性の型は、子の `Props<…>` の型引数から決まる。
 
 ```tsx
 <Header title={state.bind.title} close={actions.close} />
@@ -329,7 +330,7 @@ export const Header = Stanza(({ props, html }: StanzaTools<{ title: string; clos
 
 - 渡せるのはこの 4 種類。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
 - 他のスタンザが持つハンドルは渡せない(ビルドエラー)。
-- 定義関数の引数で `props` を取り出したときは、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すとビルドエラーになる。
+- 定義関数が `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すとビルドエラーになる。
 - **受け取った値をマークアップで束縛する(props)**:`<span>{props.bind.title}</span>`、`<img src={props.bind.src} />`、オブジェクトなら欄まで下りて `{props.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(props).title` で今の値を読める(読むたびに親の値を引く)。
 - 受け取った値から計算するときは `useDerive(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
 - 条件(`{x && <X />}`)の中に置いても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
@@ -347,8 +348,10 @@ export const Header = Stanza(({ props, html }: StanzaTools<{ title: string; clos
 置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
+import { Slot, useState, html, css, type Props } from "poetic/stanza";
+
 // 枠:中身を知らない
-export const Collapsible = Stanza(({ props, useState, html, css }: StanzaTools<{ title: string }>) => {
+export function Collapsible(props: Props<{ title: string }>): void {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
   html(
     <section data-open={state.bind.open}>
@@ -357,7 +360,7 @@ export const Collapsible = Stanza(({ props, useState, html, css }: StanzaTools<{
     </section>
   );
   css`:scope[data-open="false"] .body { display: none; }`;
-});
+}
 
 // 置く側:中身を書く
 html(

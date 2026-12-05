@@ -1,11 +1,11 @@
-import { Stanza } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic/stanza";
 import * as model from "./panes-model.ts";
 
 /**
  * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は data-* から CSS が決める。
  * 分割の箱を作らないので、木を変えてもペインの要素は DOM の中で動かない(入力中の文字・カーソル・スクロールが残る)。
  */
-export const SplitPanes = Stanza(({ useState, useDerive, useRef, useEach, html, css, connect }) => {
+export function SplitPanes(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, st => ({ tree: model.describe(st) }));
   // 学習用の表示:ペインの要素を作った回数と、既存の要素を DOM から外して付け直した回数
@@ -149,4 +149,4 @@ export const SplitPanes = Stanza(({ useState, useDerive, useRef, useEach, html, 
     observer.observe(container, { childList: true });
     signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   });
-});
+}

@@ -1,4 +1,4 @@
-import { Stanza } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic/stanza";
 import { persisted } from "../../../examples/support.ts";
 import * as model from "./tabs-model.ts";
 
@@ -8,7 +8,7 @@ const STORAGE_KEY = "poetic-stanza-05-tabs";
  * タブの画面。文書一覧、タブバー、本文を 1 つのスタンザに置く(一覧と本文が同じタブの状態を見るため)。
  * タブの遷移は tabs-model.ts の純粋関数、ここでは状態の宣言・マークアップ・ブラウザの操作だけを書く。
  */
-export const Tabs = Stanza(({ useState, useDerive, useRef, useEach, html, css, connect }) => {
+export function Tabs(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const docs = useEach(state, model.docRows, doc => doc.id);
@@ -150,4 +150,4 @@ export const Tabs = Stanza(({ useState, useDerive, useRef, useEach, html, css, c
       live.selectByDigit(digit);
     }, { signal });
   });
-});
+}

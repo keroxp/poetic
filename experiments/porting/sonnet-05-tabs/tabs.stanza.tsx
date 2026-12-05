@@ -1,4 +1,4 @@
-import { Stanza } from "poetic/stanza";
+import { useState, useDerive, useRef, useEach, html, css, connect } from "poetic/stanza";
 import * as model from "./view-model.ts";
 
 const STORAGE_KEY = "poetic-05-tabs";
@@ -7,7 +7,7 @@ const STORAGE_KEY = "poetic-05-tabs";
  * 文書の一覧とタブ。状態は 1 つで、タブの並び・選択・プレビューに、ドラッグ中の印を添える。
  * タブはキーで使い回される。ドラッグ中の印は行の data-* に束縛し、見た目は CSS が決める。
  */
-export const Tabs = Stanza(({ useState, useDerive, useRef, useEach, html, css, connect }) => {
+export function Tabs(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.describe);
   const tabBar = useRef("div");
@@ -151,4 +151,4 @@ export const Tabs = Stanza(({ useState, useDerive, useRef, useEach, html, css, c
       live.selectByDigit(digit);
     }, { signal });
   });
-});
+}

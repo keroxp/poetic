@@ -1,7 +1,8 @@
 // html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
-import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type RefMarker, type StanzaValue } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type PlacementProps, type RefMarker } from "./define.ts";
+export { registerStanza } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -16,7 +17,7 @@ export interface ElementNode {
 
 export interface PlaceNode {
   readonly kind: "place";
-  readonly stanza: StanzaValue<unknown>;
+  readonly stanza: { readonly [DEF]: Def };
   /** 子の props に渡す値 */
   readonly props: Record<string, unknown>;
   /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
@@ -92,7 +93,7 @@ export function jsx(type: unknown, props: Record<string, unknown>): Child {
     if ("present" in rest) throw new Error("present はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
     if ("ref" in rest) throw new Error("スタンザには ref を付けられません。ref は要素または Island に付けます");
     if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
-    return { kind: "place", stanza: type as StanzaValue<unknown>, props: rest, children: flatten(children) };
+    return { kind: "place", stanza: type as typeof type & PlaceNode["stanza"], props: rest, children: flatten(children) };
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }
@@ -116,10 +117,17 @@ type Attributes<T extends string> = {
 };
 
 type KnownElements = { [K in keyof HTMLElementTagNameMap]: Attributes<K> };
+// 戻り値を無視できる関数ではなく、実際に値を返さない関数に限る。
+type StanzaFunction = (props: never) => void | undefined;
 
 export declare namespace JSX {
   type Element = Child;
-  type ElementType = string | typeof Island | typeof Slot | (((props: any) => Child) & { readonly [DEF]: Def });
+  type ElementType = string | typeof Island | typeof Slot | StanzaFunction;
+  type LibraryManagedAttributes<C, P> =
+    C extends typeof Island | typeof Slot ? P
+    : C extends (...args: infer Args) => void | undefined
+      ? Args extends [] ? { children?: Element } : PlacementProps<P>
+      : P;
   interface IntrinsicElements extends KnownElements {
     [tag: string]: Attributes<string>;
   }

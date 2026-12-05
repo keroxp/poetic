@@ -1,5 +1,5 @@
 // stanza の Vite プラグイン。
-// - Stanza / Page に ID(「モジュールのパス#変数名」)を差し込む
+// - スタンザの関数宣言と Page に ID(「モジュールのパス#定義名」)を付ける
 // - useRef("tag") に変数名を差し込む(useRef("name", "tag"))。use* が定義関数の最上位の const 以外にあればエラー
 // - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
 // - html(…) の中の呼び出しに /* @__PURE__ */ を付ける(rows.map(…) などを束から消せるように)
@@ -138,7 +138,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
     transform(code, id) {
       const file = id.split("?")[0]!;
       if (!/\.[jt]sx?$/.test(file) || file.includes("/node_modules/") || file.startsWith(SRC)) return null;
-      if (!code.includes("poetic/stanza") || !/\b(Stanza|Page)\(/.test(code)) return null;
+      if (!code.includes("poetic/stanza") || (!isStanzaFile(file) && !/\bPage\(/.test(code))) return null;
       return transformStanza(code, file, path.relative(root, file).split(path.sep).join("/"), message => this.error(message));
     },
   };
@@ -150,39 +150,22 @@ export function transformStanza(code: string, file: string, relative: string, fa
   if (parsed.errors.length) return code;   // 構文エラーは後段に任せる
   const program = parsed.program as unknown as Node;
 
-  const allowed = new Map<Node, string>();   // Stanza/Page の呼び出し → 変数名
+  const allowedPages = new Map<Node, string>();   // Page の呼び出し → 変数名
   for (const statement of program.body as Node[]) {
     const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
     if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") {
       for (const d of declaration.declarations as Node[]) {
-        if (isDefineCall(d.init) && d.id.type === "Identifier") allowed.set(d.init, d.id.name);
+        if (isPageCall(d.init) && d.id.type === "Identifier") allowedPages.set(d.init, d.id.name);
       }
     }
-    if (statement.type === "ExportDefaultDeclaration" && isDefineCall(statement.declaration)) {
-      allowed.set(statement.declaration, "default");
+    if (statement.type === "ExportDefaultDeclaration" && isPageCall(statement.declaration)) {
+      allowedPages.set(statement.declaration, "default");
     }
   }
 
   const edits: { start: number; end: number; text: string }[] = [];
   let usesWhen = false;
-  walk(program, node => {
-    if (!isDefineCall(node)) return;
-    const name = allowed.get(node);
-    if (!name) fail(`${relative}: ${node.callee.name}(…) は最上位の const に直接代入します(export default Page(…) は可)`);
-    if (node.callee.name === "Stanza" && name === "default") fail(`${relative}: Stanza は名前の付いた const に代入します`);
-    const fn = node.arguments[0] as Node | undefined;
-    if (!fn) fail(`${relative}: ${node.callee.name} に定義関数がありません`);
-    edits.push({ start: fn.start, end: fn.start, text: `${JSON.stringify(`${relative}#${name}`)}, ` });
-
-    // 定義関数の第 1 引数の分割代入から、html と css の名前を知る
-    const param = fn.params?.[0] as Node | undefined;
-    const pattern = param?.type === "ObjectPattern" ? param : param?.type === "AssignmentPattern" ? param.left : null;
-    const locals = new Map<string, string>();
-    for (const property of (pattern?.properties ?? []) as Node[]) {
-      if (property.type === "Property" && property.key.type === "Identifier" && property.value.type === "Identifier") {
-        locals.set(property.key.name, property.value.name);
-      }
-    }
+  function transformDefinition(fn: Node, locals: Map<string, string>, imported = false) {
     const body = fn.body?.type === "BlockStatement" ? (fn.body.body as Node[]) : [];
 
     // use* の宣言は、定義関数の最上位で const に代入する。useRef には変数名を差し込む
@@ -211,6 +194,7 @@ export function transformStanza(code: string, file: string, relative: string, fa
       if (statement.type !== "ExpressionStatement") continue;
       const e = statement.expression as Node;
       if (e.type === "CallExpression" && e.callee.type === "Identifier" && e.callee.name === locals.get("html")) {
+        if (imported) edits.push({ start: e.start, end: e.start, text: "/* @__PURE__ */ " });
         const { whens, chooses } = checkConditions(e, relative, fail);
         // `束縛 && <X />` を when(束縛, <X />) にする。条件が束縛なら、実行中に出し入れする
         for (const logical of whens) {
@@ -241,10 +225,54 @@ export function transformStanza(code: string, file: string, relative: string, fa
         });
       }
       if (e.type === "TaggedTemplateExpression" && e.tag.type === "Identifier" && e.tag.name === locals.get("css")) {
-        edits.push({ start: e.start, end: e.end, text: desugarTagged(code, e) });
+        edits.push({ start: e.start, end: e.end, text: (imported ? "/* @__PURE__ */ " : "") + desugarTagged(code, e) });
       }
     }
+  }
+
+  walk(program, node => {
+    if (!isPageCall(node)) return;
+    const name = allowedPages.get(node);
+    if (!name) fail(`${relative}: Page(…) は最上位の const に直接代入します(export default Page(…) は可)`);
+    const fn = node.arguments[0] as Node | undefined;
+    if (!fn) fail(`${relative}: Page に定義関数がありません`);
+    edits.push({ start: fn.start, end: fn.start, text: `${JSON.stringify(`${relative}#${name}`)}, ` });
+
+    const param = fn.params?.[0] as Node | undefined;
+    const pattern = param?.type === "ObjectPattern" ? param : param?.type === "AssignmentPattern" ? param.left : null;
+    const locals = new Map<string, string>();
+    for (const property of (pattern?.properties ?? []) as Node[]) {
+      if (property.type === "Property" && property.key.type === "Identifier" && property.value.type === "Identifier") {
+        locals.set(property.key.name, property.value.name);
+      }
+    }
+    transformDefinition(fn, locals);
   });
+
+  let usesRegister = false;
+  if (isStanzaFile(file)) {
+    const statements = program.body as Node[];
+    const imports = new Map<string, string>();
+    for (const statement of statements) {
+      if (statement.type !== "ImportDeclaration" || statement.source.value !== "poetic/stanza" || statement.importKind === "type") continue;
+      for (const specifier of statement.specifiers as Node[]) {
+        if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") imports.set(specifier.imported.name, specifier.local.name);
+      }
+    }
+    const html = imports.get("html");
+    if (html) for (const statement of statements) {
+      const fn = statement.type === "ExportNamedDeclaration" ? statement.declaration as Node | undefined : statement;
+      if (fn?.type !== "FunctionDeclaration" || !fn.body || !/^[A-Z]/.test(fn.id?.name ?? "")) continue;
+      const registersHtml = (fn.body.body as Node[]).some(line =>
+        line.type === "ExpressionStatement" && line.expression.type === "CallExpression" && line.expression.callee.name === html);
+      if (!registersHtml) continue;
+      if (fn.params.length > 1 || fn.async || fn.generator) fail(`${relative}: 関数宣言のスタンザは同期関数にし、引数は props のみ受け取れます`);
+      transformDefinition(fn, imports, true);
+      const name = fn.id.name as string;
+      edits.push({ start: statement.end, end: statement.end, text: `\n${REGISTER}(${JSON.stringify(`${relative}#${name}`)}, ${name}, ${fn.params.length === 1});` });
+      usesRegister = true;
+    }
+  }
 
   // 同じ位置への挿入は、後に積んだものを内側にする(when( の内側に @__PURE__ の注釈が来るように)
   const order = new Map(edits.map((edit, i) => [edit, i]));
@@ -252,6 +280,7 @@ export function transformStanza(code: string, file: string, relative: string, fa
   let out = code;
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
   if (usesWhen) out = `import { when as ${WHEN}, choose as ${CHOOSE} } from "poetic/stanza/jsx-runtime";\n` + out;
+  if (usesRegister) out = `import { registerStanza as ${REGISTER} } from "poetic/stanza/jsx-runtime";\n` + out;
   return out;
 }
 
@@ -270,9 +299,12 @@ function desugarTagged(code: string, e: Node): string {
 }
 
 const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive"];
+const REGISTER = "__stanzaRegister";
 
-function isDefineCall(node: Node | null | undefined): node is Node {
-  return node?.type === "CallExpression" && node.callee?.type === "Identifier" && (node.callee.name === "Stanza" || node.callee.name === "Page");
+const isStanzaFile = (file: string) => /\.stanza\.[jt]sx$/.test(file);
+
+function isPageCall(node: Node | null | undefined): node is Node {
+  return node?.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "Page";
 }
 
 const WHEN = "__stanzaWhen";

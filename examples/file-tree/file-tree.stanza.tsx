@@ -1,4 +1,4 @@
-import { Stanza, type StanzaTools, type StanzaValue } from "poetic/stanza";
+import { useState, useEach, html, css, useDerive, type Props } from "poetic/stanza";
 import * as model from "./tree-model.ts";
 
 interface NodeProps {
@@ -10,8 +10,7 @@ interface NodeProps {
  * ツリーの 1 項目。自分の子の一覧に、自分自身を置く(再帰)。
  * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと置かない(`state.bind.open && <ul>…</ul>`)。
  */
-// 自分自身を html に置くので、型を書いておく(TypeScript が型を推論できない)
-export const TreeNode: StanzaValue<NodeProps> = Stanza(({ props, useState, useEach, html, css }: StanzaTools<NodeProps>) => {
+export function TreeNode(props: Props<NodeProps>): void {
   const item = props.bind.item;
   const [state, actions] = useState({ open: false }, { toggle: s => ({ open: !s.open }) });
   const children = useEach(props, p => p.item.children, child => child.path);
@@ -42,10 +41,10 @@ export const TreeNode: StanzaValue<NodeProps> = Stanza(({ props, useState, useEa
     :scope[data-kind="file"] > .line .name::before { content: "📄 "; }
     .children { list-style: none; margin: 0; padding-left: 18px; }
   `;
-});
+}
 
 /** ファイルツリー。木のデータと選択はここに置き、項目には行の項目として渡す。 */
-export const FileTree = Stanza(({ useState, useDerive, useEach, html, css }) => {
+export function FileTree(): void {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const top = useEach(state, model.tree, item => item.path);
@@ -69,4 +68,4 @@ export const FileTree = Stanza(({ useState, useDerive, useEach, html, css }) => 
     .tree { list-style: none; margin: 0; padding: 6px; border: 1px solid var(--border); border-radius: 8px; min-height: 120px; }
     .status { color: var(--muted); font-size: 13px; }
   `;
-});
+}

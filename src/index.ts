@@ -1,4 +1,5 @@
-// スタンザの公開 API。定義関数の中の道具は、Stanza / Page の引数で受け取る。
-export { Stanza, Page, Island, Slot, type IslandRef, type StanzaTools, type PageTools, type StanzaValue, type PageValue, type StateView,
+// スタンザの公開 API。
+export { Page, Island, Slot, type IslandRef, type PageTools, type PageValue, type StateView,
   type ElementHandle, type InputHandle, type TextFieldHandle, type SelectHandle, type DialogHandle, type RowsLive } from "./define.ts";
+export { useState, useRef, useEach, useDerive, html, css, connect, type PropsHandle as Props } from "./define.ts";
 export { Channel, bool, oneOf, px, type ChannelValue } from "./channel.ts";

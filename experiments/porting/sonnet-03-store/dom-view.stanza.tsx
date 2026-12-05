@@ -1,8 +1,8 @@
-import { Stanza } from "poetic/stanza";
+import { useState, html, css, connect } from "poetic/stanza";
 import { describeRoot } from "../../../examples/support.ts";
 
 /** 学習用:<html> に書かれた data-* と CSS 変数を表示する。 */
-export const DomView = Stanza(({ useState, html, css, connect }) => {
+export function DomView(): void {
   const [state, actions] = useState({ text: "" }, { show: (_, text: string) => ({ text }) });
 
   html(<pre class="dom-view">{state.bind.text}</pre>);
@@ -18,4 +18,4 @@ export const DomView = Stanza(({ useState, html, css, connect }) => {
     signal.addEventListener("abort", () => observer.disconnect(), { once: true });
     show();
   });
-});
+}
