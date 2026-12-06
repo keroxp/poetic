@@ -380,6 +380,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   if (node.island) return renderIsland(node, owner, options);
   const row = options.row;
   const binds: string[] = [];
+  checkRawText(node, owner);
   const only = node.children.length === 1 ? node.children[0] : undefined;
   let inner: string;
   if (only instanceof Binding) {
@@ -446,6 +447,20 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
     return open;
   }
   return `${open}${inner}</${node.tag}>`;
+}
+
+/**
+ * <style> と <script> の中身は書けない(style 属性と同じ安全策)。中身は HTML のエスケープが効かない生のテキストで、
+ * 値を束縛すると、閉じタグで要素を抜けられる。見た目は style 欄に、値はチャネルで、振る舞いは connect に書く。
+ * 中身のない <script src> や <link> は書ける。
+ */
+function checkRawText(node: ElementNode, owner: Def) {
+  if (node.tag !== "style" && node.tag !== "script") return;
+  const has = node.children.flat(Infinity as 1).some(c => c !== null && c !== undefined && typeof c !== "boolean" && c !== "");
+  if (!has) return;
+  throw new Error(node.tag === "style"
+    ? `${owner.id}: <style> の中身は書けません。見た目は style 欄(css\`…\`)に、変わる値はチャネルで CSS 変数に渡します`
+    : `${owner.id}: <script> の中身は書けません。振る舞いは connect に書きます(中身のない <script src> は書けます)`);
 }
 
 /**

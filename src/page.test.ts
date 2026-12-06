@@ -150,3 +150,17 @@ test("useName は衝突しない名前を返し、スタンザの大域の at-ru
   defOf(stanza(({ useName }) => { late = useName; return { view: html(jsx("p", {})) }; }));
   assert.throws(() => late("x"), /return した後に useName/);
 });
+
+test("<style> と <script> の中身は書けない(style 属性と同じ安全策)。中身のない <script src> は書ける", () => {
+  const withHead = (head: unknown) => page(({ useState }) => {
+    const [state] = useState({ css: ".a > b { color: red }" }, {});
+    void state;
+    return { view: html(jsx("html", { children: [jsx("head", { children: typeof head === "function" ? head(state) : head }), jsx("body", {})] })) };
+  });
+  assert.throws(() => renderPage(withHead((st: { bind: { css: unknown } }) => jsx("style", { children: st.bind.css }))), /<style> の中身は書けません/);
+  assert.throws(() => renderPage(withHead(jsx("style", { children: ".a { color: red }" }))), /<style> の中身は書けません/);
+  assert.throws(() => renderPage(withHead(jsx("script", { children: "alert(1)" }))), /<script> の中身は書けません.*connect/);
+  assert.match(renderPage(withHead(jsx("script", { type: "module", src: "/x.js" }))).html, /<script type="module" src="\/x.js"><\/script>/);
+  const S = stanza(() => ({ view: html(jsx("div", { children: jsx("style", { children: "p{}" }) })) }));
+  assert.throws(() => renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))), /<style> の中身は書けません/);
+});
