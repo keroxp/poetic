@@ -83,6 +83,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `props` | `stanza((_, props: Props<{ title: string }>) => …)` | 定義関数の第 2 引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
+| `useTask` | `const save = useTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 
 返す欄:
@@ -94,13 +95,40 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `connect` | `connect: ({ use, signal, unsafeElement }) => { … }` | ブラウザでの命令的な処理(8 章) |
 | `channels` | `channels: [layout.from(state, st => ({ … }))]` | ページだけ。ページの状態を共有チャネルに写す(7 章) |
 
-書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
+書く順序:ハンドル(`useState` → `useTask` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
+
+### 4.3 非同期の操作:`useTask`
+
+アクションは純粋な同期関数のままにし、保存・読み込み・IPC などの非同期の処理は `useTask` で宣言する。結果は `done` のアクションで状態に入れる。
+
+```tsx
+const [state, actions] = useState({ doc: null as Doc | null }, { loaded: (st, doc: Doc) => ({ ...st, doc }) });
+const load = useTask(async (id: string, { signal }) => fetchDoc(id, signal), { mode: "replace", done: actions.loaded });
+
+view: html(
+  <>
+    <button type="button" onClick={load.run.with(row.bind.id)}>開く</button>
+    <p hidden={load.bind.pending.not()}>読み込み中…</p>
+    <p hidden={load.bind.error.is(null)}>{load.bind.error}</p>
+  </>
+),
+```
+
+- `fn(arg, { signal })` は非同期の処理だけを書く。状態は書かない(読めもしない)。必要な値は引数で渡す(`save.run.with({ id: state.bind.id, text: state.bind.text })`)。
+- `done` に成功したときの結果を、`fail` に失敗の知らせ(文字列)を受け取る操作を渡す。自分のアクションか、受け取った関数(`.with` なし)。
+- `task.bind.pending`(実行中か)と `task.bind.error`(最後の失敗の知らせ、成功したら `null`)を束縛で読む。
+- 実行中にもう一度呼ばれたとき(`mode`、既定は `replace`):
+  - `replace`:前の実行の `signal` を中断し、結果を捨てて新しく始める。検索や文書の読み込み。
+  - `queue`:前の実行が終わってから順に行う。保存。
+  - `drop`:新しい呼び出しを捨てる。二重送信の防止。
+- スタンザが外れたら `signal` が中断され、結果は捨てられる。
+- `connect` では `use(task)` で `run(arg)`(終わったら解決する Promise)、`get`、`subscribe` を受け取る。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
 - **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `useState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`useState({ recording: false }, { start: () => ({ recording: true }) })`)。
 
-### 4.3 ハンドルの 2 つの顔
+### 4.4 ハンドルの 2 つの顔
 
 ハンドルは、定義関数の中では**宣言**として、`use` した後は**実体**として使う。
 
@@ -123,7 +151,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 - `href`、`src`、`action` などの URL 属性は、ビルド時も実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛もビルドエラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
-- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
 - **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。`x.bind.kind.is("doc")` で等しいか、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `useDerive` で値にする。

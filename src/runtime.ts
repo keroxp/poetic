@@ -135,6 +135,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
+  inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
@@ -195,6 +196,49 @@ function updateIfChanged(child: Instance) {
   update(child);
 }
 
+/**
+ * useTask の実行。状態(TaskStatus)を書き、終わったら done / fail の操作を呼ぶ。
+ * replace は前の実行を中断して結果を捨て、queue は前が終わるのを待ち、drop は実行中なら呼び出しを捨てる。
+ */
+function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown) => Promise<void> {
+  const cell = inst.states[task.state]!;
+  let running = 0;          // 実行中の数(queue で待っているものを含む)
+  let latest = 0;           // 最後に始めた実行の番号(replace で古い結果を捨てる)
+  let current: AbortController | undefined;
+  let tail: Promise<void> = Promise.resolve();
+  const set = (next: { pending: boolean; error: string | null }) => {
+    const prev = cell.get() as { pending: boolean; error: string | null };
+    if (prev.pending !== next.pending || prev.error !== next.error) cell.set(next);
+  };
+  const once = async (arg: unknown, id: number) => {
+    const controller = new AbortController();
+    if (task.mode === "replace") { current?.abort(); current = controller; }
+    const signal = AbortSignal.any([inst.signal, controller.signal]);
+    let result: unknown, failure: unknown, failed = false;
+    try { result = await task.fn(arg, { signal }); } catch (error) { failure = error; failed = true; }
+    running--;
+    const stale = inst.signal.aborted || signal.aborted || (task.mode === "replace" && id !== latest);
+    if (stale) { if (!inst.signal.aborted && running === 0) set({ pending: false, error: (cell.get() as { error: string | null }).error }); return; }
+    if (failed) {
+      const message = failure instanceof Error ? failure.message : String(failure);
+      set({ pending: running > 0, error: message });
+      if (task.fail) operation(inst, task.fail)(message);
+    } else {
+      set({ pending: running > 0, error: null });
+      if (task.done) operation(inst, task.done)(result);
+    }
+  };
+  return (arg?: unknown) => {
+    if (inst.signal.aborted) return Promise.resolve();
+    if (task.mode === "drop" && running > 0) return Promise.resolve();
+    const id = ++latest;
+    running++;
+    set({ pending: true, error: (cell.get() as { error: string | null }).error });
+    if (task.mode === "queue") { tail = tail.then(() => once(arg, id)); return tail; }
+    return once(arg, id);
+  };
+}
+
 /** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
@@ -216,7 +260,7 @@ function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | und
   for (const [name, need] of Object.entries(spec)) {
     if (need.action !== undefined || need.need !== undefined) {
       const action = operation(inst, need.action ?? `@${need.need}`);
-      deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
+      deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
     } else if (need.bind !== undefined) {
@@ -252,6 +296,11 @@ function useIn(inst: Instance, handle: unknown): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
+    case "task": {
+      const cell = inst.states[inst.def.tasks[info.index]!.state]!;
+      const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
+      return Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }) as never;
+    }
     case "derive": {
       const cell = inst.derived[info.index]!;
       return Object.freeze({
@@ -612,6 +661,15 @@ function valueAt(inst: Instance, el: Element, path: string): unknown {
   return applyTest(parsed, rawValueAt(inst, el, parsed.source, parsed.key, path));
 }
 
+/** 操作の引数の値。束縛の場所か、名前付きの値(argPath が "%7B" で始めて書いたもの) */
+function argValue(inst: Instance, el: Element, text: string): unknown {
+  if (!text.startsWith("%7B")) return valueAt(inst, el, text);
+  const spec = JSON.parse(decodeURIComponent(text)) as Record<string, { b?: string; v?: unknown }>;
+  const value: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(spec)) value[key] = entry.b !== undefined ? valueAt(inst, el, entry.b) : entry.v;
+  return value;
+}
+
 function rawValueAt(inst: Instance, el: Element, source: string, key: string | undefined, path: string): unknown {
   if (source === "n" && key !== undefined) {
     const dot = key.indexOf(".");
@@ -701,7 +759,7 @@ function delegate(signal: AbortSignal) {
         const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
         const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
         const action = operation(inst, name);
-        if (arg) action(valueAt(inst, el, arg));
+        if (arg) action(argValue(inst, el, arg));
         else action();
         return;
       }

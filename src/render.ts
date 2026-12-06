@@ -1,6 +1,6 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
-import { ActionRef, applyTest, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
+import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -356,9 +356,9 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
     const info = (value as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
     if (value instanceof ActionRef) {
       if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザのアクションを渡しています`);
-      if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
+      if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
       // 自分のアクションか、自分が受け取った依存の関数(そのまま子に渡す)
-      spec[name] = { [value.via]: value.name, ...(value.arg ? { arg: value.arg.path } : {}) };
+      spec[name] = { [value.via]: value.name, ...(value.arg ? { arg: argPath(value.arg) } : {}) };
     } else if (info?.kind === "state") {
       if (info.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザの状態を渡しています`);
       spec[name] = { state: info.index };
@@ -408,8 +408,8 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
     if (/^on[A-Z]/.test(name)) {
       if (!(value instanceof ActionRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルを渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
-      if (value.arg) valueOf(value.arg, owner, row);   // 束縛を使える場所かを確かめる
-      events.push(`${name.slice(2).toLowerCase()}:${value.target}${value.arg ? `=${value.arg.path}` : ""}`);
+      if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
+      events.push(`${name.slice(2).toLowerCase()}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
       continue;
     }
     if (name === "focus") {

@@ -105,18 +105,53 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
-  readonly arg: Binding | undefined;
+  readonly arg: ArgSpec | undefined;
   readonly via: "action" | "need";
-  constructor(owner: Def, name: string, arg?: Binding, via: "action" | "need" = "action") {
+  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" = "action") {
     this.owner = owner; this.name = name; this.arg = arg; this.via = via;
   }
-  /** 引数を 1 つ取る操作に、束縛した値を渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く */
-  with<T>(this: ActionRef<[T]>, arg: Binding<T>): ActionRef<[]> {
+  /**
+   * 引数を 1 つ取る操作に、値を渡す。値はイベントのときに引く。
+   * - 束縛:`onClick={actions.select.with(row.bind.id)}`
+   * - 名前付きの値:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}`。欄ごとに束縛か定数(文字列、数値、真偽値、null)を書き、
+   *   操作は 1 つのオブジェクトで受け取る(`open: (st, { id, mode }) => …`)。複数の値の要る操作はこの形にする
+   */
+  with<T>(this: ActionRef<[T]>, arg: Binding<T> | NamedArg<T>): ActionRef<[]> {
     if (this.arg) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう引数を渡しています`);
-    return new ActionRef(this.owner, this.name, arg, this.via);
+    if (!(arg instanceof Binding)) {
+      if (!arg || typeof arg !== "object" || Array.isArray(arg)) throw new TypeError(`${this.owner.id}: ${this.name}.with には束縛か、欄ごとの値のオブジェクトを渡します`);
+      for (const [key, value] of Object.entries(arg)) {
+        if (value instanceof Binding || value === null || ["string", "number", "boolean"].includes(typeof value)) continue;
+        throw new TypeError(`${this.owner.id}: ${this.name}.with の ${key} に書けるのは、束縛か、文字列・数値・真偽値・null です`);
+      }
+    }
+    return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via);
   }
   /** data-on と data-stanza-needs に書く名前。依存の関数は @ を付ける */
   get target() { return this.via === "need" ? `@${this.name}` : this.name; }
+}
+
+/** 名前付きの引数:欄ごとに、同じ型の束縛か定数。 */
+export type NamedArg<T> = T extends object
+  ? { readonly [K in keyof T]: Binding<T[K]> | Extract<T[K], string | number | boolean | null> }
+  : never;
+/** 操作に渡す引数:束縛か、欄ごとの束縛と定数 */
+export type ArgSpec = Binding | { readonly [key: string]: Binding | string | number | boolean | null };
+
+/** 引数に含まれる束縛(描くときに、使える場所かを確かめる) */
+export function argBindings(arg: ArgSpec): Binding[] {
+  return arg instanceof Binding ? [arg] : Object.values(arg).filter((v): v is Binding => v instanceof Binding);
+}
+
+/**
+ * data-on と data-stanza-needs に書く引数。束縛は場所("r0.id")のまま、名前付きの値は
+ * {"欄": {"b": 場所} | {"v": 定数}} の JSON を URI の形にする("%7B" で始まる。空白を含まない)。
+ */
+export function argPath(arg: ArgSpec): string {
+  if (arg instanceof Binding) return arg.path;
+  const spec: Record<string, { b: string } | { v: unknown }> = {};
+  for (const [key, value] of Object.entries(arg)) spec[key] = value instanceof Binding ? { b: value.path } : { v: value };
+  return encodeURIComponent(JSON.stringify(spec));
 }
 
 /** 要素への参照。tag はタグ名の文字列そのもので、JSX の ref はタグ名が一致する要素にしか付けられない。 */
@@ -196,6 +231,40 @@ export type StateHandle<S extends object> = Live<StateView<S>> & {
 type Rest<F> = F extends (state: any, ...args: infer A) => any ? A : never;
 export type ActionsLive<F> = { readonly [K in keyof F]: (...args: Rest<F[K]>) => void };
 export type ActionsHandle<F> = Live<ActionsLive<F>> & { readonly [K in keyof F]: ActionRef<Rest<F[K]>> };
+
+/** 非同期の操作の状態。ランタイムが書き、`task.bind.pending` などで読む */
+export interface TaskStatus {
+  /** 実行中か */
+  readonly pending: boolean;
+  /** 最後の実行が失敗したときの知らせ(成功したら null) */
+  readonly error: string | null;
+}
+/** 実行の引数。引数のない操作は run() */
+type TaskArgs<A> = [A] extends [void] ? [] : [A];
+/** connect で use(task) すると受け取る実体。run は終わったら(取り消された・捨てられたときも)解決する */
+export interface TaskLive<A> extends StateView<TaskStatus> {
+  run(...args: TaskArgs<A>): Promise<void>;
+}
+export type TaskHandle<A> = Live<TaskLive<A>> & {
+  readonly kind: "task";
+  readonly bind: { readonly [K in keyof TaskStatus]: Binding<TaskStatus[K]> };
+  /** マークアップに書く操作:`onClick={save.run}`、引数があれば `onClick={load.run.with(row.bind.id)}` */
+  readonly run: ActionRef<TaskArgs<A>>;
+};
+/**
+ * 実行中にもう一度呼ばれたとき:
+ * - replace:前の実行を取り消し(signal を中断し、結果を捨てる)、新しく始める。検索や文書の読み込み
+ * - queue:前の実行が終わってから始める。保存の待ち行列
+ * - drop:新しい呼び出しを捨てる。二重送信の防止
+ */
+export type TaskMode = "replace" | "queue" | "drop";
+export interface TaskOptions<R> {
+  mode?: TaskMode;
+  /** 成功したら、結果をこの操作に渡す(自分のアクションか、受け取った関数) */
+  done?: ActionRef<[R]>;
+  /** 失敗したら、知らせ(文字列)をこの操作に渡す */
+  fail?: ActionRef<[string]>;
+}
 
 type Tag = keyof HTMLElementTagNameMap;
 
@@ -363,6 +432,12 @@ export interface StanzaTools {
    * スタンザの style にこれらを書くときは、useName の名前を使う(直書きはビルドエラー)。名前は CSS のためのもので、状態の保存などには使わない。
    */
   useName(label: string): string;
+  /**
+   * 非同期の操作を宣言する。fn は非同期の処理(保存、読み込み、IPC)で、結果は done の操作で状態に入れる。
+   * 状態を変えるのはアクションだけなので、fn は状態を書かない。実行中か・失敗かは `task.bind.pending` / `task.bind.error` で読む。
+   * 同時に呼ばれたときの扱いは mode(既定は replace)。スタンザが外れたら signal が中断される。
+   */
+  useTask<A = void, R = void>(fn: (arg: A, context: { signal: AbortSignal }) => Promise<R> | R, options?: TaskOptions<R>): TaskHandle<A>;
 }
 
 declare const STYLE: unique symbol;
@@ -438,6 +513,8 @@ export interface Def {
   css: string[];
   /** useName が返した名前。大域の at-rule に使ってよい名前 */
   names: string[];
+  /** useTask の宣言。state は状態(TaskStatus)の番号。操作の名前は $task<番号> */
+  tasks: { state: number; fn: (arg: any, context: { signal: AbortSignal }) => unknown; mode: TaskMode; done?: string; fail?: string }[];
   connects: ((tools: ConnectTools) => void)[];
   sealed: boolean;
 }
@@ -487,7 +564,8 @@ export type HandleInfo =
   | { kind: "ref"; owner: Def; name: string }
   | { kind: "needs"; owner: Def }
   | { kind: "each"; owner: Def; index: number }
-  | { kind: "derive"; owner: Def; index: number };
+  | { kind: "derive"; owner: Def; index: number }
+  | { kind: "task"; owner: Def; index: number };
 
 
 function createProps(def: Def): PropsHandle<unknown> {
@@ -577,7 +655,30 @@ function createTools(def: Def) {
     return name;
   }
 
-  return { useState, useRef, useEach, useDerive, useName } as unknown as StanzaTools;
+  function useTask(fn: (arg: unknown, context: { signal: AbortSignal }) => unknown, options: TaskOptions<unknown> = {}) {
+    guard(def, "useTask");
+    if (typeof fn !== "function") throw new TypeError(`${def.id}: useTask には非同期の関数を渡します(useTask(async (arg, { signal }) => …))`);
+    const mode = options.mode ?? "replace";
+    if (!["replace", "queue", "drop"].includes(mode)) throw new TypeError(`${def.id}: useTask の mode は replace、queue、drop のどれかです`);
+    const target = (ref: unknown, name: string) => {
+      if (ref === undefined) return undefined;
+      if (!(ref instanceof ActionRef) || ref.owner !== def || ref.arg) throw new TypeError(`${def.id}: useTask の ${name} には自分のアクションか、受け取った関数を渡します(.with なし)`);
+      return ref.target;
+    };
+    const initial: TaskStatus = { pending: false, error: null };
+    const state = def.states.push({ initial }) - 1;
+    const index = def.tasks.push({ state, fn, mode, done: target(options.done, "done"), fail: target(options.fail, "fail") }) - 1;
+    const bind = new Proxy({}, {
+      get: (_, key) => {
+        if (typeof key !== "string") return undefined;
+        if (!(key in initial)) throw new TypeError(`${def.id}: 非同期の操作の状態に ${key} はありません(pending、error)`);
+        return new Binding(def, String(state), key);
+      },
+    });
+    return { kind: "task", bind, run: new ActionRef(def, `$task${index}`), [HANDLE]: { kind: "task", owner: def, index } };
+  }
+
+  return { useState, useRef, useEach, useDerive, useName, useTask } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -617,7 +718,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], connects: [], sealed: false,
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], sealed: false,
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collectDefs, css, defOf, html, page, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
+import { ActionRef, collectDefs, css, defOf, html, page, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
 import { oneOf, Channel } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
 import { renderPage } from "./render.ts";
@@ -163,4 +163,67 @@ test("<style> と <script> の中身は書けない(style 属性と同じ安全�
   assert.match(renderPage(withHead(jsx("script", { type: "module", src: "/x.js" }))).html, /<script type="module" src="\/x.js"><\/script>/);
   const S = stanza(() => ({ view: html(jsx("div", { children: jsx("style", { children: "p{}" }) })) }));
   assert.throws(() => renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))), /<style> の中身は書けません/);
+});
+
+test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-on に書き出す", () => {
+  const S = stanza(({ useState }) => {
+    const [state, actions] = useState({ id: "a", mode: "pin" as "pin" | "preview" }, {
+      open: (st, arg: { id: string; mode: "pin" | "preview"; count?: number }) => ({ ...st, id: arg.id, mode: arg.mode }),
+    });
+    return { view: html(jsx("button", { onClick: actions.open.with({ id: state.bind.id, mode: "preview", count: 2 }) })) };
+  });
+  const out = renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))).html;
+  const encoded = /data-on="click:open=([^"]+)"/.exec(out)![1]!;
+  assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { id: { b: "0.id" }, mode: { v: "preview" }, count: { v: 2 } });
+  assert.ok(!/\s/.test(encoded));
+
+  assert.throws(() => defOf(stanza(({ useState }) => {
+    const [, actions] = useState({}, { go: (st, _: { x: object }) => st });
+    return { view: html(jsx("button", { onClick: actions.go.with({ x: {} as never }) })) };
+  })), /書けるのは、束縛か、文字列・数値・真偽値・null/);
+
+  stanza(({ useState }) => {
+    const [, actions] = useState({ n: 1 }, { go: (st, _: { id: string }) => st });
+    // @ts-expect-error 欄の型が違う
+    void actions.go.with({ id: 1 });
+    // @ts-expect-error ない欄
+    void actions.go.with({ id: "a", extra: 1 });
+    return { view: html(jsx("p", {})) };
+  });
+});
+
+test("useTask は操作と状態(pending、error)を宣言し、マークアップに書ける", () => {
+  const S = stanza(({ useState, useTask }) => {
+    const [state, actions] = useState({ body: "", id: "a" }, { loaded: (st, body: string) => ({ ...st, body }) });
+    const load = useTask(async (id: string) => `body of ${id}`, { mode: "replace", done: actions.loaded });
+    const send = useTask(async () => 1, { mode: "drop" });
+    return { view: html(jsx("div", { children: [
+      jsx("button", { onClick: load.run.with(state.bind.id), disabled: load.bind.pending }),
+      jsx("button", { onClick: send.run }),
+      jsx("p", { children: load.bind.error }),
+    ] })) };
+  });
+  const out = renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))).html;
+  assert.match(out, /data-on="click:\$task1"/);
+  assert.match(out, /data-bind="disabled:1\.pending"/);
+  assert.equal(defOf(S).tasks.length, 2);
+  assert.equal(defOf(S).tasks[0]!.done, "loaded");
+
+  assert.throws(() => defOf(stanza(({ useTask }) => { useTask(async () => 1, { mode: "later" as never }); return { view: html(jsx("p", {})) }; })), /mode は replace、queue、drop/);
+  assert.throws(() => defOf(stanza(({ useState, useTask }) => {
+    const [state, actions] = useState({ id: "a" }, { loaded: (st, _: string) => st });
+    useTask(async () => "x", { done: actions.loaded.with(state.bind.id) as never });
+    return { view: html(jsx("p", {})) };
+  })), /自分のアクションか、受け取った関数/);
+
+  stanza(({ useState, useTask }) => {
+    const [, actions] = useState({ n: 0 }, { set: (st, n: number) => ({ n }) });
+    // @ts-expect-error done の引数の型が結果と違う
+    useTask(async () => "x", { done: actions.set });
+    const t = useTask(async (id: string) => id);
+    // @ts-expect-error 引数の要る操作は、そのままでは引数なしの操作にならない(.with が要る)
+    const bare: ActionRef<[]> = t.run;
+    void bare;
+    return { view: html(jsx("p", {})) };
+  });
 });
