@@ -124,10 +124,28 @@ PoC 1 のサンプルは、根をクラスで指していた箇所(`.sidebar`、
 
 サブエージェントの 2 つの移植は、どちらも根の要素をクラスで指し、Sonnet は `body` もスタンザに書いていた。今の規則なら、どちらもビルドエラーで止まる(書き直しはしていない)。
 
+### `@` で始まる文の検証(Chrome 156)
+
+`@scope (…) to (…) { … }` の中に at-rule を置いて、CSSOM と描画を確かめた。
+
+| 書き方 | 置けるか | スコープされるか |
+|---|---|---|
+| `@media`、`@supports`、`@container`、`@layer`(ブロック形)、入れ子の `@scope` | 置ける。中のセレクタには `@scope` が掛かる | **される**(`:scope` も効く) |
+| `.a { @media (…) { … } }`(入れ子の条件) | 置ける | される |
+| `@keyframes` | 置ける(`CSSKeyframesRule` として残る) | **されない。大域。**スコープの外の要素も、他のスタンザの子も同じ名前で使える |
+| `@property` | 置ける | **大域。**スコープの外でも登録された型で解決される |
+| `@font-face` | 置ける | **大域。**`document.fonts` に載り、外でも使える |
+
+- 名前の衝突は大域のまま:2 つのスタンザが同じ名前の `@keyframes` を書くと、**後に読んだほうが両方に効く**(確認:x の `clash` が y の定義で動いた)。`@property` も同じで、後の `initial-value` が全体に効く。
+- lightningcss(Vite のビルド)は、これらを `@scope` の中に置いたまま壊さずに出力した(`@media (min-width)` は `(width >= …)` に書き換わる)。
+- 現在の検査(`checkSubjects`、`guardRootSubjects`)は `@` で始まる前置きを飛ばし、その中身のセレクタだけを見る。`@media { html { … } }` は止まり、`@media { :scope { … } }` は通る。`@keyframes` の `from` / `to` / `50%` は `:scope` を含まないのでそのまま通る。**ただし名前の衝突は検査していない。**
+
+つまり「置けるが、`@keyframes` / `@property` / `@font-face` は `@scope` で閉じない」。`@scope` で閉じたい前提(D13)に穴がある。
+
 ### 未決
 
-- `@keyframes`、`@font-face`、`@property` を `@scope` の中に置けるか、置いたら大域になるか。プラグインが外に出して名前に接頭辞を付ける必要があるか。
-- Firefox の対応した版の確認。
+- **`@keyframes`、`@property`、`@font-face` の名前の衝突:決めた。**ビルドで書き換えず、道具 `useName(label)` が `label-<通し番号>` を返し、`css` に埋め込む(`@keyframes ${spin} { … }`)。スタンザの style に直書きの名前があればビルドエラー(`checkGlobalNames`、コメントは見ない)。ページは直書きしてよい。通し番号は定義関数が動く順にプロセスで振る(スタンザの ID とは別)ので、名前は CSS 専用で、`connect` や保存のキーには使わない。
+- Firefox の対応した版の確認(今回は Chrome のみ)。
 - セレクタに長い ID が入る。本番では短いハッシュにする。
 - 検査は入れ子の CSS(`.a { .b { … } }`)を見ていない。
 
