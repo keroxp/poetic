@@ -1,10 +1,10 @@
-import { page, html, css, Mount } from "poetic";
+import { folio, html, css } from "poetic";
 import { Note } from "./rich-text.stanza.tsx";
 
-export default page(() => {
+export const App = folio(() => {
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>リッチテキストの欄:島(Island)</h1>
           <p>本文は contenteditable の島に置き、構造はブラウザが作る。ランタイムは島の中を描かず、見張りもしない。<a href="/index.html">一覧へ</a></p>
@@ -16,7 +16,7 @@ export default page(() => {
             保存した本文だけが状態に入り、localStorage に書かれます。編集欄を閉じると未保存の変更は捨てられ、開き直すと保存した本文から始まります。
           </p>
         </main>
-      </Mount>
+      </body>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

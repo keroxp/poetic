@@ -8,9 +8,9 @@
 </head>
 <body>
   <script type="module">
-    import { boot } from "poetic";
-    import page from "./index.page.tsx";
-    boot(page);
+    import { createRoot } from "poetic";
+    import { App } from "./app.folio.tsx";
+    createRoot(document.body, App);
   </script>
 </body>
 </html>

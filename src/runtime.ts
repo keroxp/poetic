@@ -1,16 +1,16 @@
 /// <reference types="vite/client" />
 /// <reference path="./trusted-types.d.ts" />
 // ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
-// - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
+// - createRoot(el, App):文書に 1 つのルート(シングルトン)。既存の <html> / <body> を根として引き継ぎ、<Attach to> にスタンザを置く
 // - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
 // 要素は定義ごとに 1 回だけ createElement で作り(render.ts の toDOM)、インスタンスは cloneNode で複製して置く。HTML は解析しない。
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
-import { renderPage, renderStanza, toDOM, type Rendered } from "./render.ts";
+import { renderFolio, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -34,16 +34,49 @@ interface Instance {
   derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
   /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
+  /** useStore したストアの実体(番号は def.stores と同じ) */
+  stores: StoreEntry[];
   stop(): void;
 }
 
 const instances = new WeakMap<Element, Instance>();
 
+/** 提供されたストアの実体:読むだけの状態と、呼べるアクション */
+interface StoreEntry {
+  get(): object;
+  subscribe(listener: (state: object) => void, options?: { signal?: AbortSignal }): () => void;
+  actions: Readonly<Record<string, (...args: unknown[]) => void>>;
+  /** 提供した側(エラーの文面に使う) */
+  by: string;
+}
+/** 文書に提供されたストア(契約 → 実体)。ストアごとに 1 つ */
+const provided = new Map<StoreContract, StoreEntry>();
+
+function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
+  const current = provided.get(store);
+  if (current) throw new Error(`ストア ${store.name} はもう提供されています(${current.by})。ストアは文書に 1 つです`);
+  provided.set(store, entry);
+  signal.addEventListener("abort", () => { if (provided.get(store) === entry) provided.delete(store); }, { once: true });
+}
+
+/**
+ * フォリオを書かずに、既存のコードがストアを提供する(導入の初期)。状態は get / subscribe(LiveValue と同じ形)、
+ * アクションは契約の名前ごとの関数。後でフォリオの stores 欄に移せば、useStore する側は変わらない。戻り値で提供をやめる
+ */
+export function provideStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>, state: LiveValue<S>, actions: A): () => void {
+  const own = new AbortController();
+  provide(store as StoreContract, { get: state.get, subscribe: state.subscribe as StoreEntry["subscribe"], actions: Object.freeze({ ...actions }) as StoreEntry["actions"], by: "provideStore" }, AbortSignal.any([app.signal, own.signal]));
+  return () => own.abort();
+}
+
 /** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
 const defs = new Map<string, Def>();
 /** 文書全体の後片付け(イベントの委譲、見張り) */
 const app = new AbortController();
-let booted = false;
+/** createRoot で引き継いだ根の要素(文書に 1 つ) */
+let rootElement: Element | null = null;
+/** ルートが <Attach> に足したノード。ルートの根の中で、見張るのはこの中だけ */
+let rootPlaced: Node[] = [];
 let watching = false;
 
 function ensureWatch() {
@@ -77,30 +110,61 @@ function install(rendered: Rendered) {
   }
 }
 
+export interface RootHandle {
+  /** 引き継いだ根の要素(<html> / <body>) */
+  readonly element: Element;
+  /** 止めて、<Attach> に置いたスタンザを外す(根の要素と静的な DOM はそのまま) */
+  stop(): void;
+}
+
 /**
- * ページ(シングルトン)を起動する。<html> を根にし、チャネルを書き、view の <Mount target> にスタンザを置く。
- * 文書に 1 回だけ呼べる。
+ * ルート(文書に 1 つのシングルトン)を作る。el は既存の <html> か <body> で、App の根と同じタグにする。
+ * 根の要素は作らずに引き継ぎ、view の根の直下の子を根の末尾に、<Attach to> の子をその要素に足す。それ以外の DOM は管理しない。
+ * App のチャネルは <html> に書く。
  */
-export function boot(page: Root) {
-  const def = defOf(page, false);
-  if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
-  if (booted) throw new Error("ページは文書に 1 つです。boot は 1 回だけ呼べます");
-  booted = true;
+export function createRoot(el: Element, App: FolioComponent): RootHandle {
+  const def = defOf(App);
+  if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
+  if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には mount で置きます");
+  const tag = rootTag(def);
+  if (el.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(渡されたのは <${el.localName}>)`);
   ensureWatch();
-  const rendered = renderPage(page, defs);
-  install(rendered);
-  const root = document.documentElement;
-  for (const { target, nodes } of rendered.mounts) {
-    const found = document.querySelectorAll(target);
-    if (found.length !== 1) throw new Error(`${def.id}: Mount の target「${target}」に当たる要素が ${found.length} 個あります(1 つにします)`);
-    const fragment = toDOM(nodes);
-    listenFor(fragment);
-    found[0]!.append(fragment);
+  const rendered = renderFolio(App, defs);
+  // 子孫が useStore するストアを、フォリオ(か、先に provideStore したもの)が提供しているか
+  const offered = new Set(def.provides.map(p => p.store));
+  for (const d of defs.values()) {
+    for (const store of d.stores) {
+      if (!offered.has(store) && !provided.has(store)) throw new Error(`${d.id}: ストア ${store.name} を使っていますが、フォリオ ${def.id} が提供していません。stores に ${store.name}.from(state, actions) を書きます`);
+    }
   }
-  root.setAttribute("data-stanza", def.id);
+  const targets = rendered.mounts.map(({ target }) => {
+    // 空なら根そのもの(根の直下の子)。to は根の中の要素か、根そのもの(<Attach to="body">)
+    const found = target === "" || el.matches(target) ? [el] : [...el.querySelectorAll(target)];
+    if (found.length !== 1) throw new Error(`${def.id}: Attach の to「${target}」に当たる要素が <${tag}> の中に ${found.length} 個あります(1 つにします)`);
+    return found[0]!;
+  });
+  rootElement = el;
+  install(rendered);
+  const placed: Node[] = [];
+  rootPlaced = placed;
+  runtimeWrite(() => {
+    rendered.mounts.forEach(({ nodes }, i) => {
+      const fragment = toDOM(nodes);
+      listenFor(fragment);
+      placed.push(...fragment.childNodes);
+      targets[i]!.append(fragment);
+    });
+    el.setAttribute("data-stanza", def.id);
+  });
   const own = new AbortController();
-  start(def, root, AbortSignal.any([app.signal, own.signal]), undefined);
-  return { stop: () => own.abort() };
+  start(def, el, AbortSignal.any([app.signal, own.signal]), undefined);
+  own.signal.addEventListener("abort", () => runtimeWrite(() => {
+    for (const node of placed) (node as ChildNode).remove();
+    el.removeAttribute("data-stanza");
+    rootElement = null;
+    rootPlaced = [];
+  }), { once: true });
+  return { element: el, stop: () => own.abort() };
 }
 
 /** 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形) */
@@ -134,7 +198,7 @@ const mountTemplates = new Map<Def, DocumentFragment>();
  */
 export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N> = {}): Mounted {
   const def = defOf(stanza, false);
-  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです");
+  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
   ensureWatch();
   collectDefs(def, defs);
   let template = mountTemplates.get(def);
@@ -167,7 +231,9 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, opti
   } else if (Object.keys(props).length) {
     throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
   }
-  inst = start(def, root, signal, deps);
+  // 起動に失敗したら(ストアが提供されていない、など)、足した要素を外して投げ直す
+  try { inst = start(def, root, signal, deps); }
+  catch (error) { own.abort(); runtimeWrite(() => root.remove()); throw error; }
   signal.addEventListener("abort", () => root.remove(), { once: true });
   return { element: root, stop: () => own.abort() };
 }
@@ -250,6 +316,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     states: [], actions: [], children: new Map(), rows: [], attached: new Map(),
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
+    stores: [],
     stop: () => own.abort(),
   };
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
@@ -259,6 +326,18 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   });
   inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
+  // フォリオが提供するストア(子が起動する前に)
+  for (const p of def.provides) {
+    const cell = inst.states[p.state]!;
+    provide(p.store, { get: cell.get, subscribe: cell.subscribe as StoreEntry["subscribe"], actions: Object.freeze(inst.actions[p.actions]!), by: `フォリオ ${def.id}` }, inst.signal);
+  }
+  // useStore したストア。変わったら描き直す
+  inst.stores = def.stores.map(store => {
+    const entry = provided.get(store);
+    if (!entry) throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書くか、provideStore で提供します`);
+    entry.subscribe(() => update(inst), { signal: inst.signal });
+    return entry;
+  });
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
@@ -290,7 +369,7 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => placementOwner(el) === root);
 }
 
-interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; bind?: string; value?: unknown }
+interface NeedSpec { action?: string; need?: string; store?: string; arg?: string; state?: number; bind?: string; value?: unknown }
 
 /** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。要素ごとに覚える。 */
 const boundCache = new WeakMap<Element, string[]>();
@@ -361,10 +440,14 @@ function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown)
   };
 }
 
-/** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
+/** 操作の名前から関数を引く。@ で始まるなら置き場所で受け取った依存の関数、^ で始まるならストアのアクション("^番号.名前")。 */
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
   if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
+  else if (target.startsWith("^")) {
+    const dot = target.indexOf(".");
+    fn = inst.stores[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
+  }
   else fn = inst.actions.map(a => a[target]).find(Boolean);
   if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
   return fn as (...args: unknown[]) => void;
@@ -380,8 +463,8 @@ function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | und
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of Object.entries(spec)) {
-    if (need.action !== undefined || need.need !== undefined) {
-      const action = operation(inst, need.action ?? `@${need.need}`);
+    if (need.action !== undefined || need.need !== undefined || need.store !== undefined) {
+      const action = operation(inst, need.action ?? (need.need !== undefined ? `@${need.need}` : `^${need.store}`));
       deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
@@ -418,6 +501,10 @@ function useIn(inst: Instance, handle: unknown): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
+    case "store": {
+      const entry = inst.stores[info.index]!;
+      return Object.freeze({ get: entry.get, subscribe: entry.subscribe, actions: entry.actions }) as never;
+    }
     case "task": {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;
       const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
@@ -614,6 +701,7 @@ function shallowEqual(a: object, b: object): boolean {
 /** 一覧と派生の値の出どころの、いまの値。 */
 function sourceAt(inst: Instance, source: Source): object {
   if (typeof source === "number") return inst.states[source]!.get();
+  if (source !== "needs") return inst.stores[Number(source.slice(1))]!.get();
   return inst.deps ?? {};
 }
 
@@ -628,9 +716,13 @@ function flushFocus() {
   }
 }
 
-/** チャネルの値を、ルートの根(<html>)に書く。 */
+/** チャネルの値を <html> に書く(ルートの根が <body> でも。チャネルのセレクタは :root を見る)。 */
+/** チャネルが <html> に書く属性の名前(見張りは、これだけを持ち主の書き込みとして見る) */
+const channelAttrs = new Set<string>();
+
 function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, value: unknown) {
   const slot = channel.slot(key);
+  if (slot.target === "attr") channelAttrs.add(slot.name);
   const text = channel.shape[key]!.format(value);
   if (slot.target === "attr") root.setAttribute(slot.name, text);
   else (root as HTMLElement).style.setProperty(slot.name, text);
@@ -798,6 +890,7 @@ function rawValueAt(inst: Instance, el: Element, source: string, key: string | u
     const value = inst.deps?.[dot < 0 ? key : key.slice(0, dot)];
     return dot < 0 ? value : dig(value, key.slice(dot + 1));
   }
+  if (source.startsWith("s")) return dig(inst.stores[Number(source.slice(1))]!.get(), key);
   if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
   if (source.startsWith("r")) {
     const row = el.closest("[data-key]");
@@ -814,7 +907,7 @@ function render(inst: Instance) {
   for (const write of inst.def.writes) {
     const values = write.map(inst.states[write.state]!.get());
     for (const key of Object.keys(write.channel.shape)) {
-      writeSlot(inst.root, write.channel, key, values[key]);
+      writeSlot(document.documentElement, write.channel, key, values[key]);
     }
   }
   for (const el of owned(inst.root, "[data-bind]")) {
@@ -940,12 +1033,20 @@ function report(records: MutationRecord[]) {
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
-    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ページの根(<html>)が持つのは属性だけ
+    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ルートの根(<html> / <body>)の中で
+    // ルートが持つのは <Attach> に置いたスタンザだけで、静的な部分は見ない。<html> の属性はチャネルが書く
+    if (record.type === "attributes" && target === document.documentElement && target !== rootElement) {
+      if (rootElement && channelAttrs.has(record.attributeName!)) report1(rootElement.getAttribute("data-stanza")!, record, target);
+      continue;
+    }
     const host = target.closest("[data-stanza]");
-    if (!host || (host === document.documentElement && !(record.type === "attributes" && target === host))) continue;
-    const id = host.getAttribute("data-stanza")!;
-    violations[id] = (violations[id] ?? 0) + 1;
-    const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
-    console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
+    if (!host || (host === rootElement && !rootPlaced.some(node => node.contains(target)))) continue;
+    report1(host.getAttribute("data-stanza")!, record, target);
   }
+}
+
+function report1(id: string, record: MutationRecord, target: Element) {
+  violations[id] = (violations[id] ?? 0) + 1;
+  const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
+  console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
 }

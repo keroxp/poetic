@@ -1,17 +1,17 @@
-import { page, html, css, Mount } from "poetic";
+import { folio, html, css } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import * as model from "./sidebar-model.ts";
 import { Sidebar, Toolbar } from "./sidebar.stanza.tsx";
 
-export default page(({ useState, useDerive }) => {
+export const App = folio(({ useState, useDerive }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const layout = useDerive(state, st => st.layout);
 
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>サイドバー</h1>
           <p>ページが開閉と幅を持ち、チャネルを通して CSS に渡します。<a href="/index.html">一覧へ</a></p>
@@ -30,18 +30,18 @@ export default page(({ useState, useDerive }) => {
           <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
         </main>
         <DomView />
-      </Mount>
+      </body>
     ),
     style: css`
-      body {
+      :scope {
         --left-size: ${sidebarChannel.var("width")};
         display: grid;
         grid-template-columns: var(--left-size) 1fr;
         grid-template-rows: auto 1fr auto;
         height: 100vh;
       }
-      ${sidebarChannel.is("open", false)} body { --left-size: 0px; }
-      ${sidebarChannel.is("resizing", true)} body { cursor: col-resize; user-select: none; }
+      ${sidebarChannel.is("open", false)} { --left-size: 0px; }
+      ${sidebarChannel.is("resizing", true)} { cursor: col-resize; user-select: none; }
       ${sidebarChannel.is("open", false)} .main-title::before { content: "(サイドバーは閉じています) "; color: var(--muted); }
       .sample-header { grid-column: 1 / -1; }
       main { padding: 12px 16px; overflow: auto; }

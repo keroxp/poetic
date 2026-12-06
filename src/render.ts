@@ -1,7 +1,7 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
-import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
-import type { Child, EachNode, ElementNode, MountNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
+import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, ROOT_TAGS, type Def, type FolioComponent, type HandleInfo, type Source } from "./define.ts";
+import type { Child, EachNode, ElementNode, AttachNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -78,7 +78,7 @@ interface Context {
 
 /** 描いた結果。ブラウザのランタイムが、置き場所に足し、テンプレートと CSS を文書に入れる。 */
 export interface Rendered {
-  /** ページの置き場所ごとの中身(<Mount target> の順) */
+  /** 置き場所ごとの中身。target が空なら根そのもの(ルートの直下の子、スタンザ 1 つを描いたときの根)、ほかは <Attach to> の順 */
   mounts: { target: string; nodes: OutNode[] }[];
   /** 一覧の行に置くスタンザのテンプレート(ID → 根の要素)。<template data-stanza-template> として文書に入れる */
   templates: Map<string, OutNode>;
@@ -86,7 +86,7 @@ export interface Rendered {
   styles: { id: string; css: string }[];
   /** styles をつないだもの */
   css: string;
-  /** ページのチャネルの初期値(<html> の属性と CSS 変数) */
+  /** フォリオのチャネルの初期値(<html> の属性と CSS 変数) */
   rootAttrs: Map<string, string>;
   rootVars: Map<string, string>;
 }
@@ -101,22 +101,28 @@ function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
 }
 
 /**
- * ページ(シングルトン)を描く。ページは <html> を根にし、view の <Mount target> ごとに、子のマークアップを作る。
- * ID は ids に続けて振る(ブラウザのランタイムは、mount で先に振った ID を渡す)。
+ * フォリオ(根が <html> / <body>)を描く。根の要素は既存のものを引き継ぐので作らず、
+ * 直下の子(根の末尾に足す)と、<Attach to> ごとの子のマークアップを作る。ID は ids に続けて振る(ブラウザのランタイムは、mount で先に振った ID を渡す)。
  */
-export function renderPage(page: Root, ids?: Map<string, Def>): Rendered {
-  const def = defOf(page, false);
-  if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
+export function renderFolio(root: FolioComponent, ids?: Map<string, Def>): Rendered {
+  const def = defOf(root);
+  if (def.kind !== "folio") throw new Error(`${def.id}: フォリオではありません。folio(…) で定義します`);
   collectDefs(def, ids);
   const ctx = newContext();
   visitDef(def, ctx);
   writeRootValues(def, ctx);
-  const nodes = (Array.isArray(def.tree) ? (def.tree as Child[]).flat(Infinity as 1) : [def.tree]) as Child[];
-  const mounts = nodes.filter((n): n is MountNode => typeof n === "object" && n !== null && (n as MountNode).kind === "mount").map(node => ({
-    target: node.target,
-    nodes: renderChildren(node.children, def, ctx, undefined),
-  }));
+  const children = (rootElement(def)!.children as Child[]).flat(Infinity as 1) as Child[];
+  const isAttach = (n: Child): n is AttachNode => typeof n === "object" && n !== null && (n as AttachNode).kind === "attach";
+  // 根の直下の、Attach でない子は、根そのものの末尾に足す(target は空)
+  const direct = children.filter(n => !isAttach(n) && !(typeof n === "string" && n.trim() === ""));
+  const mounts: Rendered["mounts"] = direct.length ? [{ target: "", nodes: renderChildren(direct, def, ctx, undefined) }] : [];
+  for (const node of children.filter(isAttach)) mounts.push({ target: node.to, nodes: renderChildren(node.children, def, ctx, undefined) });
   return finish(ctx, mounts);
+}
+
+/** フォリオの根のタグ(html / body) */
+export function rootTag(def: Def): string {
+  return rootElement(def)!.tag;
 }
 
 /**
@@ -124,7 +130,7 @@ export function renderPage(page: Root, ids?: Map<string, Def>): Rendered {
  * インスタンスはこれを複製して、最初の描画で状態と props の値に揃える。ID は先に振っておく。
  */
 export function renderStanza(def: Def): Rendered {
-  if (def.kind !== "stanza") throw new Error(`${def.id}: mount できるのはスタンザです`);
+  if (def.kind !== "stanza") throw new Error(`${def.id}: フォリオは mount できません。createRoot に渡します`);
   const ctx = newContext();
   visitDef(def, ctx);
   ctx.templating++;
@@ -137,7 +143,7 @@ function visitDef(def: Def, ctx: Context) {
   if (!ctx.css.includes(def)) ctx.css.push(def);
 }
 
-/** Page のチャネルの初期値。 */
+/** フォリオのチャネルの初期値。 */
 function writeRootValues(def: Def, ctx: Context) {
   for (const write of def.writes) {
     const values = write.map(def.states[write.state]!.initial);
@@ -159,8 +165,8 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
   if (typeof child === "string" || typeof child === "number") return [textNode(String(child))];
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
-  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | MountNode;
-  if (node.kind === "mount") throw new Error(`${owner.id}: Mount はページの view の一番上にだけ書けます`);
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | AttachNode;
+  if (node.kind === "attach") throw new Error(`${owner.id}: Attach はフォリオの根(<html> / <body>)の直下にだけ書けます`);
   if (node.kind === "slot") return [renderSlot(node, owner, ctx)];
   if (node.kind === "place") {
     if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
@@ -185,6 +191,7 @@ function withNeeds<T>(def: Def, values: Record<string, { value: unknown } | null
 /** 一覧と派生の値の出どころの、ビルド時の値。null はテンプレートを描いているとき。 */
 function sourceValue(owner: Def, source: Source): object | null {
   if (typeof source === "number") return owner.states[source]!.initial;
+  if (source !== "needs") return null;   // ストアの値は実行時に決まる(最初の描画で書く)
   const entry = needStack.findLast(e => e.def === owner);
   if (!entry?.values) return null;
   const values: Record<string, unknown> = {};
@@ -207,6 +214,7 @@ function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value
     const value = entry?.values?.[head!];
     return value ? { value: rest.length ? dig(value.value, rest.join(".")) : value.value } : null;
   }
+  if (source.startsWith("s")) return null;   // ストアの値は実行時に決まる(最初の描画で書く)
   if (source.startsWith("r")) {
     if (!row || row.index !== Number(source.slice(1))) throw new Error(`${owner.id}: 行の束縛(row.value / row.bind)は、その rows.map(…) の中でだけ使えます`);
     return row.item ? { value: dig(row.item, key) } : null;
@@ -399,7 +407,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
 
 function renderPlace(node: PlaceNode, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
   const def = defOf(node.stanza);
-  if (def.kind !== "stanza") throw new Error(`${owner.id}: Page は配置できません`);
+  if (def.kind !== "stanza") throw new Error(`${owner.id}: フォリオ ${def.id} は置けません。createRoot に渡します`);
   const children = node.children.filter(c => !(typeof c === "string" && c.trim() === ""));
   if (children.length) {
     const slots = countSlots(def.tree);
@@ -464,6 +472,7 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
 
 function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; row?: Row; key?: string; extra?: Map<string, string> }): OutNode {
   if (node.island) return renderIsland(node, owner, options);
+  if ((ROOT_TAGS as readonly string[]).includes(node.tag)) throw new Error(`${owner.id}: <${node.tag}> はフォリオの根にだけ書けます(既存の要素を引き継ぐ。createRoot(document.${node.tag === "html" ? "documentElement" : "body"}, App))`);
   const row = options.row;
   const binds: string[] = [];
   checkRawText(node, owner);
@@ -541,7 +550,7 @@ function checkRawText(node: ElementNode, owner: Def) {
 }
 
 /**
- * スタンザ(とページ)の CSS を @scope で包む。
+ * スタンザ(とフォリオ)の CSS を @scope で包む。
  * 下限を「子のスタンザの根の子」にするので、親は子の根の要素を配置できるが、子の中身には届かない。
  * 親と子が子の根の要素に同じ詳細度で指定したら、スコープが近い子が勝つ。
  */
@@ -580,21 +589,22 @@ function guardRootSubjects(css: string): string {
 
 /**
  * スコープの外や、スコープの根を主語にしたセレクタは、黙って効かない。ビルドエラーにする(入れ子の CSS は見ない、簡易な検査)。
- * - スタンザで html / body / :root:スコープの外。文書全体の見た目はページが持つ
+ * - スタンザで html / body / :root:スコープの外。文書全体の見た目はフォリオが持つ
  * - 根の要素のクラス(:scope も & もないとき):スコープの中のセレクタは根の子孫にしか一致しない
  */
 function checkSubjects(def: Def, css: string) {
   const root = rootElement(def);
   const rootClasses = String(root?.props.class ?? "").split(/\s+/).filter(Boolean);
-  const outside = def.kind === "stanza" ? /^(html|body|:root)(?![\w-])/ : /^(html|:root)(?![\w-])/;
+  // フォリオ:根(<html> / <body>)は :scope で指す。<html> が根なら body は中にあるので指せる
+  const outside = def.kind === "folio" && rootTag(def) === "html" ? /^(html|:root)(?![\w-])/ : /^(html|body|:root)(?![\w-])/;
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const match of text.matchAll(/(^|[{};])\s*([^{};@][^{};]*)\{/g)) {
     for (const selector of splitTop(match[2]!, c => c === ",")) {
       const subject = splitTop(selector, c => /[\s>+~]/.test(c)).filter(Boolean).at(-1) ?? "";
       if (outside.test(subject)) {
         throw new Error(def.kind === "stanza"
-          ? `${def.id}: CSS のセレクタ「${selector}」は ${subject} を指しています。スタンザの CSS は自分の領域にしか効かないので、文書全体の見た目はページの css に書きます`
-          : `${def.id}: CSS のセレクタ「${selector}」は ${subject} を指しています。ページの根の要素は :scope で指します`);
+          ? `${def.id}: CSS のセレクタ「${selector}」は ${subject} を指しています。スタンザの CSS は自分の領域にしか効かないので、文書全体の見た目はフォリオの css に書きます`
+          : `${def.id}: CSS のセレクタ「${selector}」は ${subject} を指しています。フォリオの根の要素は :scope で指します`);
       }
       const usesScope = /:scope|&/.test(selector);
       const hit = rootClasses.find(c => new RegExp(`\\.${c.replace(/[-]/g, "\\-")}(?![\\w-])`).test(subject));
@@ -608,14 +618,14 @@ function checkSubjects(def: Def, css: string) {
 /**
  * @keyframes、@property、@font-face は @scope の中に置いても大域になる。
  * スタンザでは、名前を useName で得たものに限る(直書きだと、同じ名前のスタンザどうしで黙って上書きし合う)。
- * ページは 1 つだけなので直書きしてよい。
+ * フォリオは文書に 1 つだけなので直書きしてよい。
  */
 function checkGlobalNames(def: Def, css: string) {
-  if (def.kind === "page") return;
+  if (def.kind === "folio") return;
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const bad = (rule: string, name: string, hint: string) => {
     if (def.names.includes(name)) return;
-    throw new Error(`${def.id}: ${rule} の名前「${name}」は大域です。他のスタンザと衝突しないよう、useName で得た名前を使います(${hint})。共有するものはページの css に書きます`);
+    throw new Error(`${def.id}: ${rule} の名前「${name}」は大域です。他のスタンザと衝突しないよう、useName で得た名前を使います(${hint})。共有するものはフォリオの css に書きます`);
   };
   for (const m of text.matchAll(/@(?:-\w+-)?keyframes\s+("?)([^\s{"]+)\1/g)) bad("@keyframes", m[2]!, "const x = useName(\"x\") と css`@keyframes ${x} { … }`");
   for (const m of text.matchAll(/@property\s+--([^\s{]+)/g)) bad("@property", m[1]!, "css`@property --${x} { … }`");
