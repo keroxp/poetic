@@ -1,5 +1,8 @@
 // チャネル:状態を data-* 属性と CSS 変数に写すための契約。
 // 形(名前、値の範囲、既定値)だけを持ち、状態も DOM も知らない。
+// 書くのはページの定義の channels 欄:`channels: [layout.from(state, st => ({ … }))]`。
+
+import type { StateHandle } from "./define.ts";
 
 /** 属性に書く値の範囲(セレクタ `is()` で読む)。 */
 export interface AttrDomain<T> {
@@ -56,6 +59,18 @@ export function px(options: { min: number; max: number; default: number }): VarD
   };
 }
 
+/** チャネルへの書き込み:ページの状態と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */
+export class ChannelWrite {
+  readonly channel: ChannelValue<Shape>;
+  readonly state: unknown;
+  readonly map: (state: any) => Record<string, unknown>;
+  constructor(channel: ChannelValue<Shape>, state: unknown, map: (state: any) => Record<string, unknown>) {
+    this.channel = channel;
+    this.state = state;
+    this.map = map;
+  }
+}
+
 const kebab = (name: string) => name.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
 
 export interface ChannelValue<S extends Shape> {
@@ -68,6 +83,8 @@ export interface ChannelValue<S extends Shape> {
   is<K extends KeysOf<S, "attr">>(key: K, value: ValueOf<S[K]>): string;
   /** 既定値をフォールバックに持つ `var()`。 */
   var<K extends KeysOf<S, "var">>(key: K): string;
+  /** ページの状態をこのチャネルに写す。ページの定義の channels 欄に並べる。map はチャネルのキーをすべて返す */
+  from<T extends object>(state: StateHandle<T>, map: (state: T) => Values<S>): ChannelWrite;
   /** 内部用:キーに対応する属性名か CSS 変数名。 */
   slot(key: keyof S & string): { target: "attr" | "var"; name: string };
 }
@@ -82,10 +99,13 @@ export function Channel<const S extends Shape>(name: string, shape: S): ChannelV
       ? { target: "attr" as const, name: `data-${name}-${kebab(key)}` }
       : { target: "var" as const, name: `--${name}-${kebab(key)}` };
   };
-  return {
+  const channel: ChannelValue<S> = {
     name,
     shape,
     slot,
+    from(state, map) {
+      return new ChannelWrite(channel as unknown as ChannelValue<Shape>, state, map as (state: any) => Record<string, unknown>);
+    },
     is(key, value) {
       const domain = shape[key]!;
       const attr = slot(key).name;
@@ -104,6 +124,7 @@ export function Channel<const S extends Shape>(name: string, shape: S): ChannelV
       return `var(${slot(key).name}, ${domain.format(domain.default)})`;
     },
   };
+  return channel;
 }
 
 // ビルド時(Node)には CSS.escape がないので、属性値に使う範囲だけを自前で逃がす。

@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -34,9 +34,13 @@ interface Instance {
 
 const instances = new WeakMap<Element, Instance>();
 
+/** ページから辿った定義(ID → 定義)。起動時に、ビルドと同じ順で ID を振って作る。 */
+let defs = new Map<string, Def>();
+
 export function boot(page: Root) {
-  const def = defOf(page);
-  if (def.kind !== "page") throw new Error(`${def.id} は createRoot のルートではありません`);
+  const def = defOf(page, false);
+  if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
+  defs = collectDefs(def);
   const app = new AbortController();
   const root = document.documentElement;
   if (root.dataset.stanza !== def.id) throw new Error(`この HTML は ${def.id} から作られていません`);
@@ -153,9 +157,9 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
 }
 
 function defById(id: string): Def {
-  const def = registry.get(id);
-  if (!def) throw new Error(`スタンザ ${id} の定義が読み込まれていません`);
-  return ensureDefined(def);
+  const def = defs.get(id);
+  if (!def) throw new Error(`スタンザ ${id} の定義が見つかりません。HTML とページの置き場所が食い違っています`);
+  return def;
 }
 
 /** root が直接持つ子のスタンザの根の要素。 */
@@ -468,7 +472,7 @@ function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, val
 function reconcile(inst: Instance) {
   inst.def.eaches.forEach((each, index) => {
     const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
-    // 一覧が「条件 && <X />」の中にあって、いまは置かれていない
+    // 一覧が present の付いた要素の中にあって、いまは置かれていない
     if (!template) { inst.rows[index] = new Map(); return; }
     const items = each.items(sourceAt(inst, each.state));
     const rows = new Map<string, object>();
@@ -546,7 +550,7 @@ function stopInside(inst: Instance, el: Element) {
 }
 
 /**
- * 「条件 && <X />」:条件を見て、要素を複製して置く・外す。置いた要素の中に固定で置いたスタンザは、ここで動かす
+ * present={束縛}:条件を見て、要素を複製して置く・外す。置いた要素の中に固定で置いたスタンザは、ここで動かす
  * (一覧の行は、続く reconcile が作る)。置いた要素の中の条件も、続けて見る。
  */
 function whens(inst: Instance, scope: Element = inst.root) {

@@ -1,8 +1,7 @@
-// html(…) の中の JSX を、ビルド時に HTML へ書き出すための静的な木にする。
-// ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
+// view の JSX を、静的な木にする。ビルドはこの木から HTML を書き、ブラウザは起動時にこの木から置き場所を辿る(ID を振る)。
+// 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
-import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type PlacementProps, type RefMarker } from "./define.ts";
-export { registerStanza } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type RefMarker, type StanzaComponent } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -20,7 +19,7 @@ export interface PlaceNode {
   readonly stanza: { readonly [DEF]: Def };
   /** 子の props に渡す値 */
   readonly props: Record<string, unknown>;
-  /** `{条件 && <X />}` の条件。true の間だけ DOM ごと置く */
+  /** `<X present={束縛} />` の条件。true の間だけ DOM ごと置く */
   readonly when?: Binding<boolean>;
   /** 子の差し込み口(<Slot />)に描く中身。持ち主は置いた側 */
   readonly children: readonly Child[];
@@ -40,7 +39,7 @@ export interface EachNode {
   readonly row: Child;
 }
 
-/** `{state.bind.open && <ul>…</ul>}`:条件が true の間だけ、要素を DOM ごと置く。プラグインが when(…) に書き換える。 */
+/** `<ul present={state.bind.open}>…</ul>`:条件が true の間だけ、要素を DOM ごと置く。 */
 export interface WhenNode {
   readonly kind: "when";
   readonly condition: Binding;
@@ -50,26 +49,16 @@ export interface WhenNode {
 export type Child = string | number | boolean | null | undefined | ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | Binding | readonly Child[];
 
 /**
- * html の中の `条件 && <X />`。条件が束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは PlaceNode の when)。
- * 束縛でなければ、ふつうの && と同じ。
+ * present 属性:束縛なら、実行中に出し入れする(要素は WhenNode、スタンザは PlaceNode の when)。
+ * 真偽値なら、置くか置かないかをその場で決める。`条件 && <X />` は使えない(束縛はオブジェクトで、常に真になる)。
  */
-export function when(condition: unknown, child: Child): Child {
-  if (!(condition instanceof Binding)) return condition ? child : null;
-  const node = child as ElementNode | PlaceNode | null;
-  if (node && typeof node === "object" && !Array.isArray(node) && node.kind === "place") {
-    if (node.when) throw new Error(`${condition.owner.id}: 条件 && を重ねられません。条件は useDerive で 1 つにまとめます`);
-    return { ...node, when: condition as Binding<boolean> };
-  }
-  if (!node || typeof node !== "object" || Array.isArray(node) || node.kind !== "element") {
-    throw new Error(`${condition.owner.id}: 条件 && の右には、要素かスタンザを 1 つ書きます`);
-  }
-  return { kind: "when", condition, child: node };
-}
-
-/** html の中の `条件 ? <A /> : <B />`。条件が束縛なら、条件と反転した条件の when を並べる。 */
-export function choose(condition: unknown, yes: Child, no: Child): Child {
-  if (!(condition instanceof Binding)) return condition ? yes : no;
-  return [when(condition, yes), no === null || no === undefined ? null : when(condition.not(), no)];
+function applyPresent(node: ElementNode | PlaceNode, present: unknown): Child {
+  if (present === undefined) return node;
+  if (typeof present === "boolean") return present ? node : null;
+  if (!(present instanceof Binding)) throw new TypeError("present には真偽値の束縛(state.bind.open、view.bind.x.is(…) など)か真偽値を渡します");
+  if (node.kind === "place") return { ...node, when: present as Binding<boolean> };
+  if (node.island) throw new Error(`${present.owner.id}: Island に present は付けられません。Island を持つスタンザに present を付けます`);
+  return { kind: "when", condition: present, child: node };
 }
 
 function flatten(children: unknown): Child[] {
@@ -78,22 +67,22 @@ function flatten(children: unknown): Child[] {
 }
 
 export function jsx(type: unknown, props: Record<string, unknown>): Child {
-  const { children, ...rest } = props;
+  const { children, present, ...rest } = props;
   if (type === Fragment) return flatten(children);
-  if (typeof type === "string") return { kind: "element", tag: type, props: rest, children: flatten(children) };
+  if (typeof type === "string") return applyPresent({ kind: "element", tag: type, props: rest, children: flatten(children) }, present);
   if (type === Island) {
     if (children !== undefined) throw new Error("Island に子要素は書けません。中身は connect で外のライブラリが作ります");
-    return { kind: "element", tag: "div", props: rest, children: [], island: true };
+    return applyPresent({ kind: "element", tag: "div", props: rest, children: [], island: true }, present);
   }
   if (type === Slot) {
     if (children !== undefined) throw new Error("Slot に子要素は書けません。中身は置き場所で渡されます");
+    if (present !== undefined) throw new Error("Slot に present は付けられません。中身の出し入れは、置いた側が present で書きます");
     return { kind: "slot", props: rest };
   }
   if (typeof type === "function") {
-    if ("present" in rest) throw new Error("present はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
     if ("ref" in rest) throw new Error("スタンザには ref を付けられません。ref は要素または Island に付けます");
-    if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは {条件 && <X />} と書きます");
-    return { kind: "place", stanza: type as typeof type & PlaceNode["stanza"], props: rest, children: flatten(children) };
+    if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは present={束縛} と書きます");
+    return applyPresent({ kind: "place", stanza: type as typeof type & PlaceNode["stanza"], props: rest, children: flatten(children) }, present);
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }
@@ -113,21 +102,16 @@ type Attributes<T extends string> = {
   ref?: RefMarker<T>;
   /** true になったときにフォーカスを移す(属性は書かない)。最初の描画では動かさない */
   focus?: Binding<boolean>;
+  /** true の間だけ、要素を DOM ごと置く(属性は書かない)。`条件 && <X />` の代わり */
+  present?: Binding<boolean> | boolean;
   children?: JSX.Element;
 };
 
 type KnownElements = { [K in keyof HTMLElementTagNameMap]: Attributes<K> };
-// 戻り値を無視できる関数ではなく、実際に値を返さない関数に限る。
-type StanzaFunction = (props: never) => void | undefined;
 
 export declare namespace JSX {
   type Element = Child;
-  type ElementType = string | typeof Island | typeof Slot | StanzaFunction;
-  type LibraryManagedAttributes<C, P> =
-    C extends typeof Island | typeof Slot ? P
-    : C extends (...args: infer Args) => void | undefined
-      ? Args extends [] ? { children?: Element } : PlacementProps<P>
-      : P;
+  type ElementType = string | typeof Island | typeof Slot | StanzaComponent<any>;
   interface IntrinsicElements extends KnownElements {
     [tag: string]: Attributes<string>;
   }

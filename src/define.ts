@@ -1,7 +1,7 @@
 // スタンザとページの定義。定義関数はモジュールを読み込んだときに 1 回だけ動き、
 // ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime.ts が作る。
 
-import type { ChannelValue, Shape, Values } from "./channel.ts";
+import { ChannelWrite, type ChannelValue, type Shape } from "./channel.ts";
 import type { JSX } from "./jsx-runtime.ts";
 
 /** 実体の型を運ぶための印。実行時には存在しない。 */
@@ -35,7 +35,7 @@ export class Binding<T = unknown> {
     const field = this.key === undefined ? "" : `.${this.key}`;
     return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}`;
   }
-  /** 値が value と等しいか:`{props.bind.kind.is("doc") && <DocView />}` */
+  /** 値が value と等しいか:`<DocView present={props.bind.kind.is("doc")} />` */
   is(value: T): Binding<boolean> {
     if (this.test) throw new Error(`${this.owner.id}: is(…) は束縛そのものに付けます(${this.key})`);
     return new Binding(this.owner, this.source, this.key, { not: false, eq: value });
@@ -156,7 +156,7 @@ export type IslandElement =
   };
 export type IslandRef = RefMarker<"island"> & Live<IslandElement>;
 export const Island = Object.assign(
-  (_props: IslandProps): never => { throw new Error("Island は html(…) の中に <Island ref={…} /> と書きます"); },
+  (_props: IslandProps): never => { throw new Error("Island は view の中に <Island ref={…} /> と書きます"); },
   { [ISLAND]: true as const },
 );
 
@@ -173,7 +173,7 @@ export interface SlotProps {
   children?: never;
 }
 export const Slot = Object.assign(
-  (_props: SlotProps): never => { throw new Error("Slot は html(…) の中に <Slot /> と書きます"); },
+  (_props: SlotProps): never => { throw new Error("Slot は view の中に <Slot /> と書きます"); },
   { [SLOT]: true as const },
 );
 
@@ -309,7 +309,7 @@ export type EachHandle<I> = Live<RowsLive> & {
 type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
 /** 関数内で使うハンドルを、JSX の配置で渡す属性の型に戻す。 */
 export type PlacementProps<P> = P extends { readonly kind: "needs" } & Live<infer N>
-  ? NeedsProps<N> & { children?: JSX.Element }
+  ? NeedsProps<N> & { children?: JSX.Element; present?: Binding<boolean> | boolean }
   : never;
 type SourceOf<T> =
   [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
@@ -333,25 +333,18 @@ export interface ConnectTools {
 }
 
 
-// use* の道具は React のフックではない。定義関数の最上位で const に代入する宣言で、モジュールを読み込んだときに 1 回だけ動く。
-// 宣言(useXX)を connect の中で use(xx) すると、インスタンスごとの実体になる。
+// 道具(useState など)は React のフックではない。定義関数の引数で受け取り、定義関数が動くとき(1 回だけ)に宣言する。
+// 宣言したハンドルを connect の中で use(xx) すると、インスタンスごとの実体になる。
+// 状態・派生・一覧・ref は宣言した順に番号が付き、ビルドとブラウザで同じ順に宣言されることを前提にする。
 
-/**
- * ルートだけが使える道具。createRoot の定義関数の引数で受け取る(poetic からは import できない)。
- * ルートの html は <html> 要素 1 つで、write はその <html> に書く。
- */
-export interface RootTools {
-  /** ルートの状態を、共有チャネルに写す。ルートの <html> の data-* 属性と CSS 変数になる */
-  write<S extends object, C extends Shape>(channel: ChannelValue<C>, state: StateHandle<S>, map: (state: S) => Values<C>): void;
-}
-
-interface DefinitionTools {
+/** 定義関数の第 1 引数で受け取る道具。`stanza(({ useState, useRef }) => …)` */
+export interface StanzaTools {
   /**
    * 状態と、それを変えるアクションを組で宣言する。アクションは (state, ...args) => 新しい state の純粋な関数。
    * 状態を変えられるのはアクションだけ(use(state) は読むだけ)。
    */
   useState<S extends object, F extends Record<string, (state: S, ...args: any[]) => S>>(initial: S, actions: F): readonly [StateHandle<S>, ActionsHandle<F>];
-  /** 要素への参照。名前は変数名からプラグインが差し込む。タグ名が型になる */
+  /** 要素への参照。タグ名が型になる。名前は宣言した順に付く */
   useRef<T extends Tag>(tag: T): RefHandle<T>;
   /** 島への参照:`const body = useRef(Island)`、`<Island ref={body} />`。use(body) は生の要素(中はランタイムの外) */
   useRef(island: typeof Island): IslandRef;
@@ -363,13 +356,54 @@ interface DefinitionTools {
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
   useEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
-  html(tree: JSX.Element): void;
-  css(strings: TemplateStringsArray, ...values: (string | number)[]): void;   // プラグインが css({ raw }, …) にも書き下す
-  connect(fn: (tools: ConnectTools) => void): void;
 }
 
-/** ページのルート。`export default createRoot(({ write }) => { … })` が返す */
-export type Root = { readonly [DEF]: Def };
+declare const STYLE: unique symbol;
+/** css`…` が返す CSS。定義の style 欄に書く */
+export type StyleSheet = string & { readonly [STYLE]: true };
+
+/**
+ * CSS を書く。生の文字列を使う(CSS のエスケープ "\2014" を保つ)。定義の style 欄に渡すと、自分の領域にだけ効く。
+ * 状態も文脈も持たない、ただの関数。
+ */
+export function css(strings: TemplateStringsArray, ...values: (string | number)[]): StyleSheet {
+  return String.raw(strings, ...values) as StyleSheet;
+}
+
+declare const VIEW: unique symbol;
+/** html(…) が返すマークアップの木。定義の view 欄に書く */
+export type View = JSX.Element & { readonly [VIEW]: true };
+
+/**
+ * マークアップを view 欄に渡す印。何もせず、受け取った木をそのまま返す(css`…` と同じく、ビルドが見分けるための名前)。
+ * 木は定義関数の中で評価され、定義の時点で確定する。
+ */
+export function html(tree: JSX.Element): View {
+  return tree as View;
+}
+
+/** スタンザの定義関数が返すもの。欄はどれも 1 つずつ */
+export interface StanzaDefinition {
+  /** マークアップ:`view: html(<div>…</div>)`。根の要素を 1 つ。定義の時点で確定する */
+  view: View;
+  /** 自分の領域にだけ効く CSS */
+  style?: StyleSheet;
+  /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
+  connect?: (tools: ConnectTools) => void;
+}
+
+/** ページの定義関数が返すもの。view は <html> 要素 1 つ */
+export interface PageDefinition extends StanzaDefinition {
+  /** ページの状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
+  channels?: readonly ChannelWrite[];
+}
+
+/** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す */
+export type StanzaComponent<P> = ((props: P) => never) & { readonly [DEF]: Def };
+
+declare const ROOT: unique symbol;
+/** ページ。`export default page(…)` が返す。スタンザ(stanza(…) の戻り値)とは型で区別する */
+export type Root = { readonly [DEF]: Def; readonly [ROOT]: true };
 
 // ---- 定義の中身(内部) ----
 
@@ -383,7 +417,8 @@ export interface WriteEntry {
 export type Source = number | "needs";
 
 export interface Def {
-  readonly id: string;
+  /** ページの中での ID。ページを描く(起動する)たびに、ページから辿った順に振り直す(collectDefs) */
+  id: string;
   readonly kind: "stanza" | "page";
   states: { initial: object }[];
   actions: { state: number; fns: Record<string, (state: any, ...args: any[]) => any> }[];
@@ -407,8 +442,33 @@ export function ensureDefined(def: Def): Def {
   return def;
 }
 
-/** ID → 定義。ブラウザで data-stanza から定義を引くのに使う。 */
-export const registry = new Map<string, Def>();
+/**
+ * ページから置き場所を辿り、出会った順に定義へ ID を振る。ビルドとブラウザで同じ順になるので、
+ * HTML の data-stanza から定義を引ける。同じ定義を別のページで使えば、ページごとに振り直す。
+ */
+export function collectDefs(page: Def): Map<string, Def> {
+  const ids = new Map<string, Def>();
+  const seen = new Set<Def>();
+  const visit = (def: Def) => {
+    if (seen.has(def)) return;
+    seen.add(def);
+    def.id = String(ids.size);
+    ids.set(def.id, def);
+    walkPlacements(ensureDefined(def).tree, visit);
+  };
+  visit(page);
+  return ids;
+}
+
+function walkPlacements(child: unknown, visit: (def: Def) => void): void {
+  if (!child || typeof child !== "object") return;
+  if (Array.isArray(child)) { for (const c of child) walkPlacements(c, visit); return; }
+  const node = child as { kind?: string; children?: unknown; stanza?: unknown; row?: unknown; child?: unknown };
+  if (node.kind === "place") { visit(defOf(node.stanza, false)); walkPlacements(node.children, visit); }
+  else if (node.kind === "element") walkPlacements(node.children, visit);
+  else if (node.kind === "each") walkPlacements(node.row, visit);
+  else if (node.kind === "when") walkPlacements(node.child, visit);
+}
 
 // ハンドルが内部に持つ情報
 export const HANDLE = Symbol("poetic.stanza.handle");
@@ -455,12 +515,10 @@ function createTools(def: Def) {
     return [state, actions] as const;
   }
 
-  function useRef(name: unknown, tag?: unknown) {
+  function useRef(tag: unknown) {
     guard(def, "useRef");
-    if (typeof name !== "string" || (typeof tag !== "string" && tag !== Island)) {
-      throw new Error(`${def.id}: useRef に名前が付いていません。const x = useRef("tag") / useRef(Island) と、定義関数の最上位で const に代入します`);
-    }
-    if (name in def.refs) throw new Error(`${def.id}: ref ${name} はもう宣言しています`);
+    if (typeof tag !== "string" && tag !== Island) throw new Error(`${def.id}: useRef にはタグ名か Island を渡します(useRef("button"))`);
+    const name = String(Object.keys(def.refs).length);   // 宣言した順の番号(data-ref に書く)
     const resolved = tag === Island ? "island" : tag as string;
     def.refs[name] = resolved;
     const marker = new RefMarker(def, name, resolved);
@@ -499,53 +557,36 @@ function createTools(def: Def) {
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
-  return {
-    useState,
-    useRef,
-    useEach,
-    useDerive,
-    html(tree: JSX.Element) {
-      guard(def, "html");
-      if (def.tree !== undefined) throw new Error(`${def.id}: html は 1 回だけ呼びます`);
-      const tag = (tree as { kind?: unknown; tag?: unknown } | null)?.kind === "element" ? (tree as { tag: string }).tag : undefined;
-      if (def.kind === "page" && tag !== "html") throw new Error(`${def.id}: ルートの html は <html> 要素 1 つにします`);
-      if (def.kind === "stanza" && tag === "html") throw new Error(`${def.id}: <html> を根にできるのは createRoot のルートだけです`);
-      def.tree = tree;
-    },
-    css(strings: TemplateStringsArray, ...values: (string | number)[]) {
-      guard(def, "css");
-      def.css.push(String.raw(strings, ...values));   // 生の文字列を使う(CSS のエスケープ "\2014" を保つ)
-    },
-    connect(fn: (tools: ConnectTools) => void) { guard(def, "connect"); def.connects.push(fn); },
-  };
+  return { useState, useRef, useEach, useDerive } as unknown as StanzaTools;
 }
 
-function createRootTools(def: Def): RootTools {
-  return {
-    write(channel: ChannelValue<Shape>, state: StateHandle<object>, map: (s: any) => Record<string, unknown>) {
-      guard(def, "write");
-      if (def.writes.some(entry => entry.channel.name === channel.name)) throw new Error(`${def.id}: チャネル ${channel.name} に write できるのは 1 回だけです`);
-      def.writes.push({ channel, state: handleInfo(state, "state", def).index, map });
-    },
-  } as RootTools;
+const STANZA_KEYS = ["view", "style", "connect"];
+const PAGE_KEYS = [...STANZA_KEYS, "channels"];
+
+/** 定義関数が返したものを確かめて、定義に写す。 */
+function applyDefinition(def: Def, value: unknown): void {
+  if (!value || typeof value !== "object") throw new TypeError(`${def.id}: 定義関数は { view, style, connect } を返します`);
+  const record = value as Partial<PageDefinition>;
+  const allowed = def.kind === "page" ? PAGE_KEYS : STANZA_KEYS;
+  for (const key of Object.keys(record)) {
+    if (!allowed.includes(key)) throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})`);
+  }
+  if (!record.view || typeof record.view !== "object") throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
+  if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
+  if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
+  const tree = record.view;
+  const tag = (tree as { kind?: unknown; tag?: unknown } | null)?.kind === "element" ? (tree as { tag: string }).tag : undefined;
+  if (def.kind === "page" && tag !== "html") throw new Error(`${def.id}: ページの view は <html> 要素 1 つにします`);
+  if (def.kind === "stanza" && tag === "html") throw new Error(`${def.id}: <html> を根にできるのはページだけです`);
+  def.tree = tree;
+  if (record.style !== undefined) def.css.push(record.style);
+  if (record.connect) def.connects.push(record.connect);
+  for (const entry of record.channels ?? []) {
+    if (!(entry instanceof ChannelWrite)) throw new TypeError(`${def.id}: channels には channel.from(state, …) を並べます`);
+    if (def.writes.some(w => w.channel.name === entry.channel.name)) throw new Error(`${def.id}: チャネル ${entry.channel.name} を channels に 2 回書いています`);
+    def.writes.push({ channel: entry.channel, state: handleInfo(entry.state, "state", def).index, map: entry.map });
+  }
 }
-
-let definitionTools: ReturnType<typeof createTools> | undefined;
-
-function definitionTool<K extends keyof DefinitionTools>(name: K): DefinitionTools[K] {
-  return ((...args: unknown[]) => {
-    if (!definitionTools) throw new Error(`${name} はスタンザの定義関数の中で同期的に呼びます`);
-    return Reflect.apply(definitionTools[name], undefined, args);
-  }) as DefinitionTools[K];
-}
-
-export const useState = definitionTool("useState");
-export const useRef = definitionTool("useRef");
-export const useEach = definitionTool("useEach");
-export const useDerive = definitionTool("useDerive");
-export const html = definitionTool("html");
-export const css = definitionTool("css");
-export const connect = definitionTool("connect");
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
   const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
@@ -554,63 +595,55 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
   return info as never;
 }
 
-function define(kind: Def["kind"], id: string, run: (def: Def) => void): Def {
+function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], connects: [], sealed: false,
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], connects: [], sealed: false,
   };
-  // 定義関数は、モジュールを読み終えてから(初めて使われるときに)1 回だけ動く。
-  // そのため html の中で、後ろで定義したスタンザや自分自身を置ける
+  // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {
     run(def);
     def.sealed = true;
   });
-  // ID はパスと定義名から決まる。同じ ID が来るのは、開発中にモジュールを評価し直したときだけ
-  registry.set(id, def);
   return def;
 }
 
-/** 普通の関数宣言を、プラグインが同じ関数のまま配置できる定義として登録する。 */
-export function registerStanza(id: string, fn: (props?: PropsHandle<unknown>) => void, withProps: boolean): void {
-  const def = define("stanza", id, def => {
-    const previous = definitionTools;
-    definitionTools = createTools(def);
-    try {
-      if (withProps) fn(createProps(def));
-      else fn();
-    } finally {
-      definitionTools = previous;
-    }
+/**
+ * スタンザを定義する。定義関数は道具と(受け取るなら)props を引数に取り、{ view, style, connect } を返す。
+ *
+ * ```tsx
+ * export const Title = stanza(({ useState }, props: Props<{ text: string }>) => {
+ *   const [state, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
+ *   return {
+ *     view: html(<h1 onClick={actions.toggle}>{props.bind.text}</h1>),
+ *     style: css`:scope { margin: 0; }`,
+ *   };
+ * });
+ * ```
+ */
+export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>> {
+  if (typeof setup !== "function") throw new TypeError("stanza には定義関数を渡します: stanza(({ useState }) => ({ view: html(…) }))");
+  const def = define("stanza", def => {
+    const tools = createTools(def);
+    // props を受け取る定義関数だけ、置き場所から依存を受け取る(def.needs)
+    applyDefinition(def, setup(tools, (setup.length > 1 ? createProps(def) : undefined) as PropsHandle<P>));
   });
-  Object.defineProperty(fn, DEF, { value: def });
+  const component = (_props: unknown): never => { throw new Error("スタンザは view の JSX に <X /> と置きます"); };
+  Object.defineProperty(component, DEF, { value: def });
+  return component as StanzaComponent<PlacementProps<PropsHandle<P>>>;
 }
-
-// プラグインが ID を第 1 引数に差し込む。型は書き手から見た形だけを公開する。
 
 /**
- * ページのルートを作る。`index.page.tsx` で `export default createRoot(({ write }) => { … })` と書く。
- * 定義関数はスタンザと同じ道具(useState、html、css、connect など)を import して使い、
- * ルートだけの道具(write)は引数で受け取る。html には <html> 要素 1 つを渡す。
+ * ページを定義する。`index.page.tsx` で `export default page(({ useState }) => ({ view: html(<html>…</html>) }))` と書く。
+ * スタンザと同じ欄に加えて、共有チャネルへの書き込み(channels)を返せる。
  */
-export function createRoot(fn: (tools: RootTools) => void): Root;
-export function createRoot(this: unknown, id: unknown, fn?: unknown): Root {
-  if (new.target) throw new TypeError("createRoot は new なしで呼びます: createRoot(({ write }) => { … })");
-  if (typeof id !== "string" || typeof fn !== "function") {
-    throw new Error("createRoot に ID が付いていません。ページは Vite のプラグインを通して読み込みます");
-  }
-  const def = define("page", id, def => {
-    const previous = definitionTools;
-    definitionTools = createTools(def);
-    try {
-      fn(createRootTools(def));
-    } finally {
-      definitionTools = previous;
-    }
-  });
-  return { [DEF]: def };
+export function page(setup: (tools: StanzaTools) => PageDefinition): Root {
+  if (typeof setup !== "function") throw new TypeError("page には定義関数を渡します: page(({ useState }) => ({ view: html(<html>…</html>) }))");
+  const def = define("page", def => applyDefinition(def, setup(createTools(def))));
+  return { [DEF]: def } as Root;
 }
 
-export function defOf(value: unknown): Def {
+export function defOf(value: unknown, run = true): Def {
   const def = (value as { [DEF]?: Def } | null)?.[DEF];
   if (!def) throw new TypeError("スタンザではありません");
-  return ensureDefined(def);
+  return run ? ensureDefined(def) : def;
 }
