@@ -14,7 +14,7 @@ export default page(({ useState, useDerive }) => {
         <head>
           <meta charset="UTF-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>文書の一覧 — stanza</title>
+          <title>文書の一覧 — Poetic</title>
           <link rel="stylesheet" href="/examples/shared.css" />
         </head>
         <body>

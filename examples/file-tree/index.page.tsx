@@ -8,7 +8,7 @@ export default page(() => {
         <head>
           <meta charset="UTF-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>ファイルツリー — stanza</title>
+          <title>ファイルツリー — Poetic</title>
           <link rel="stylesheet" href="/examples/shared.css" />
         </head>
         <body>

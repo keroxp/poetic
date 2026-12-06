@@ -1,6 +1,6 @@
-# stanza の書き方
+# Poetic の書き方
 
-stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位である。定義関数が `{ view, style, connect }` を返し、ビルドがそれを HTML と CSS に描く。Vite のプラグインは構文を書き換えない(JSX は TypeScript の標準の変換で動く)。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
+Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つの TSX にまとめて書く。定義関数が `{ view, style, connect }` を返し、ビルドがそれを HTML と CSS に描く。Vite のプラグインは構文を書き換えない(JSX は TypeScript の標準の変換で動く)。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
 
 この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `src/`(`import … from "poetic"`)。
 

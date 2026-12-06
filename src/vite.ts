@@ -1,4 +1,4 @@
-// stanza の Vite プラグイン。構文の書き換えはしない(JSX は TS / oxc の標準の変換で動く)。
+// Poetic の Vite プラグイン。構文の書き換えはしない(JSX は TS / oxc の標準の変換で動く)。
 // - ページ(index.page.tsx の export default page(…))から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
 // - ページの CSS を、ページの隣の仮想の CSS ファイルとして読ませる
 // - ブラウザの入口(boot(page))を作る
@@ -49,7 +49,7 @@ export function stanza(options: StanzaOptions = {}): Plugin {
   const virtualHtml = (pageFile: string) => path.join(path.dirname(pageFile), "index.html");
 
   return {
-    name: "poetic-stanza",
+    name: "poetic",
     enforce: "pre",
 
     config(_, env) {

@@ -15,7 +15,7 @@ export default page(({ useState, useDerive }) => {
         <head>
           <meta charset="UTF-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>サイドバー — stanza</title>
+          <title>サイドバー — Poetic</title>
           <link rel="stylesheet" href="/examples/shared.css" />
         </head>
         <body>

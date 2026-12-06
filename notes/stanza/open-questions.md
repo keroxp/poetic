@@ -1,4 +1,4 @@
-# stanza の未決と課題
+# Poetic の未決と課題
 
 いま開いている問いだけを置く。決まったことは [RULES.md](../../RULES.md)、決めた経緯は [log.md](log.md)、最初の設計は [design.md](design.md)。番号(A1〜F21)は最初の設計で付けたもので、log.md の中でもこの番号で呼んでいる。
 
@@ -81,11 +81,6 @@
 - **E18** スタンザのテストをどの環境で書くか(いまはモデルの純粋な関数だけを `node --test` で試している)。
 - **E19** ランタイムの検査(ハンドルの持ち主、確定後の登録)をどこまで本番に残すか。見張りは本番の束から消している。
 
-### 名前(どれも仮)
-
-- **C11** `connect` か `behavior` か。いまは `connect`。返す欄の名前(`view`、`style`、`connect`、`channels`)と、包みの `html` も仮。
-- **C12** `stanza`、`page`、`channel.from`、`Slot`、`Island`。
-
 ### 書き手の誤り(AI による移植)
 
 - 規則を直した後に、もう一度移植させて、迷った点が減ったかを比べる。作業ディレクトリの外に書けないよう、worktree に分ける([log.md](log.md) の「AI による移植テスト」)。
@@ -110,4 +105,6 @@
 | D13 | CSS の衝突 | `@scope` |
 | E17 | プラグインの静的な解析の範囲 | 解析しない。構文の書き換えはなくし、定義関数が返す欄と実行時の検査にした(log.md「定義関数が `{ view, style, connect }` を返すようにし、Vite の変換をなくした」) |
 | F20 | 既存の Poetic との関係 | 置き換える。手で書くサンプルと `lib/poetic.ts` は消した(log.md「stanza を正式な実装にする」) |
+| C11 | `connect` か `behavior` か。返す欄と `html` の名前 | `connect` のまま。欄は `view` / `style` / `connect` / `channels`、包みは `html` で確定(log.md「名前を確定する」) |
+| C12 | `stanza`、`page`、`channel.from`、`Slot`、`Island` | すべて今の名前で確定(同上) |
 | F21 | `State` の中身 | 同期の描き直し(log.md「PoC 2 の後の見直し」) |

@@ -1,4 +1,4 @@
-// 例で共有する小さな道具(保存と、<html> の表示)。stanza の一部ではない。
+// 例で共有する小さな道具(保存と、<html> の表示)。Poetic の一部ではない。
 
 /** persisted が必要とする Storage の一部。localStorage でも、テスト用の memoryStorage でもよい。 */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;

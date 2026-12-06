@@ -12,7 +12,7 @@ export default page(({ useState }) => {
         <head>
           <meta charset="UTF-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>設定ダイアログ — stanza</title>
+          <title>設定ダイアログ — Poetic</title>
           <link rel="stylesheet" href="/examples/shared.css" />
         </head>
         <body>

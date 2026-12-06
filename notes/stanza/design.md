@@ -1,4 +1,4 @@
-# stanza の最初の設計
+# Poetic の最初の設計
 
 > この文書は、PoC を始める前に書いた最初の設計である。考えた理由(なぜ新しい構文か、役割をどう分けたか)を残すために置いている。**いまの規則は [RULES.md](../../RULES.md)**、その後に変わったことは [log.md](log.md)、開いている問いは [open-questions.md](open-questions.md) にある。
 > 現在は `.stanza.tsx` の関数宣言を使う。本文に出てくる `Stanza(...)` は当初の API で、すでに廃止した。
