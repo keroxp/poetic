@@ -1,9 +1,9 @@
-import { stanza, html, css } from "poetic";
+import { folio, html, css } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { appearanceActions, appearanceInitial } from "./settings-model.ts";
 import { Settings } from "./settings.stanza.tsx";
 
-export const App = stanza(({ useState }) => {
+export const App = folio(({ useState }) => {
   const [appearance, actions] = useState(appearanceInitial, appearanceActions);
 
   return {

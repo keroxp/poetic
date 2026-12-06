@@ -1,6 +1,6 @@
 # Poetic の書き方
 
-Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つの TSX にまとめて書く。定義関数が `{ view, style, connect }` を返し、ランタイムがブラウザで**定義ごとに 1 回だけ**テンプレートと CSS に描く。インスタンスはテンプレートを複製して置き、その後は状態を data-* 属性と CSS 変数に書き込むだけである。文書は静的な `index.html` のままで、ルートスタンザ(文書に 1 つのシングルトン。既存の `<body>` を引き継ぐ)が根の直下と `<Attach to>` で、既存のコードが `mount()` で、その要素にスタンザを足していく。それ以外の DOM は管理しない。Vite のプラグインは構文を書き換えず、ビルド時の評価もしない(JSX は TypeScript の標準の変換で動く)。
+Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つの TSX にまとめて書く。定義関数が `{ view, style, connect }` を返し、ランタイムがブラウザで**定義ごとに 1 回だけ**テンプレートと CSS に描く。インスタンスはテンプレートを複製して置き、その後は状態を data-* 属性と CSS 変数に書き込むだけである。文書は静的な `index.html` のままで、フォリオ(文書に 1 つのシングルトン。既存の `<body>` を引き継ぐ)が根の直下と `<Attach to>` で、既存のコードが `mount()` で、その要素にスタンザを足していく。それ以外の DOM は管理しない。Vite のプラグインは構文を書き換えず、ビルド時の評価もしない(JSX は TypeScript の標準の変換で動く)。
 
 この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `src/`(`import … from "poetic"`)。
 
@@ -20,10 +20,10 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 | ファイル | 中身 |
 |---|---|
 | `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
-| `xxx.channel.ts` | ルートやスタンザの CSS が共有するチャネルの定義 |
+| `xxx.channel.ts` | フォリオやスタンザの CSS が共有するチャネルの定義 |
 | `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
 | `index.html` | 静的な HTML。見出しや説明など振る舞いのない部分は手で書き、スタンザの置き場所(`<div id="…">`)を用意する。`<html>` は JSX に書かない |
-| `app.stanza.tsx` | ルートスタンザ(根が `<body>`。文書に 1 つ)。`index.html` の `<script type="module">` で `createRoot(document.body, App)` する。ルートを書かずに `mount()` だけでもよい(9 章) |
+| `app.folio.tsx` | フォリオ(`folio(…)`。文書に 1 つのルートスタンザ。根は `<body>`)。`index.html` の `<script type="module">` で `createRoot(document.body, App)` する。フォリオを書かずに `mount()` だけでもよい(9 章) |
 
 ファイルの最上位に置いてよいのは、import、チャネルの定義、スタンザの定義、純粋な補助関数だけ。最上位で DOM、`window`、`localStorage` に触ってはいけない(定義関数が動く前に副作用が起きると、置く順番や既存のコードとの関係が読めなくなるため)。
 
@@ -60,7 +60,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 
 - `.stanza.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は第 1 引数で道具(`useState`、`useRef`、`useEach`、`useDerive`)を受け取り、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、第 2 引数を `props: Props<…>` とする。受け取るものがなければ書かない(道具も要らなければ引数なし、props だけなら `(_, props: Props<…>)`)。定義は `<X />` として配置する。
-- 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ルートスタンザ(根が `<html>` / `<body>`)はこれに `channels` を加えられる(7 章)。ほかの欄を返すと例外になる。
+- 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。フォリオ(`folio(…)`)はこれに `channels` を加えられる(7 章)。ほかの欄を返すと例外になる。`channels` を `stanza(…)` に書くと型エラー。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
 - スタンザの ID は、`createRoot` と `mount` で出会った順にランタイムが振る。ID を自分で書かない。ID を localStorage のキーなどに使わない。
 - **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `view` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
@@ -74,7 +74,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 
 - **道具は定義関数の第 1 引数で受け取る**:`useState`、`useRef`、`useEach`、`useDerive`。`poetic` からは import できない。どれも後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。`connect` の中で呼ぶと例外になる。
-- **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、ルートのチャネルは `channels`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
+- **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、フォリオのチャネルは `channels`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
 
 ### 4.2 一覧
 
@@ -94,7 +94,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `view` | `view: html(<div>…</div>)` | マークアップ(5 章)。必須。`html` は `poetic` から import する、何もしない包み |
 | `style` | `` style: css`…` `` | CSS。自分の領域にだけ効く(6 章)。`css` は `poetic` から import するタグ関数 |
 | `connect` | `connect: ({ use, signal, unsafeElement }) => { … }` | ブラウザでの命令的な処理(8 章) |
-| `channels` | `channels: [layout.from(state, st => ({ … }))]` | ルートスタンザだけ。状態を共有チャネルに写す(7 章) |
+| `channels` | `channels: [layout.from(state, st => ({ … }))]` | `folio(…)` だけ(`stanza(…)` では型エラー)。状態を共有チャネルに写す(7 章) |
 
 書く順序:ハンドル(`useState` → `useTask` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
 
@@ -207,8 +207,8 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 - **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(描画エラー)。`:scope { … }` か `&.sidebar { … }` と書く。
 - **自分の中の要素は、そのままクラスやタグで指す**(`.resizer`、`ul`)。クラス名は他のスタンザと衝突しない。
 - **子のスタンザの根の要素は、親が配置できる**(`grid-column`、`margin` など)。子の中身には届かない。親と子が子の根の要素に同じ詳細度で指定したら、子が勝つ。中身の見た目は子が決め、置き場所は親が決める。
-- **`html`、`body`、`:root` はスタンザの CSS で指せない**(描画エラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はルートスタンザの `style` に書く。ページの `style` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
-- **ルートやスタンザの CSS でチャネルの状態を読むには `channel.is(key, value)` を使う。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
+- **`html`、`body`、`:root` はスタンザの CSS で指せない**(描画エラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はフォリオの `style` に書く。ページの `style` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
+- **フォリオやスタンザの CSS でチャネルの状態を読むには `channel.is(key, value)` を使う。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
 
 ```css
 ${layoutChannel.is("dense", true)} { gap: 4px; }               /* 根の要素 */
@@ -226,7 +226,7 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 - **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
 - **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(ランタイムが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
 - 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
-- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きは描画エラー)。ルートスタンザの `style` は直書きしてよい。
+- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きは描画エラー)。フォリオの `style` は直書きしてよい。
 
 ```tsx
 stanza(({ useName }) => {
@@ -249,7 +249,7 @@ stanza(({ useName }) => {
 
 ## 7. チャネル
 
-チャネルは、ルートスタンザの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ルートやスタンザの CSS から同じ定義を import して読む。状態を書き込むのはルートスタンザで、定義関数が返す `channels` に `channel.from(state, 写す関数)` を並べる。
+チャネルは、フォリオの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、フォリオやスタンザの CSS から同じ定義を import して読む。状態を書き込むのはフォリオで、定義関数が返す `channels` に `channel.from(state, 写す関数)` を並べる。
 
 ```ts
 // layout.channel.ts
@@ -262,12 +262,12 @@ export const layout = Channel("layout", {
 ```
 
 ```tsx
-// app.stanza.tsx
-import { stanza, html } from "poetic";
+// app.folio.tsx
+import { folio, html } from "poetic";
 import { layout } from "./layout.channel.ts";
 import { List } from "./list.stanza.tsx";
 
-export const App = stanza(({ useState }) => {
+export const App = folio(({ useState }) => {
   const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
   const [state] = useState(initial, {});
 
@@ -287,8 +287,8 @@ style: css`
 `,
 ```
 
-- `from` に渡すのはルートスタンザの状態。写す関数はチャネルのキーをすべて返す。同じチャネルを `channels` に 2 回書くと例外。複数の文書で同じチャネル定義を共有できる。
-- `channels` はルートスタンザの欄で、ほかのスタンザに書くと例外。
+- `from` に渡すのはフォリオの状態。写す関数はチャネルのキーをすべて返す。同じチャネルを `channels` に 2 回書くと例外。複数の文書で同じチャネル定義を共有できる。
+- `channels` は `folio(…)` の欄。`stanza(…)` に書くと型エラー(実行時も例外)。
 - `bool` と `oneOf` は属性に写り、`is()` で読む。ほかは CSS 変数に写り、`var()` で読む。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
 - CSS 変数の種類。どれも値を検査してから書き、形の崩れた値は例外になる(`;` や `}` で宣言を抜けることはできない)。数値の種類は範囲外を丸めて収める。
 
@@ -306,13 +306,13 @@ style: css`
 
   テーマのように変数の名前が決まっているものは、チャネルに静的に宣言し、値を状態から渡す(`theme.from(state, st => st.theme)`)。`<style>` を注入しない。
 - CSS は `is(key, value)` で条件を読み、`var(key)` で長さを読む。キーと値の型、名前、既定値は共有定義から決まる。
-- 子の処理がルートの値や操作を必要とするときは、置き場所の props で渡す。
+- 子の処理がフォリオの値や操作を必要とするときは、置き場所の props で渡す。
 
 ### 一時的な表示
 
 ドラッグ中の幅などは、一時的な状態として確定値と分けて持つ。CSS に渡す値は `from` の写す関数で選び、保存や購読には確定値を使う。サイドバーはドラッグ中の幅があればそれを CSS に渡し、ドラッグ終了時に幅の確定と一時状態の消去を同じ操作で行う。
 
-行や要素の範囲で完結する値は、`data-*` など自分の DOM に束縛する。文書全体の CSS で使う値は、ルートの状態からチャネルを通して `<html>` に写す。
+行や要素の範囲で完結する値は、`data-*` など自分の DOM に束縛する。文書全体の CSS で使う値は、フォリオの状態からチャネルを通して `<html>` に写す。
 
 ---
 
@@ -372,7 +372,7 @@ return {
 - **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`<div present={x}>…</div>`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`<Editor present={open} />`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
 - 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
-- スタンザの `style` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、ルートか静的な CSS に置く。
+- スタンザの `style` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、フォリオか静的な CSS に置く。
 - **島への HTML の書き込みは `setTrustedHTML(html: TrustedHTML)` だけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。文字列は `TrustedHTML` に代入できないので、書き込みは型エラーになる。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
 - 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外し、その結果をポリシー(`trustedTypes.createPolicy`)で `TrustedHTML` にして渡す。どの書式を許すかはポリシーが決める(`examples/rich-text`)。
 - 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。サニタイザーが `DOMParser` に渡す文字列も対象になるので、`examples/rich-text` では内部ポリシー `rich-text-parse` を通している。
@@ -483,7 +483,7 @@ connect: ({ use, signal }) => {
 ### 兄弟で状態を共有する
 
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
-- 分けるときは、状態を共通の親(ルートでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
+- 分けるときは、状態を共通の親(フォリオでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
 - **共有状態の仕組み(Context)はない。**遠い子孫にも、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`useEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。
@@ -504,9 +504,9 @@ connect: ({ use, signal }) => {
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `useState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - 操作に行のキーが要るなら、`id={row.bind.id}` と渡し、子で `props.pick.with(props.bind.id)` と書く。置く側で `pick={actions.pick.with(row.bind.id)}` と引数を束縛してもよい。
 
-## 9. ルートと mount
+## 9. フォリオと mount
 
-文書は静的な `index.html` のまま。スタンザは、ルート(シングルトン)の根の直下か `<Attach to>`、または既存のコードの `mount()` で、その要素の中に足す。それ以外の DOM は Poetic の管理の外で、静的な HTML と既存のコードが自由に書いてよい。
+文書は静的な `index.html` のまま。スタンザは、フォリオ(シングルトン)の根の直下か `<Attach to>`、または既存のコードの `mount()` で、その要素の中に足す。それ以外の DOM は Poetic の管理の外で、静的な HTML と既存のコードが自由に書いてよい。
 
 ```html
 <!-- index.html -->
@@ -515,18 +515,18 @@ connect: ({ use, signal }) => {
   <main><div id="notes"></div></main>
   <script type="module">
     import { createRoot } from "poetic";
-    import { App } from "./app.stanza.tsx";
+    import { App } from "./app.folio.tsx";
     createRoot(document.body, App);
   </script>
 </body>
 ```
 
 ```tsx
-// app.stanza.tsx
-import { stanza, html, css, Attach } from "poetic";
+// app.folio.tsx
+import { folio, html, css, Attach } from "poetic";
 import { Sidebar, Notes } from "./notes.stanza.tsx";
 
-export const App = stanza(({ useState }) => {
+export const App = folio(({ useState }) => {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
@@ -541,19 +541,21 @@ export const App = stanza(({ useState }) => {
 });
 ```
 
-- **ルートスタンザは、根が `<html>` か `<body>` の普通のスタンザ。**根の要素は作らずに、既存の要素を引き継ぐ。根に属性は書けない(描画エラー)。
+- **フォリオ(folio:写本や詩集の 1 葉)は、文書に 1 つのルートスタンザ。**既存の紙面(`<body>`)を引き継ぎ、そこにスタンザを書き足す。
+- **フォリオは `folio(定義関数)` で定義する。**欄と道具はスタンザと同じで、`channels` を加えられる。props は受け取らない。`view` の根は `<html>` か `<body>` 1 つで、それ以外は例外。根の要素は作らずに、既存の要素を引き継ぐ。根に属性は書けない(描画エラー)。
+- **`stanza(…)` と型で分かれる。**`folio(…)` の戻り値(`FolioComponent`)は `createRoot` だけが受け取り、JSX に置くと型エラー。`stanza(…)` の根を `<html>` / `<body>` にすると例外、`channels` を書くと型エラー。
 - **`createRoot(要素, App)` で起動する。**文書に 1 回だけ(2 回目は例外)。要素は根と同じタグ(`<body>` なら `document.body`、`<html>` なら `document.documentElement`)。戻り値の `stop()` で、足したものを外す。
 - **view の根は `createRoot` に渡した要素そのもの。**根の直下に書いた子(要素やスタンザ)は、その要素の末尾に足す。
 - **離れた場所には `<Attach to="CSS セレクタ">` で足す。**to に当たる要素は、根の中にちょうど 1 つ。中身を描いて、その要素の中に足す。
-- どちらも中身の持ち主はルートで、置いたスタンザにはルートの状態と操作を props で渡せる。
+- どちらも中身の持ち主はフォリオで、置いたスタンザにはフォリオの状態と操作を props で渡せる。
 - **管理するのは、根の直下と `<Attach>` に足した中身だけ。**根の中のほかの DOM は読みも書きもせず、開発中の見張りも見ない。`<head>` や、振る舞いのない見出し・説明文は `index.html` に手で書く。
-- **ルートの `style` は根を `:scope` で指す。**`@scope` の根は `<body>`(または `<html>`)なので、足した中身の外の静的な要素にも効く(子のスタンザの中には効かない)。根が `<body>` なら `body { … }` は描画エラーで、`:scope { … }` と書く。`@keyframes` などの大域の名前は直書きしてよい。
-- **`channels` はルートスタンザだけが書け、常に `<html>` に書く**(根が `<body>` でも)。
-- `<html>` と `<body>` は、ルートスタンザの根の位置にだけ書ける。ルートスタンザは置けず、`mount` もできない(描画エラー)。
+- **フォリオの `style` は根を `:scope` で指す。**`@scope` の根は `<body>`(または `<html>`)なので、足した中身の外の静的な要素にも効く(子のスタンザの中には効かない)。根が `<body>` なら `body { … }` は描画エラーで、`:scope { … }` と書く。`@keyframes` などの大域の名前は直書きしてよい。
+- **`channels` は常に `<html>` に書く**(根が `<body>` でも)。
+- `<html>` と `<body>` は、フォリオの根の位置にだけ書ける。フォリオは `mount` もできない。
 
 ### 既存のコードから置く:`mount`
 
-ルートを書かずに、既存の命令的なコードから、要素 1 つにスタンザを置ける。全体を書き直さずに、少しずつ入れるための入口。
+フォリオを書かずに、既存の命令的なコードから、要素 1 つにスタンザを置ける。全体を書き直さずに、少しずつ入れるための入口。
 
 ```ts
 import { mount } from "poetic";
@@ -593,4 +595,4 @@ npm test           # ライブラリのテスト
 
 - 開発サーバー(`npm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
 
-型エラーや描画エラー(定義を初めて描くとき、`createRoot` / `mount` で投げる例外。テストでは `renderRoot` / `renderStanza` で確かめる)を、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。
+型エラーや描画エラー(定義を初めて描くとき、`createRoot` / `mount` で投げる例外。テストでは `renderFolio` / `renderStanza` で確かめる)を、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。

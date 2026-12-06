@@ -1,8 +1,8 @@
-import { stanza, html, css, Attach } from "poetic";
+import { folio, html, css, Attach } from "poetic";
 import { NoteList } from "./note-list.stanza.tsx";
 
 // ページは文書に 1 つ。静的な index.html の #notes に一覧を置く。見出しや説明は index.html のまま
-export const App = stanza(() => {
+export const App = folio(() => {
   return {
     view: html(
       <body>

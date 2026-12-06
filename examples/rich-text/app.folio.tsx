@@ -1,7 +1,7 @@
-import { stanza, html, css } from "poetic";
+import { folio, html, css } from "poetic";
 import { Note } from "./rich-text.stanza.tsx";
 
-export const App = stanza(() => {
+export const App = folio(() => {
   return {
     view: html(
       <body>

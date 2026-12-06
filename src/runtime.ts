@@ -6,10 +6,10 @@
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
-import { renderRoot, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
+import { renderFolio, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -91,14 +91,14 @@ export interface RootHandle {
  * 根の要素は作らずに引き継ぎ、view の根の直下の子を根の末尾に、<Attach to> の子をその要素に足す。それ以外の DOM は管理しない。
  * App のチャネルは <html> に書く。
  */
-export function createRoot(el: Element, App: StanzaComponent<any, any>): RootHandle {
+export function createRoot(el: Element, App: FolioComponent): RootHandle {
   const def = defOf(App);
-  if (def.kind !== "root") throw new Error(`${def.id}: createRoot に渡すスタンザは、根を <html> か <body> にし、直下に <Attach to="…"> を並べます`);
+  if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
   if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には mount で置きます");
   const tag = rootTag(def);
   if (el.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(渡されたのは <${el.localName}>)`);
   ensureWatch();
-  const rendered = renderRoot(App, defs);
+  const rendered = renderFolio(App, defs);
   const targets = rendered.mounts.map(({ target }) => {
     // 空なら根そのもの(根の直下の子)。to は根の中の要素か、根そのもの(<Attach to="body">)
     const found = target === "" || el.matches(target) ? [el] : [...el.querySelectorAll(target)];
@@ -160,7 +160,7 @@ const mountTemplates = new Map<Def, DocumentFragment>();
  */
 export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N> = {}): Mounted {
   const def = defOf(stanza, false);
-  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです");
+  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
   ensureWatch();
   collectDefs(def, defs);
   let template = mountTemplates.get(def);

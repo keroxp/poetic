@@ -1,8 +1,8 @@
-import { stanza, html, css } from "poetic";
+import { folio, html, css } from "poetic";
 import * as model from "./library-model.ts";
 import { Detail, DocList, Header } from "./library.stanza.tsx";
 
-export const App = stanza(({ useState, useDerive }) => {
+export const App = folio(({ useState, useDerive }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const sum = useDerive(state, model.summary);
   const list = useDerive(state, st => ({ rows: model.rows(st) }));

@@ -46,7 +46,7 @@ export interface WhenNode {
   readonly child: ElementNode;
 }
 
-/** ルートスタンザの <Attach to="…">:静的な HTML の要素の中に、子を描いて足す */
+/** フォリオの <Attach to="…">:静的な HTML の要素の中に、子を描いて足す */
 export interface AttachNode {
   readonly kind: "attach";
   readonly to: string;

@@ -473,9 +473,18 @@ export interface StanzaDefinition {
   /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
   connect?: (tools: ConnectTools) => void;
   /**
-   * ルートスタンザ(根が <html> か <body>)だけが書ける。状態を共有チャネルに写す:
-   * `channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる
+   * フォリオ(`folio(…)`)だけの欄。スタンザに書くと型エラーにする
+   * (返したオブジェクトの余分な欄は TypeScript が検査しないので、never で塞ぐ)
    */
+  channels?: never;
+}
+
+/**
+ * フォリオの定義関数が返すもの(`folio(…)`)。view の根は既存の <html> か <body> で、
+ * スタンザの欄に加えて、文書全体に効く欄を書ける。
+ */
+export interface FolioDefinition extends Omit<StanzaDefinition, "channels"> {
+  /** 状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
   channels?: readonly ChannelWrite[];
 }
 
@@ -485,7 +494,7 @@ export type StanzaComponent<P, N = unknown> = ((props: P) => never) & { readonly
 // ---- 静的な HTML への置き場所 ----
 
 /**
- * ルートスタンザの根(<html> / <body>)の直下に書く置き場所:`<Attach to="#outline"><Outline … /></Attach>`。
+ * フォリオの根(<html> / <body>)の直下に書く置き場所:`<Attach to="#outline"><Outline … /></Attach>`。
  * to の要素(根の中にちょうど 1 つ)の中に、子を描いて足す。根の直下の、Attach でない子は根の末尾に足す。
  * どちらも、足したもの以外の DOM は管理しない
  */
@@ -496,13 +505,17 @@ export interface AttachProps {
   children?: JSX.Element;
 }
 export const Attach = Object.assign(
-  (_props: AttachProps): never => { throw new Error("Attach はルートスタンザの根の直下に <Attach to=\"…\"> と書きます"); },
+  (_props: AttachProps): never => { throw new Error("Attach はフォリオの根の直下に <Attach to=\"…\"> と書きます"); },
   { [ATTACH]: true as const },
 );
 
-/** ルートスタンザの根に書けるタグ。既存の要素を引き継ぎ、作らない */
+/** フォリオの根に書けるタグ。既存の要素を引き継ぎ、作らない */
 export const ROOT_TAGS = ["html", "body"] as const;
 export type RootTag = typeof ROOT_TAGS[number];
+
+declare const FOLIO: unique symbol;
+/** フォリオ。`folio(…)` が返し、createRoot だけが受け取る。関数ではないので JSX に置けない(型エラー) */
+export type FolioComponent = { readonly [DEF]: Def; readonly [FOLIO]: true };
 
 // ---- 定義の中身(内部) ----
 
@@ -518,8 +531,8 @@ export type Source = number | "needs";
 export interface Def {
   /** 文書の中での ID。createRoot と mount で、出会った順に振る(collectDefs) */
   id: string;
-  /** root:根が <html> / <body> のルートスタンザ(createRoot に渡す)。定義関数が動いた後に決まる */
-  kind: "stanza" | "root";
+  /** root:folio(…) で定義したフォリオ(createRoot に渡す) */
+  readonly kind: "stanza" | "folio";
   states: { initial: object }[];
   actions: { state: number; fns: Record<string, (state: any, ...args: any[]) => any> }[];
   refs: Record<string, string>;
@@ -700,14 +713,19 @@ function createTools(def: Def) {
   return { useState, useRef, useEach, useDerive, useName, useTask } as unknown as StanzaTools;
 }
 
-const STANZA_KEYS = ["view", "style", "connect", "channels"];
+const STANZA_KEYS = ["view", "style", "connect"];
+const FOLIO_KEYS = [...STANZA_KEYS, "channels"];
 
 /** 定義関数が返したものを確かめて、定義に写す。 */
 function applyDefinition(def: Def, value: unknown): void {
   if (!value || typeof value !== "object") throw new TypeError(`${def.id}: 定義関数は { view, style, connect } を返します`);
-  const record = value as Partial<StanzaDefinition>;
+  const record = value as Partial<FolioDefinition>;
+  const allowed = def.kind === "folio" ? FOLIO_KEYS : STANZA_KEYS;
   for (const key of Object.keys(record)) {
-    if (!STANZA_KEYS.includes(key)) throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${STANZA_KEYS.join("、")})`);
+    if (!allowed.includes(key)) {
+      const hint = def.kind === "stanza" && FOLIO_KEYS.includes(key) ? `。${key} はフォリオ(folio(…))だけが書けます` : "";
+      throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})${hint}`);
+    }
   }
   if (!record.view || typeof record.view !== "object") throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
   if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
@@ -715,11 +733,12 @@ function applyDefinition(def: Def, value: unknown): void {
   const tree = record.view;
   const nodes = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const top = nodes.length === 1 ? nodes[0] as { kind?: unknown; tag?: unknown; props?: Record<string, unknown>; children?: unknown[] } : undefined;
-  if (top?.kind === "element" && (ROOT_TAGS as readonly unknown[]).includes(top.tag)) {
-    def.kind = "root";
-    if (Object.keys(top.props ?? {}).length) throw new Error(`${def.id}: ルートスタンザの <${top.tag}> には属性を書けません(既存の要素を引き継ぐだけで、書き換えない)`);
+  const isRootTag = top?.kind === "element" && (ROOT_TAGS as readonly unknown[]).includes(top.tag);
+  if (def.kind === "stanza" && isRootTag) throw new Error(`${def.id}: 根が <${top!.tag}> のスタンザは folio(…) で定義します(createRoot に渡す)`);
+  if (def.kind === "folio" && !isRootTag) throw new Error(`${def.id}: folio(…) の view は、根を <html> か <body> 1 つにします(既存の要素を引き継ぐ)`);
+  if (def.kind === "folio") {
+    if (Object.keys(top!.props ?? {}).length) throw new Error(`${def.id}: フォリオの <${top!.tag}> には属性を書けません(既存の要素を引き継ぐだけで、書き換えない)`);
   }
-  if (def.kind === "stanza" && record.channels?.length) throw new Error(`${def.id}: channels はルートスタンザ(根が <html> か <body>)だけが書けます`);
   def.tree = tree as JSX.Element;
   if (record.style !== undefined) def.css.push(record.style);
   if (record.connect) def.connects.push(record.connect);
@@ -737,7 +756,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
   return info as never;
 }
 
-function define(kind: "stanza", run: (def: Def) => void): Def {
+function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
     id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], sealed: false,
   };
@@ -772,6 +791,27 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
   const component = (_props: unknown): never => { throw new Error("スタンザは view の JSX に <X /> と置きます"); };
   Object.defineProperty(component, DEF, { value: def });
   return component as StanzaComponent<PlacementProps<PropsHandle<P>>, P>;
+}
+
+/**
+ * フォリオを定義する。view の根は既存の <html> か <body>(作らずに引き継ぐ)で、
+ * 直下の子は根の末尾に、<Attach to> の子はその要素に足す。スタンザの欄に加えて channels を書ける。
+ *
+ * ```tsx
+ * export const App = folio(({ useState }) => {
+ *   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
+ *   return {
+ *     view: html(<body><Sidebar open={state.bind.open} toggle={actions.toggle} /></body>),
+ *     channels: [layout.from(state, st => ({ open: st.open }))],
+ *   };
+ * });
+ * createRoot(document.body, App);
+ * ```
+ */
+export function folio(setup: (tools: StanzaTools) => FolioDefinition): FolioComponent {
+  if (typeof setup !== "function") throw new TypeError("folio には定義関数を渡します: folio(({ useState }) => ({ view: html(<body>…</body>) }))");
+  const def = define("folio", def => applyDefinition(def, setup(createTools(def))));
+  return { [DEF]: def } as FolioComponent;
 }
 
 export function defOf(value: unknown, run = true): Def {

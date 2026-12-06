@@ -1,11 +1,11 @@
-import { stanza, html, css } from "poetic";
+import { folio, html, css } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import * as model from "./sidebar-model.ts";
 import { Sidebar, Toolbar } from "./sidebar.stanza.tsx";
 
-export const App = stanza(({ useState, useDerive }) => {
+export const App = folio(({ useState, useDerive }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const layout = useDerive(state, st => st.layout);
 

@@ -1,9 +1,9 @@
-import { stanza, html, css } from "poetic";
+import { folio, html, css } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import { fontSizeActions, fontSizeInitial } from "./tabs-model.ts";
 import { Workspace } from "./tabs.stanza.tsx";
 
-export const App = stanza(({ useState }) => {
+export const App = folio(({ useState }) => {
   const [font, actions] = useState(fontSizeInitial, fontSizeActions);
 
   return {
