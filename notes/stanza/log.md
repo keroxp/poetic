@@ -880,3 +880,20 @@ PoC 4 で入れた Context(`Context`、`provide`、`useContext`)を外し、共�
 - **`parse()` と `poetic` の Trusted Types のポリシーをなくした。**ランタイムで `innerHTML` を使うのは島の `setTrustedHTML` だけになった。`require-trusted-types-for 'script'` の下でも描画は動く。
 - examples/legacy の見出しに SVG のアイコンを足し、`<circle>` が SVG の名前空間で作られ、描画され、束縛(`data-empty`)で塗りが変わることを確かめた。
 - Chrome 156 で 13 の例がエラーなく起動し、行の追加(keyed-list)とスタンザの追加(file-tree)が動くことを確かめた。
+
+---
+
+## ページをやめ、ルートスタンザを createRoot に渡す
+
+> 問い:React のように、シングルトンを関数で作り、ルートのスタンザを引数に渡したい。導入の初期は `<html>` も `<body>` も Poetic に管理させたくない。`<body>` の中に散らばる一部だけを子のスタンザとして紐づけ、ほかの DOM は無視できないか。
+
+- **`page` / `boot` / `<Mount target>` をなくし、`createRoot(document.body, App)` と `<Attach to>` にした。**`App` は普通の `stanza(…)` で、根が `<html>` か `<body>` のとき、ルートスタンザ(`kind: "root"`)になる。
+- **根の要素は作らずに引き継ぐ。**根に属性は書けず、直下には `<Attach to="セレクタ">` だけを並べる。to は根の中にちょうど 1 つの要素か、根そのもの(`<Attach to="body">`)。
+- **管理するのは `<Attach>` に置いた中身だけ。**ランタイムは根に `data-stanza` を書く以外、静的な DOM を読みも書きもしない。見張りは、根の中の変化のうち、ルートが置いたノードの中だけを見る。`<html>` の属性は、チャネルが書く名前だけを見る。
+- **チャネルは常に `<html>` に書く**(根が `<body>` でも)。`channel.is()` のセレクタは `:root` を見るので、そのまま効く。`channels` を書けるのはルートスタンザだけ。
+- **ルートの `style` は根を `:scope` で指す。**根が `<body>` なら `body { … }` は描画エラー。`@scope` の根が `<body>` なので、`<Attach>` の外の静的な要素にも効き、子のスタンザの中には効かない(下限はいままでどおり)。
+- `<html>` と `<body>` は根の位置にだけ書ける。ルートスタンザは置けず、`mount` もできない。
+- 例は `index.page.tsx` を `app.stanza.tsx`(`export const App`)に名前を変え、`<body><Attach to="body">…</Attach></body>` に移した。ページの `style` の `body { … }` は `:scope { … }` にした。
+- Chrome で、13 の例がエラーなく起動し、チャネルが `<html>` に書かれ、サイドバーの開閉で `<body>` の grid が変わることを確かめた。開発サーバーで、静的な部分(根の中、`<Attach>` の外)と `<html>` の `lang` を書き換えても違反にならず、ルートが置いた要素とチャネルの属性を書き換えると違反になることを確かめた。
+- **根の直下の子は、根の末尾に足す**(後から変えた)。初めは「根の直下は `<Attach>` だけ」とし、例は `<body><Attach to="body">…</Attach></body>` になっていた。同じ `body` が 2 回出て読みにくいので、`<Attach>` でない直下の子は `createRoot` に渡した要素の末尾に足すことにした。view の根が `createRoot` の要素そのもの、直下がその中身、と読める。離れた場所にだけ `<Attach to>` を使う(keyed-list の `#notes`)。管理するのは足したノードだけなので、静的な DOM を無視する性質は変わらない。
+- 残り:`<Attach>` の要素を既存のコードが消したときの扱い(止めて警告)、`createRoot` の時点で to の要素がないときに待つか、`app.mount(X, el, …)`(ルートの状態を、セレクタで書けない場所に渡す)、HMR。

@@ -1,14 +1,14 @@
-import { page, html, css, Mount } from "poetic";
+import { stanza, html, css } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { appearanceActions, appearanceInitial } from "./settings-model.ts";
 import { Settings } from "./settings.stanza.tsx";
 
-export default page(({ useState }) => {
+export const App = stanza(({ useState }) => {
   const [appearance, actions] = useState(appearanceInitial, appearanceActions);
 
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>設定ダイアログ</h1>
           <p>選んだタブのパネルだけを表示します。<a href="/index.html">一覧へ</a></p>
@@ -20,7 +20,7 @@ export default page(({ useState }) => {
             <p>設定の「見た目」で変えた配色と文字の大きさが、この本文にも反映されます。</p>
           </article>
         </main>
-      </Mount>
+      </body>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

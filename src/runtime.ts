@@ -1,15 +1,15 @@
 /// <reference types="vite/client" />
 // ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
-// - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
+// - createRoot(el, App):文書に 1 つのルート(シングルトン)。既存の <html> / <body> を根として引き継ぎ、<Attach to> にスタンザを置く
 // - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
 // 要素は定義ごとに 1 回だけ createElement で作り(render.ts の toDOM)、インスタンスは cloneNode で複製して置く。HTML は解析しない。
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
-import { renderPage, renderStanza, toDOM, type Rendered } from "./render.ts";
+import { renderRoot, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -42,7 +42,10 @@ const instances = new WeakMap<Element, Instance>();
 const defs = new Map<string, Def>();
 /** 文書全体の後片付け(イベントの委譲、見張り) */
 const app = new AbortController();
-let booted = false;
+/** createRoot で引き継いだ根の要素(文書に 1 つ) */
+let rootElement: Element | null = null;
+/** ルートが <Attach> に足したノード。ルートの根の中で、見張るのはこの中だけ */
+let rootPlaced: Node[] = [];
 let watching = false;
 
 function ensureWatch() {
@@ -76,30 +79,54 @@ function install(rendered: Rendered) {
   }
 }
 
+export interface RootHandle {
+  /** 引き継いだ根の要素(<html> / <body>) */
+  readonly element: Element;
+  /** 止めて、<Attach> に置いたスタンザを外す(根の要素と静的な DOM はそのまま) */
+  stop(): void;
+}
+
 /**
- * ページ(シングルトン)を起動する。<html> を根にし、チャネルを書き、view の <Mount target> にスタンザを置く。
- * 文書に 1 回だけ呼べる。
+ * ルート(文書に 1 つのシングルトン)を作る。el は既存の <html> か <body> で、App の根と同じタグにする。
+ * 根の要素は作らずに引き継ぎ、view の根の直下の子を根の末尾に、<Attach to> の子をその要素に足す。それ以外の DOM は管理しない。
+ * App のチャネルは <html> に書く。
  */
-export function boot(page: Root) {
-  const def = defOf(page, false);
-  if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
-  if (booted) throw new Error("ページは文書に 1 つです。boot は 1 回だけ呼べます");
-  booted = true;
+export function createRoot(el: Element, App: StanzaComponent<any, any>): RootHandle {
+  const def = defOf(App);
+  if (def.kind !== "root") throw new Error(`${def.id}: createRoot に渡すスタンザは、根を <html> か <body> にし、直下に <Attach to="…"> を並べます`);
+  if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には mount で置きます");
+  const tag = rootTag(def);
+  if (el.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(渡されたのは <${el.localName}>)`);
   ensureWatch();
-  const rendered = renderPage(page, defs);
+  const rendered = renderRoot(App, defs);
+  const targets = rendered.mounts.map(({ target }) => {
+    // 空なら根そのもの(根の直下の子)。to は根の中の要素か、根そのもの(<Attach to="body">)
+    const found = target === "" || el.matches(target) ? [el] : [...el.querySelectorAll(target)];
+    if (found.length !== 1) throw new Error(`${def.id}: Attach の to「${target}」に当たる要素が <${tag}> の中に ${found.length} 個あります(1 つにします)`);
+    return found[0]!;
+  });
+  rootElement = el;
   install(rendered);
-  const root = document.documentElement;
-  for (const { target, nodes } of rendered.mounts) {
-    const found = document.querySelectorAll(target);
-    if (found.length !== 1) throw new Error(`${def.id}: Mount の target「${target}」に当たる要素が ${found.length} 個あります(1 つにします)`);
-    const fragment = toDOM(nodes);
-    listenFor(fragment);
-    found[0]!.append(fragment);
-  }
-  root.setAttribute("data-stanza", def.id);
+  const placed: Node[] = [];
+  rootPlaced = placed;
+  runtimeWrite(() => {
+    rendered.mounts.forEach(({ nodes }, i) => {
+      const fragment = toDOM(nodes);
+      listenFor(fragment);
+      placed.push(...fragment.childNodes);
+      targets[i]!.append(fragment);
+    });
+    el.setAttribute("data-stanza", def.id);
+  });
   const own = new AbortController();
-  start(def, root, AbortSignal.any([app.signal, own.signal]), undefined);
-  return { stop: () => own.abort() };
+  start(def, el, AbortSignal.any([app.signal, own.signal]), undefined);
+  own.signal.addEventListener("abort", () => runtimeWrite(() => {
+    for (const node of placed) (node as ChildNode).remove();
+    el.removeAttribute("data-stanza");
+    rootElement = null;
+    rootPlaced = [];
+  }), { once: true });
+  return { element: el, stop: () => own.abort() };
 }
 
 /** 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形) */
@@ -627,9 +654,13 @@ function flushFocus() {
   }
 }
 
-/** チャネルの値を、ルートの根(<html>)に書く。 */
+/** チャネルの値を <html> に書く(ルートの根が <body> でも。チャネルのセレクタは :root を見る)。 */
+/** チャネルが <html> に書く属性の名前(見張りは、これだけを持ち主の書き込みとして見る) */
+const channelAttrs = new Set<string>();
+
 function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, value: unknown) {
   const slot = channel.slot(key);
+  if (slot.target === "attr") channelAttrs.add(slot.name);
   const text = channel.shape[key]!.format(value);
   if (slot.target === "attr") root.setAttribute(slot.name, text);
   else (root as HTMLElement).style.setProperty(slot.name, text);
@@ -813,7 +844,7 @@ function render(inst: Instance) {
   for (const write of inst.def.writes) {
     const values = write.map(inst.states[write.state]!.get());
     for (const key of Object.keys(write.channel.shape)) {
-      writeSlot(inst.root, write.channel, key, values[key]);
+      writeSlot(document.documentElement, write.channel, key, values[key]);
     }
   }
   for (const el of owned(inst.root, "[data-bind]")) {
@@ -939,12 +970,20 @@ function report(records: MutationRecord[]) {
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
-    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ページの根(<html>)が持つのは属性だけ
+    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ルートの根(<html> / <body>)の中で
+    // ルートが持つのは <Attach> に置いたスタンザだけで、静的な部分は見ない。<html> の属性はチャネルが書く
+    if (record.type === "attributes" && target === document.documentElement && target !== rootElement) {
+      if (rootElement && channelAttrs.has(record.attributeName!)) report1(rootElement.getAttribute("data-stanza")!, record, target);
+      continue;
+    }
     const host = target.closest("[data-stanza]");
-    if (!host || (host === document.documentElement && !(record.type === "attributes" && target === host))) continue;
-    const id = host.getAttribute("data-stanza")!;
-    violations[id] = (violations[id] ?? 0) + 1;
-    const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
-    console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
+    if (!host || (host === rootElement && !rootPlaced.some(node => node.contains(target)))) continue;
+    report1(host.getAttribute("data-stanza")!, record, target);
   }
+}
+
+function report1(id: string, record: MutationRecord, target: Element) {
+  violations[id] = (violations[id] ?? 0) + 1;
+  const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
+  console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
 }

@@ -1,8 +1,8 @@
-import { page, html, css, Mount } from "poetic";
+import { stanza, html, css } from "poetic";
 import * as model from "./library-model.ts";
 import { Detail, DocList, Header } from "./library.stanza.tsx";
 
-export default page(({ useState, useDerive }) => {
+export const App = stanza(({ useState, useDerive }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const sum = useDerive(state, model.summary);
   const list = useDerive(state, st => ({ rows: model.rows(st) }));
@@ -10,7 +10,7 @@ export default page(({ useState, useDerive }) => {
 
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>文書の一覧:置き場所の依存、項目ごとの props、差分の描き直し</h1>
           <p>状態はページが持ち、計算した値を束縛で、アクションを依存で子に渡す。一覧は行にアクションを中継する。<a href="/index.html">一覧へ</a></p>
@@ -22,7 +22,7 @@ export default page(({ useState, useDerive }) => {
             <Detail doc={cur.bind.doc} none={cur.bind.none} rename={actions.rename} />
           </div>
         </main>
-      </Mount>
+      </body>
     ),
     style: css`
       main { max-width: 960px; padding: 12px 16px; }
