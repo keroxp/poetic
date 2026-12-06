@@ -191,6 +191,7 @@ function withNeeds<T>(def: Def, values: Record<string, { value: unknown } | null
 /** 一覧と派生の値の出どころの、ビルド時の値。null はテンプレートを描いているとき。 */
 function sourceValue(owner: Def, source: Source): object | null {
   if (typeof source === "number") return owner.states[source]!.initial;
+  if (source !== "needs") return null;   // ストアの値は実行時に決まる(最初の描画で書く)
   const entry = needStack.findLast(e => e.def === owner);
   if (!entry?.values) return null;
   const values: Record<string, unknown> = {};
@@ -213,6 +214,7 @@ function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value
     const value = entry?.values?.[head!];
     return value ? { value: rest.length ? dig(value.value, rest.join(".")) : value.value } : null;
   }
+  if (source.startsWith("s")) return null;   // ストアの値は実行時に決まる(最初の描画で書く)
   if (source.startsWith("r")) {
     if (!row || row.index !== Number(source.slice(1))) throw new Error(`${owner.id}: 行の束縛(row.value / row.bind)は、その rows.map(…) の中でだけ使えます`);
     return row.item ? { value: dig(row.item, key) } : null;

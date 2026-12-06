@@ -1,25 +1,23 @@
 import { folio, html, css } from "poetic";
 import * as model from "./library-model.ts";
+import { libraryStore } from "./library.store.ts";
 import { Detail, DocList, Header } from "./library.stanza.tsx";
 
-export const App = folio(({ useState, useDerive }) => {
+export const App = folio(({ useState }) => {
   const [state, actions] = useState(model.initial, model.actions);
-  const sum = useDerive(state, model.summary);
-  const list = useDerive(state, st => ({ rows: model.rows(st) }));
-  const cur = useDerive(state, model.selection);
 
   return {
     view: html(
       <body>
         <header class="sample-header">
-          <h1>文書の一覧:置き場所の依存、項目ごとの props、差分の描き直し</h1>
-          <p>状態はページが持ち、計算した値を束縛で、アクションを依存で子に渡す。一覧は行にアクションを中継する。<a href="/index.html">一覧へ</a></p>
+          <h1>文書の一覧:ストア、項目ごとの props、差分の描き直し</h1>
+          <p>状態はフォリオが持ち、ストアとして提供する。件数・一覧・詳細は useStore で読み、間では何も中継しない。行は一覧から props を受け取る。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
-          <Header count={sum.bind.count} starred={sum.bind.starred} filterLabel={sum.bind.filterLabel} add={actions.add} toggleStarredOnly={actions.toggleStarredOnly} />
+          <Header />
           <div class="cols">
-            <DocList rows={list.bind.rows} toggleStar={actions.toggleStar} select={actions.select} />
-            <Detail doc={cur.bind.doc} none={cur.bind.none} rename={actions.rename} />
+            <DocList />
+            <Detail />
           </div>
         </main>
       </body>
@@ -28,5 +26,6 @@ export const App = folio(({ useState, useDerive }) => {
       main { max-width: 960px; padding: 12px 16px; }
       .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
     `,
+    stores: [libraryStore.from(state, actions)],
   };
 });

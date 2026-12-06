@@ -17,6 +17,7 @@ export const DEF = Symbol("poetic.stanza.def");
  * - "r0":一覧の行の項目(`row.value`、`row.bind.x`、Each の番号)
  * - "d0":状態から計算した値(`view.bind.x`、Derive の番号)
  * - "n":置き場所で受け取った値(`props.bind.x`)
+ * - "s0":ストアの値(`editor.bind.x`、useStore の番号)
  */
 export class Binding<T = unknown> {
   declare readonly __value?: T;
@@ -99,15 +100,16 @@ export function parsePath(path: string): { source: string; key: string | undefin
 }
 
 /**
- * 操作への参照。via が "action" なら自分の useState のアクション、"need" なら置き場所で受け取った props の関数。
+ * 操作への参照。via が "action" なら自分の useState のアクション、"need" なら置き場所で受け取った props の関数、
+ * "store" なら useStore したストアのアクション(name は "番号.名前")。
  */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
   readonly arg: ArgSpec | undefined;
-  readonly via: "action" | "need";
-  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" = "action") {
+  readonly via: "action" | "need" | "store";
+  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" | "store" = "action") {
     this.owner = owner; this.name = name; this.arg = arg; this.via = via;
   }
   /**
@@ -127,8 +129,8 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
     }
     return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via);
   }
-  /** data-on と data-stanza-needs に書く名前。依存の関数は @ を付ける */
-  get target() { return this.via === "need" ? `@${this.name}` : this.name; }
+  /** data-on と data-stanza-needs に書く名前。依存の関数は @、ストアのアクションは ^ を付ける */
+  get target() { return this.via === "need" ? `@${this.name}` : this.via === "store" ? `^${this.name}` : this.name; }
 }
 
 /** 名前付きの引数:欄ごとに、同じ型の束縛か定数。 */
@@ -211,6 +213,57 @@ export const Slot = Object.assign(
   (_props: SlotProps): never => { throw new Error("Slot は view の中に <Slot /> と書きます"); },
   { [SLOT]: true as const },
 );
+
+// ---- ストア ----
+
+/**
+ * ストアの契約:フォリオが提供し、どの深さのスタンザでも useStore で読む、文書に 1 つの状態と操作。
+ * チャネルと同じく、型と名前だけをファイルに置く(`editor.store.ts`)。値は持たない。
+ *
+ * ```ts
+ * export const editorStore = createStore<{ activeId: string | null }, { open(id: string): void; save(): void }>("editor");
+ * ```
+ */
+export class StoreContract<S extends object = object, A extends StoreActions<A> = any> {
+  declare readonly __state?: S;
+  declare readonly __actions?: A;
+  readonly name: string;
+  constructor(name: string) { this.name = name; }
+  /**
+   * フォリオの状態とアクションでストアを提供する(フォリオの stores 欄に並べる):
+   * `stores: [editorStore.from(state, actions)]`。状態の型と、アクションの引数の型が契約と合わなければ型エラー
+   */
+  from(state: StateHandle<S>, actions: { readonly [K in keyof A]: ActionRef<Parameters<A[K]>> }): StoreProvide {
+    return new StoreProvide(this as StoreContract, state, actions);
+  }
+}
+/** ストアのアクションの形:欄ごとに、引数を受け取り何も返さない関数(状態はアクションが変える)。interface でも書ける */
+export type StoreActions<A = any> = { readonly [K in keyof A]: (...args: any[]) => void };
+
+export function createStore<S extends object, A extends StoreActions<A>>(name: string): StoreContract<S, A> {
+  if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`ストアの名前は英数字とハイフンにします(createStore("editor"))`);
+  return new StoreContract<S, A>(name);
+}
+
+/** フォリオの stores 欄に並べる、ストアの提供。 */
+export class StoreProvide {
+  readonly store: StoreContract;
+  readonly state: unknown;
+  readonly actions: unknown;
+  constructor(store: StoreContract, state: unknown, actions: unknown) { this.store = store; this.state = state; this.actions = actions; }
+}
+
+/** connect で use(store) すると受け取る実体。読むだけの状態と、呼べるアクション */
+export interface StoreLive<S, A> extends StateView<S> {
+  readonly actions: A;
+}
+
+/** useStore の戻り値。自分の状態と同じく、束縛・一覧・派生の元・操作に使える */
+export type StoreHandle<S extends object, A extends StoreActions<A>> = Live<StoreLive<S, A>> & {
+  readonly kind: "store";
+  readonly bind: { readonly [K in keyof S]-?: Binding<S[K]> };
+  readonly actions: { readonly [K in keyof A]: ActionRef<Parameters<A[K]>> };
+};
 
 // ---- ハンドル ----
 
@@ -421,10 +474,14 @@ export interface StanzaTools {
   useDerive<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
   /** 置き場所で受け取った値から計算する(親の束縛が変われば計算し直す) */
   useDerive<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
+  /** ストアの値から計算する(ストアが変われば計算し直す) */
+  useDerive<S extends object, D extends object>(store: StoreHandle<S, any>, fn: (state: S) => D): DeriveHandle<D>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
   useEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  /** ストアの値から一覧を作る */
+  useEach<S extends object, I extends object>(store: StoreHandle<S, any>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /**
    * 大域の名前(`@keyframes`、`@property`、`@font-face` の `font-family`)に使う、ほかのスタンザと衝突しない名前を返す。
    * `useName("spin")` は "spin-3" のような文字列で、css`@keyframes ${spin} { … } .x { animation: ${spin} 1s; }` と埋め込む。
@@ -438,6 +495,11 @@ export interface StanzaTools {
    * 同時に呼ばれたときの扱いは mode(既定は replace)。スタンザが外れたら signal が中断される。
    */
   useTask<A = void, R = void>(fn: (arg: A, context: { signal: AbortSignal }) => Promise<R> | R, options?: TaskOptions<R>): TaskHandle<A>;
+  /**
+   * フォリオ(または provideStore)が提供するストアを読む。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。
+   * 間のスタンザは何も中継しない。ストアが変わると、useStore したスタンザを描き直す
+   */
+  useStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>): StoreHandle<S, A>;
 }
 
 declare const STYLE: unique symbol;
@@ -477,15 +539,18 @@ export interface StanzaDefinition {
    * (返したオブジェクトの余分な欄は TypeScript が検査しないので、never で塞ぐ)
    */
   channels?: never;
+  stores?: never;
 }
 
 /**
  * フォリオの定義関数が返すもの(`folio(…)`)。view の根は既存の <html> か <body> で、
  * スタンザの欄に加えて、文書全体に効く欄を書ける。
  */
-export interface FolioDefinition extends Omit<StanzaDefinition, "channels"> {
+export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "stores"> {
   /** 状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
   channels?: readonly ChannelWrite[];
+  /** 状態とアクションをストアとして提供する:`stores: [editorStore.from(state, actions)]`。どの深さのスタンザも useStore で読める */
+  stores?: readonly StoreProvide[];
 }
 
 /** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す。N は受け取る props の型(mount の型に使う) */
@@ -525,8 +590,8 @@ export interface WriteEntry {
   map: (state: any) => Record<string, unknown>;
 }
 
-/** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props。 */
-export type Source = number | "needs";
+/** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props か、ストア("s" と番号)。 */
+export type Source = number | "needs" | `s${number}`;
 
 export interface Def {
   /** 文書の中での ID。createRoot と mount で、出会った順に振る(collectDefs) */
@@ -547,6 +612,10 @@ export interface Def {
   /** useTask の宣言。state は状態(TaskStatus)の番号。操作の名前は $task<番号> */
   tasks: { state: number; fn: (arg: any, context: { signal: AbortSignal }) => unknown; mode: TaskMode; done?: string; fail?: string }[];
   connects: ((tools: ConnectTools) => void)[];
+  /** useStore したストア(番号は束縛の場所 "s0" の番号) */
+  stores: StoreContract[];
+  /** フォリオが stores 欄で提供したストア。state / actions は自分の useState の番号 */
+  provides: { store: StoreContract; state: number; actions: number }[];
   sealed: boolean;
 }
 
@@ -597,7 +666,8 @@ export type HandleInfo =
   | { kind: "needs"; owner: Def }
   | { kind: "each"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number }
-  | { kind: "task"; owner: Def; index: number };
+  | { kind: "task"; owner: Def; index: number }
+  | { kind: "store"; owner: Def; index: number };
 
 
 function createProps(def: Def): PropsHandle<unknown> {
@@ -655,6 +725,7 @@ function createTools(def: Def) {
     if (info.owner !== def) throw new Error(`${def.id}: 別のスタンザ(${info.owner.id})のハンドルです`);
     if (info.kind === "state") return info.index;
     if (info.kind === "needs") return "needs";
+    if (info.kind === "store") return `s${info.index}`;
     throw new TypeError(`${def.id}: ${tool} に ${info.kind} のハンドルは渡せません`);
   }
 
@@ -710,11 +781,21 @@ function createTools(def: Def) {
     return { kind: "task", bind, run: new ActionRef(def, `$task${index}`), [HANDLE]: { kind: "task", owner: def, index } };
   }
 
-  return { useState, useRef, useEach, useDerive, useName, useTask } as unknown as StanzaTools;
+  function useStore(store: StoreContract) {
+    guard(def, "useStore");
+    if (!(store instanceof StoreContract)) throw new TypeError(`${def.id}: useStore には createStore(…) で作った契約を渡します`);
+    if (def.stores.includes(store)) throw new Error(`${def.id}: ストア ${store.name} を 2 回 useStore しています`);
+    const index = def.stores.push(store) - 1;
+    const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `s${index}`, key) : undefined });
+    const actions = new Proxy({}, { get: (_, key) => typeof key === "string" ? new ActionRef(def, `${index}.${key}`, undefined, "store") : undefined });
+    return { kind: "store", bind, actions, [HANDLE]: { kind: "store", owner: def, index } };
+  }
+
+  return { useState, useRef, useEach, useDerive, useName, useTask, useStore } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
-const FOLIO_KEYS = [...STANZA_KEYS, "channels"];
+const FOLIO_KEYS = [...STANZA_KEYS, "channels", "stores"];
 
 /** 定義関数が返したものを確かめて、定義に写す。 */
 function applyDefinition(def: Def, value: unknown): void {
@@ -747,6 +828,11 @@ function applyDefinition(def: Def, value: unknown): void {
     if (def.writes.some(w => w.channel.name === entry.channel.name)) throw new Error(`${def.id}: チャネル ${entry.channel.name} を channels に 2 回書いています`);
     def.writes.push({ channel: entry.channel, state: handleInfo(entry.state, "state", def).index, map: entry.map });
   }
+  for (const entry of record.stores ?? []) {
+    if (!(entry instanceof StoreProvide)) throw new TypeError(`${def.id}: stores には store.from(state, actions) を並べます`);
+    if (def.provides.some(p => p.store === entry.store)) throw new Error(`${def.id}: ストア ${entry.store.name} を stores に 2 回書いています`);
+    def.provides.push({ store: entry.store, state: handleInfo(entry.state, "state", def).index, actions: handleInfo(entry.actions, "actions", def).index });
+  }
 }
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
@@ -758,7 +844,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], sealed: false,
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], provides: [], sealed: false,
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

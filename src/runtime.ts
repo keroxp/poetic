@@ -6,7 +6,7 @@
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 import { renderFolio, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
@@ -33,10 +33,40 @@ interface Instance {
   derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
   /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
+  /** useStore したストアの実体(番号は def.stores と同じ) */
+  stores: StoreEntry[];
   stop(): void;
 }
 
 const instances = new WeakMap<Element, Instance>();
+
+/** 提供されたストアの実体:読むだけの状態と、呼べるアクション */
+interface StoreEntry {
+  get(): object;
+  subscribe(listener: (state: object) => void, options?: { signal?: AbortSignal }): () => void;
+  actions: Readonly<Record<string, (...args: unknown[]) => void>>;
+  /** 提供した側(エラーの文面に使う) */
+  by: string;
+}
+/** 文書に提供されたストア(契約 → 実体)。ストアごとに 1 つ */
+const provided = new Map<StoreContract, StoreEntry>();
+
+function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
+  const current = provided.get(store);
+  if (current) throw new Error(`ストア ${store.name} はもう提供されています(${current.by})。ストアは文書に 1 つです`);
+  provided.set(store, entry);
+  signal.addEventListener("abort", () => { if (provided.get(store) === entry) provided.delete(store); }, { once: true });
+}
+
+/**
+ * フォリオを書かずに、既存のコードがストアを提供する(導入の初期)。状態は get / subscribe(LiveValue と同じ形)、
+ * アクションは契約の名前ごとの関数。後でフォリオの stores 欄に移せば、useStore する側は変わらない。戻り値で提供をやめる
+ */
+export function provideStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>, state: LiveValue<S>, actions: A): () => void {
+  const own = new AbortController();
+  provide(store as StoreContract, { get: state.get, subscribe: state.subscribe as StoreEntry["subscribe"], actions: Object.freeze({ ...actions }) as StoreEntry["actions"], by: "provideStore" }, AbortSignal.any([app.signal, own.signal]));
+  return () => own.abort();
+}
 
 /** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
 const defs = new Map<string, Def>();
@@ -99,6 +129,13 @@ export function createRoot(el: Element, App: FolioComponent): RootHandle {
   if (el.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(渡されたのは <${el.localName}>)`);
   ensureWatch();
   const rendered = renderFolio(App, defs);
+  // 子孫が useStore するストアを、フォリオ(か、先に provideStore したもの)が提供しているか
+  const offered = new Set(def.provides.map(p => p.store));
+  for (const d of defs.values()) {
+    for (const store of d.stores) {
+      if (!offered.has(store) && !provided.has(store)) throw new Error(`${d.id}: ストア ${store.name} を使っていますが、フォリオ ${def.id} が提供していません。stores に ${store.name}.from(state, actions) を書きます`);
+    }
+  }
   const targets = rendered.mounts.map(({ target }) => {
     // 空なら根そのもの(根の直下の子)。to は根の中の要素か、根そのもの(<Attach to="body">)
     const found = target === "" || el.matches(target) ? [el] : [...el.querySelectorAll(target)];
@@ -193,7 +230,9 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, opti
   } else if (Object.keys(props).length) {
     throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
   }
-  inst = start(def, root, signal, deps);
+  // 起動に失敗したら(ストアが提供されていない、など)、足した要素を外して投げ直す
+  try { inst = start(def, root, signal, deps); }
+  catch (error) { own.abort(); runtimeWrite(() => root.remove()); throw error; }
   signal.addEventListener("abort", () => root.remove(), { once: true });
   return { element: root, stop: () => own.abort() };
 }
@@ -276,6 +315,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     states: [], actions: [], children: new Map(), rows: [], attached: new Map(),
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
+    stores: [],
     stop: () => own.abort(),
   };
   inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
@@ -285,6 +325,18 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   });
   inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
+  // フォリオが提供するストア(子が起動する前に)
+  for (const p of def.provides) {
+    const cell = inst.states[p.state]!;
+    provide(p.store, { get: cell.get, subscribe: cell.subscribe as StoreEntry["subscribe"], actions: Object.freeze(inst.actions[p.actions]!), by: `フォリオ ${def.id}` }, inst.signal);
+  }
+  // useStore したストア。変わったら描き直す
+  inst.stores = def.stores.map(store => {
+    const entry = provided.get(store);
+    if (!entry) throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書くか、provideStore で提供します`);
+    entry.subscribe(() => update(inst), { signal: inst.signal });
+    return entry;
+  });
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
@@ -316,7 +368,7 @@ function ownedStanzas(root: Element): Element[] {
   return [...root.querySelectorAll("[data-stanza]")].filter(el => placementOwner(el) === root);
 }
 
-interface NeedSpec { action?: string; need?: string; arg?: string; state?: number; bind?: string; value?: unknown }
+interface NeedSpec { action?: string; need?: string; store?: string; arg?: string; state?: number; bind?: string; value?: unknown }
 
 /** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。要素ごとに覚える。 */
 const boundCache = new WeakMap<Element, string[]>();
@@ -387,10 +439,14 @@ function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown)
   };
 }
 
-/** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
+/** 操作の名前から関数を引く。@ で始まるなら置き場所で受け取った依存の関数、^ で始まるならストアのアクション("^番号.名前")。 */
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
   if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
+  else if (target.startsWith("^")) {
+    const dot = target.indexOf(".");
+    fn = inst.stores[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
+  }
   else fn = inst.actions.map(a => a[target]).find(Boolean);
   if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
   return fn as (...args: unknown[]) => void;
@@ -406,8 +462,8 @@ function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | und
   const spec = JSON.parse(text) as Record<string, NeedSpec>;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of Object.entries(spec)) {
-    if (need.action !== undefined || need.need !== undefined) {
-      const action = operation(inst, need.action ?? `@${need.need}`);
+    if (need.action !== undefined || need.need !== undefined || need.store !== undefined) {
+      const action = operation(inst, need.action ?? (need.need !== undefined ? `@${need.need}` : `^${need.store}`));
       deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
@@ -444,6 +500,10 @@ function useIn(inst: Instance, handle: unknown): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
+    case "store": {
+      const entry = inst.stores[info.index]!;
+      return Object.freeze({ get: entry.get, subscribe: entry.subscribe, actions: entry.actions }) as never;
+    }
     case "task": {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;
       const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
@@ -640,6 +700,7 @@ function shallowEqual(a: object, b: object): boolean {
 /** 一覧と派生の値の出どころの、いまの値。 */
 function sourceAt(inst: Instance, source: Source): object {
   if (typeof source === "number") return inst.states[source]!.get();
+  if (source !== "needs") return inst.stores[Number(source.slice(1))]!.get();
   return inst.deps ?? {};
 }
 
@@ -828,6 +889,7 @@ function rawValueAt(inst: Instance, el: Element, source: string, key: string | u
     const value = inst.deps?.[dot < 0 ? key : key.slice(0, dot)];
     return dot < 0 ? value : dig(value, key.slice(dot + 1));
   }
+  if (source.startsWith("s")) return dig(inst.stores[Number(source.slice(1))]!.get(), key);
   if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
   if (source.startsWith("r")) {
     const row = el.closest("[data-key]");

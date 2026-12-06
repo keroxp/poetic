@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionRef, Attach, collectDefs, css, defOf, html, folio, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
-import { oneOf, Channel } from "./channel.ts";
+import { ActionRef, Attach, Binding, collectDefs, css, defOf, html, folio, stanza, createStore, type PropsHandle, type StanzaComponent } from "./define.ts";
+import { oneOf, createChannel } from "./channel.ts";
 import { jsx, type JSX } from "./jsx-runtime.ts";
 import { renderFolio, renderStanza, toHTML, type Rendered } from "./render.ts";
 
@@ -138,7 +138,7 @@ test("props を受け取るスタンザは、置き場所で受け取った値�
 });
 
 test("フォリオは channels に channel.from(state, …) を並べ、<html> に初期値を書き出す。ほかのスタンザは書けない", () => {
-  const ch = Channel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
+  const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
   const App = folio(({ useState }) => {
     const [state] = useState({ mode: "b" as "a" | "b" }, {});
     return { view: html(doc()), channels: [ch.from(state, st => ({ mode: st.mode }))] };
@@ -283,4 +283,66 @@ test("useTask は操作と状態(pending、error)を宣言し、マークアッ�
     void bare;
     return { view: html(jsx("p", {})) };
   });
+});
+
+test("ストア:フォリオが stores で提供し、どの深さのスタンザも useStore で束縛と操作を書く", () => {
+  const editor = createStore<{ title: string; dirty: boolean; items: { id: string; text: string }[] }, { save(): void; open(id: string): void }>("editor");
+  const Status = stanza(({ useStore, useEach, useDerive }) => {
+    const ed = useStore(editor);
+    const rows = useEach(ed, st => st.items, item => item.id);
+    const view = useDerive(ed, st => ({ count: st.items.length }));
+    return { view: html(jsx("footer", { children: [
+      jsx("span", { children: ed.bind.title }),
+      jsx("b", { present: ed.bind.dirty, children: "未保存" }),
+      jsx("i", { children: view.bind.count }),
+      jsx("button", { onClick: ed.actions.save }),
+      jsx("ul", { children: rows.map(row => jsx("li", { onClick: ed.actions.open.with(row.bind.id), children: row.bind.text })) }),
+    ] })) };
+  });
+  const Button = stanza((_, props: PropsHandle<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  const Middle = stanza(({ useStore }) => {
+    const ed = useStore(editor);
+    return { view: html(jsx("div", { children: [jsx(Status, {}), jsx(Button, { go: ed.actions.save })] })) };
+  });
+  const App = folio(({ useState }) => {
+    const [state, actions] = useState({ title: "a", dirty: false, items: [] as { id: string; text: string }[] }, {
+      save: st => ({ ...st, dirty: false }),
+      open: (st, id: string) => ({ ...st, title: id }),
+    });
+    return { view: html(doc(jsx(Middle, {}))), stores: [editor.from(state, actions)] };
+  });
+  const out = markup(renderFolio(App));
+  // 値は実行時に決まるので、テンプレートには場所だけを書く
+  assert.match(out, /<span data-bind="#text:s0\.title"><\/span>/);
+  assert.match(out, /<template data-when="s0\.dirty"><b data-when-shown>未保存<\/b><\/template>/);
+  assert.match(out, /data-on="click:\^0\.save"/);
+  assert.match(out, /<template data-each="0"><li data-on="click:\^0\.open=r0\.id" data-bind="#text:r0\.text"><\/li><\/template><\/ul>/);
+  assert.match(out, /data-stanza-needs="\{&quot;go&quot;:\{&quot;store&quot;:&quot;0\.save&quot;\}\}"/);
+  assert.equal(defOf(App).provides.length, 1);
+  assert.equal(defOf(Status).stores[0], editor);
+
+  // 型:契約と合わない状態・アクション、ない欄、引数の型の違い
+  folio(({ useState }) => {
+    const [state, actions] = useState({ title: 1 }, { save: st => st });
+    // @ts-expect-error 状態の型が契約と違う(title が数値、ほかの欄がない)
+    void editor.from(state, actions);
+    return { view: html(jsx("body", {})) };
+  });
+  stanza(({ useStore }) => {
+    const ed = useStore(editor);
+    // @ts-expect-error ない欄
+    void ed.bind.nope;
+    // @ts-expect-error 引数の型が違う
+    void ed.actions.open.with({ id: 1 } as never as Binding<number>);
+    return { view: html(jsx("p", {})) };
+  });
+  // stores はフォリオだけ。スタンザに書くと型エラー(実行時も例外)
+  // @ts-expect-error stores は folio(…) だけの欄
+  assert.throws(() => defOf(stanza(() => ({ view: html(jsx("p", {})), stores: [] }))), /stores はフォリオ/);
+  assert.throws(() => defOf(folio(({ useState }) => {
+    const [state, actions] = useState({ title: "", dirty: false, items: [] }, { save: st => st, open: (st, _: string) => st });
+    return { view: html(jsx("body", {})), stores: [editor.from(state, actions), editor.from(state, actions)] };
+  })), /2 回書いています/);
+  assert.throws(() => defOf(stanza(({ useStore }) => { useStore(editor); useStore(editor); return { view: html(jsx("p", {})) }; })), /2 回 useStore/);
+  assert.throws(() => createStore("1x"), /英数字とハイフン/);
 });

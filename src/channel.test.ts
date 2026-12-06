@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Channel, color, dimension, fontFamily, image, isColor, keyword, num, percent, px, text } from "./channel.ts";
+import { createChannel, color, dimension, fontFamily, image, isColor, keyword, num, percent, px, text } from "./channel.ts";
 
 test("数値の CSS 変数は範囲に丸め、単位を付ける", () => {
   assert.equal(num({ min: 0, max: 1, default: 1 }).format(1.5), "1");
@@ -55,7 +55,7 @@ test("keyword、text、image", () => {
 });
 
 test("チャネルの var() は既定値をフォールバックにする", () => {
-  const theme = Channel("theme", { accent: color({ default: "#245cc5" }), font: fontFamily({ default: ["system-ui", "sans-serif"] }), radius: dimension("rem", { min: 0, max: 2, default: 0.5 }) });
+  const theme = createChannel("theme", { accent: color({ default: "#245cc5" }), font: fontFamily({ default: ["system-ui", "sans-serif"] }), radius: dimension("rem", { min: 0, max: 2, default: 0.5 }) });
   assert.equal(theme.var("accent"), "var(--theme-accent, #245cc5)");
   assert.equal(theme.var("font"), "var(--theme-font, system-ui, sans-serif)");
   assert.equal(theme.var("radius"), "var(--theme-radius, 0.5rem)");

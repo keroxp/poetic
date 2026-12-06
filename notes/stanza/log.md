@@ -900,3 +900,29 @@ PoC 4 で入れた Context(`Context`、`provide`、`useContext`)を外し、共�
   - 返したオブジェクトの余分な欄を TypeScript は検査しない(`f(() => ({ view, channels }))` は、型が `{ view }` でも通る)。`page` の頃の分け方もこの穴があった。`StanzaDefinition` に `channels?: never` を置いて塞ぎ、`RootDefinition` は `Omit<StanzaDefinition, "channels">` に足す形にした。これからルートだけの欄(`provide` など)を足すときも同じ形にする。
 - **`root(…)` を `folio(…)` に改名した**(後から変えた)。「スタンザのルート」を表す詩の語として、写本や詩集の 1 葉を指す folio を選んだ。既存の紙面(`<body>`)を引き継ぎ、そこにスタンザを書き足す役割に合い、以前の `page` の言い換えとしても読める。候補は canto(スタンザを束ねる章)、codex、scroll、proem など。`poem` は題材のアプリ名と重なるので避けた。型は `FolioComponent` / `FolioDefinition`、例のファイルは `app.folio.tsx`。起動の `createRoot` はそのまま。
 - 残り:`<Attach>` の要素を既存のコードが消したときの扱い(止めて警告)、`createRoot` の時点で to の要素がないときに待つか、`app.mount(X, el, …)`(ルートの状態を、セレクタで書けない場所に渡す)、HMR。
+
+---
+
+## ストア(フォリオが提供し、useStore で読む)
+
+> 問い:Context がなく、遠い子孫に値と操作を渡すには、間のスタンザがすべて props を中継する(Poem の報告 6)。Vue の Pinia のように、文書に 1 つのストアを、どの深さからでも読めないか。
+
+- **契約・提供・読む、の 3 つに分けた。**
+  - 契約は `createStore<状態, アクション>(名前)` をファイルに置く(`library.store.ts`)。チャネルと同じく型と名前だけ。
+  - 提供はフォリオの `stores: [store.from(state, actions)]`。`stanza(…)` には `stores?: never` を置いて型エラーにした(`channels` と同じ)。
+  - 契約を作る関数は最初 `Store(…)`(チャネルも `Channel(…)`)だったが、`createStore` / `createChannel` に変えた。大文字で始まる名前はスタンザとフォリオ(JSX に置けるもの)だけにする。
+  - examples/legacy(`mount` と `provideStore` の例)と experiments/porting(AI による移植テストの記録)は消した。`mount` と `provideStore` は RULES.md と render.test.ts に残る。
+  - 欄の名前は最初 `provide` にしたが、`channels` と並ぶよう名詞の `stores` に変えた(欄は「何を持つか」を書き、動詞にしない)。
+  - 読むのは `useStore(store)`。束縛は場所 `s0.x`、操作は `^0.name`(data-on と data-stanza-needs に書く)。`useEach` / `useDerive` の元にもできる。
+- **PoC 4 の Context を外した理由への答え。**
+  - どの provider の値か:提供はストアごとに文書に 1 つ(フォリオは文書に 1 つ)。部分木ごとの Context は作らない。
+  - 提供漏れが止まらない:`createRoot` で、フォリオから辿った定義の `useStore` をフォリオの `stores` と突き合わせ、足りなければ例外にする。`mount` は置いた時点で例外(足した要素は外す)。
+  - 購読が粗い:`useStore` したスタンザは、ストアが変わるたびに描き直す(値の変わらない束縛は DOM を書かない)。数の多い行のスタンザは `useStore` せず、一覧から props で受け取る。doc-library で、印を付けると描き直すのは、フォリオ・件数・一覧・変えた行 1 つ・詳細・編集・付帯情報で、300 行のうち 1 行だけだった。
+- **値はテンプレートに書かない。**ストアの値は実行時に決まるので、描画は場所だけを書き、最初の `update()` で値を入れる。
+- **`provideStore(store, { get, subscribe }, actions)`。**フォリオがないとき、既存のコードが提供する。examples/legacy で、既存の store を `provideStore` し、props を受け取らない `Toolbar` を `mount` した。既存の DOM のコード、`Summary`(props で受け取る)、`Toolbar`(ストアで読む)がそろって動く。
+- examples/doc-library を書き換えた。フォリオは `<Header /> <DocList /> <Detail />` を props なしで置き、各スタンザが `useStore(libraryStore)` で読む。一覧は行に `lib.actions.select` などを渡す。編集は `use(lib).actions.rename` で題名を送る。
+- 残り:
+  - ストアを読み、同じ値を親からも props で受け取るスタンザは、1 回の変更で 2 回描き直される(doc-library の `DocEditor`)。同じ変更の中の描き直しをまとめるか。
+  - 使っている欄だけで描き直すか(いまはストアのどの欄が変わっても描き直す)。
+  - ストアの一部だけを公開する写し(`from(state, actions, st => …)`)。
+  - ストアどうしの依存、HMR で提供し直すとき。

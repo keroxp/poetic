@@ -21,6 +21,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 |---|---|
 | `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
 | `xxx.channel.ts` | フォリオやスタンザの CSS が共有するチャネルの定義 |
+| `xxx.store.ts` | フォリオが提供し、スタンザが `useStore` で読むストアの契約(型と名前だけ。9 章) |
 | `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
 | `index.html` | 静的な HTML。見出しや説明など振る舞いのない部分は手で書き、スタンザの置き場所(`<div id="…">`)を用意する。`<html>` は JSX に書かない |
 | `app.folio.tsx` | フォリオ(`folio(…)`。文書に 1 つのルートスタンザ。根は `<body>`)。`index.html` の `<script type="module">` で `createRoot(document.body, App)` する。フォリオを書かずに `mount()` だけでもよい(9 章) |
@@ -72,9 +73,10 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は定義関数の第 1 引数で受け取る**:`useState`、`useRef`、`useEach`、`useDerive`。`poetic` からは import できない。どれも後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる。
+- **道具は定義関数の第 1 引数で受け取る**:`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`poetic` からは import できない。どれも後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。`connect` の中で呼ぶと例外になる。
-- **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、フォリオのチャネルは `channels`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
+- **大文字で始まる名前は、スタンザとフォリオだけ**(`export const Sidebar = stanza(…)`、`export const App = folio(…)`)。JSX で `<Sidebar />` と置けるのも大文字の名前だから。契約を作る関数は小文字の `create*`(`createChannel`、`createStore`)、作った契約は小文字の変数(`sidebarChannel`、`editorStore`)に入れる。`poetic` が出す `Island` / `Slot` / `Attach` は JSX の要素として書く部品なので大文字。
+- **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、フォリオのチャネルは `channels`、ストアは `stores`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
 
 ### 4.2 一覧
 
@@ -85,6 +87,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `props` | `stanza((_, props: Props<{ title: string }>) => …)` | 定義関数の第 2 引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
 | `useTask` | `const save = useTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
+| `useStore` | `const editor = useStore(editorStore)` | フォリオ(か `provideStore`)が提供するストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`useEach` / `useDerive` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 
 返す欄:
@@ -95,6 +98,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `style` | `` style: css`…` `` | CSS。自分の領域にだけ効く(6 章)。`css` は `poetic` から import するタグ関数 |
 | `connect` | `connect: ({ use, signal, unsafeElement }) => { … }` | ブラウザでの命令的な処理(8 章) |
 | `channels` | `channels: [layout.from(state, st => ({ … }))]` | `folio(…)` だけ(`stanza(…)` では型エラー)。状態を共有チャネルに写す(7 章) |
+| `stores` | `stores: [editorStore.from(state, actions)]` | `folio(…)` だけ(`stanza(…)` では型エラー)。状態とアクションをストアとして提供する(9 章) |
 
 書く順序:ハンドル(`useState` → `useTask` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
 
@@ -255,7 +259,7 @@ stanza(({ useName }) => {
 // layout.channel.ts
 import { Channel, oneOf, px } from "poetic";
 
-export const layout = Channel("layout", {
+export const layout = createChannel("layout", {
   mode: oneOf(["list", "grid"], { default: "list" }),
   gap: px({ min: 0, max: 32, default: 8 }),
 });
@@ -485,7 +489,8 @@ connect: ({ use, signal }) => {
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
 - 分けるときは、状態を共通の親(フォリオでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
-- **共有状態の仕組み(Context)はない。**遠い子孫にも、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`useEach(props, d => d.rows, r => r.id)`)。
+- **文書全体の値は、フォリオのストアで配る**(9 章の「ストア」)。使うスタンザが `useStore` で読み、間のスタンザは何も中継しない。部分木ごとに値を変える仕組み(Context)はない。
+- 局所的な受け渡し(一覧 → 行、パネル → 中身)は、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`useEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。
 
 ---
@@ -552,6 +557,51 @@ export const App = folio(({ useState }) => {
 - **フォリオの `style` は根を `:scope` で指す。**`@scope` の根は `<body>`(または `<html>`)なので、足した中身の外の静的な要素にも効く(子のスタンザの中には効かない)。根が `<body>` なら `body { … }` は描画エラーで、`:scope { … }` と書く。`@keyframes` などの大域の名前は直書きしてよい。
 - **`channels` は常に `<html>` に書く**(根が `<body>` でも)。
 - `<html>` と `<body>` は、フォリオの根の位置にだけ書ける。フォリオは `mount` もできない。
+
+### ストア:`createStore` / `stores` / `useStore`
+
+文書に 1 つの状態と操作(開いている文書、選択、設定)は、フォリオがストアとして提供し、どの深さのスタンザでも `useStore` で読む。props の中継が要らない。
+
+```ts
+// editor.store.ts — 契約。型と名前だけ(チャネルと同じ)
+import { Store } from "poetic";
+export const editorStore = createStore<{ activeId: string | null; dirty: boolean }, { open(id: string): void; save(): void }>("editor");
+```
+
+```tsx
+// app.folio.tsx — 提供するのはフォリオ
+export const App = folio(({ useState }) => {
+  const [state, actions] = useState(model.initial, model.actions);
+  return { view: html(<body><Workbench /></body>), stores: [editorStore.from(state, actions)] };
+});
+
+// status-bar.stanza.tsx — 何段下でも
+export const StatusBar = stanza(({ useStore, useDerive }) => {
+  const editor = useStore(editorStore);
+  const view = useDerive(editor, st => ({ label: st.activeId ?? "(なし)" }));
+  return { view: html(
+    <footer>
+      <span>{view.bind.label}</span>
+      <button onClick={editor.actions.save} disabled={editor.bind.dirty.not()}>保存</button>
+    </footer>
+  ) };
+});
+```
+
+- **契約は `createStore<状態, アクション>(名前)`。**アクションは引数を受け取って何も返さない関数の型で書く(interface でよい)。
+- **提供はフォリオの `stores` 欄。**`store.from(state, actions)` の状態とアクションの型が契約と合わなければ型エラー。同じストアを 2 回書くと例外。`stanza(…)` に `stores` を書くと型エラー。
+- **読むのは `useStore(store)`。**`editor.bind.x` は自分の状態と同じように束縛・条件・`.with(…)` の引数に使え、`useEach(editor, …)` / `useDerive(editor, …)` の元にできる。`editor.actions.x` は操作(`.with(…)` も可、子の props にも渡せる)。`connect` では `use(editor)` で `get()` / `subscribe()` / `actions`。
+- **ストアが変わると、`useStore` したスタンザを描き直す。**値の変わらない束縛は DOM を書かない。一覧の行のように数の多いスタンザは `useStore` せず、一覧が `useStore` して行に props で渡す(行は差分で描き直される)。
+- **提供は文書にストアごと 1 つ。**`createRoot` の時点で、フォリオから辿ったスタンザが `useStore` するストアをフォリオが提供していなければ例外。`mount` で置いたスタンザは、置いた時点で提供がなければ例外。
+- **フォリオがないとき(導入の初期)は `provideStore`。**既存のコードが、状態(`get` / `subscribe`)とアクションの関数で提供する。後でフォリオの `stores` に移しても、`useStore` する側は変わらない。
+
+```ts
+provideStore(itemsStore, {
+  get: () => ({ items: legacy.get() }),
+  subscribe: (listener, options) => legacy.subscribe(list => listener({ items: list }), options),
+}, { clear: () => legacy.set([]), pop: () => legacy.pop() });
+mount(Toolbar, document.querySelector("#toolbar")!);   // Toolbar は useStore(itemsStore) で読む
+```
 
 ### 既存のコードから置く:`mount`
 

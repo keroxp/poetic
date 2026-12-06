@@ -240,8 +240,8 @@ export interface ChannelValue<S extends Shape> {
   slot(key: keyof S & string): { target: "attr" | "var"; name: string };
 }
 
-export function Channel<const S extends Shape>(name: string, shape: S): ChannelValue<S> {
-  if (new.target) throw new TypeError("Channel は new なしで呼びます: Channel(name, shape)");
+export function createChannel<const S extends Shape>(name: string, shape: S): ChannelValue<S> {
+  if (new.target) throw new TypeError("createChannel は new なしで呼びます: createChannel(name, shape)");
   if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new TypeError(`チャネルの名前は小文字の英数字とハイフンにします: ${name}`);
   const slot = (key: string) => {
     const domain = shape[key];
