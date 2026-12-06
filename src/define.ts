@@ -356,6 +356,13 @@ export interface StanzaTools {
   useEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
   useEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
+  /**
+   * 大域の名前(`@keyframes`、`@property`、`@font-face` の `font-family`)に使う、ほかのスタンザと衝突しない名前を返す。
+   * `useName("spin")` は "spin-3" のような文字列で、css`@keyframes ${spin} { … } .x { animation: ${spin} 1s; }` と埋め込む。
+   * `@property` はカスタムプロパティ名なので `--${prop}` と書く。
+   * スタンザの style にこれらを書くときは、useName の名前を使う(直書きはビルドエラー)。名前は CSS のためのもので、状態の保存などには使わない。
+   */
+  useName(label: string): string;
 }
 
 declare const STYLE: unique symbol;
@@ -429,6 +436,8 @@ export interface Def {
   derives: { state: Source; fn: (state: any) => object }[];
   tree?: JSX.Element;
   css: string[];
+  /** useName が返した名前。大域の at-rule に使ってよい名前 */
+  names: string[];
   connects: ((tools: ConnectTools) => void)[];
   sealed: boolean;
 }
@@ -496,6 +505,9 @@ function guard(def: Def, name: string): void {
   if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
 }
 
+/** useName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
+let nameSerial = 0;
+
 function createTools(def: Def) {
   function useState(initial: object, fns: Record<string, (s: any, ...a: any[]) => any>) {
     guard(def, "useState");
@@ -557,7 +569,15 @@ function createTools(def: Def) {
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
-  return { useState, useRef, useEach, useDerive } as unknown as StanzaTools;
+  function useName(label: string) {
+    guard(def, "useName");
+    if (typeof label !== "string" || !/^[a-zA-Z][\w]*(-[\w]+)*$/.test(label)) throw new Error(`${def.id}: useName には英数字とハイフンの名前を渡します(useName("spin"))`);
+    const name = `${label}-${nameSerial++}`;
+    def.names.push(name);
+    return name;
+  }
+
+  return { useState, useRef, useEach, useDerive, useName } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -597,7 +617,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], connects: [], sealed: false,
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], connects: [], sealed: false,
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

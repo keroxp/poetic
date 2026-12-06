@@ -457,6 +457,7 @@ function scopedCss(def: Def, slotOwner: boolean): string {
   const body = def.css.join("\n").trim();
   if (!body) return "";
   checkSubjects(def, body);
+  checkGlobalNames(def, body);
   const id = def.id.replace(/["\\]/g, c => "\\" + c);
   // 下限:子のスタンザの根の子と、差し込み口の子。親は子の根と差し込み口の要素までは届くが、その中身には届かない
   const limit = `(:scope [data-stanza] > *, :scope [data-slot] > *)`;
@@ -509,6 +510,27 @@ function checkSubjects(def: Def, css: string) {
         throw new Error(`${def.id}: CSS のセレクタ「${selector}」は根の要素のクラス .${hit} を指しています。スコープの中では根の要素は :scope で指します`);
       }
     }
+  }
+}
+
+/**
+ * @keyframes、@property、@font-face は @scope の中に置いても大域になる。
+ * スタンザでは、名前を useName で得たものに限る(直書きだと、同じ名前のスタンザどうしで黙って上書きし合う)。
+ * ページは 1 つだけなので直書きしてよい。
+ */
+function checkGlobalNames(def: Def, css: string) {
+  if (def.kind === "page") return;
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const bad = (rule: string, name: string, hint: string) => {
+    if (def.names.includes(name)) return;
+    throw new Error(`${def.id}: ${rule} の名前「${name}」は大域です。他のスタンザと衝突しないよう、useName で得た名前を使います(${hint})。共有するものはページの css に書きます`);
+  };
+  for (const m of text.matchAll(/@(?:-\w+-)?keyframes\s+("?)([^\s{"]+)\1/g)) bad("@keyframes", m[2]!, "const x = useName(\"x\") と css`@keyframes ${x} { … }`");
+  for (const m of text.matchAll(/@property\s+--([^\s{]+)/g)) bad("@property", m[1]!, "css`@property --${x} { … }`");
+  for (const m of text.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+    const family = /font-family\s*:\s*(?:"([^"]*)"|'([^']*)'|([^;}]+))/.exec(m[1]!);
+    const name = (family?.[1] ?? family?.[2] ?? family?.[3] ?? "").trim();
+    bad("@font-face", name, "css`@font-face { font-family: ${x}; … }`");
   }
 }
 

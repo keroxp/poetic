@@ -112,3 +112,41 @@ test("view は html(…) で包む(包み忘れは型エラー)", () => {
   const Bare = stanza(() => ({ view: jsx("p", {}) }));
   assert.equal(defOf(Bare).kind, "stanza");
 });
+
+test("useName は衝突しない名前を返し、スタンザの大域の at-rule は useName の名前に限る", () => {
+  const A = stanza(({ useName }) => {
+    const spin = useName("spin");
+    const prop = useName("angle");
+    const face = useName("brand");
+    return { view: html(jsx("p", {})), style: css`
+      @keyframes ${spin} { to { rotate: 1turn } }
+      @property --${prop} { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+      @font-face { font-family: "${face}"; src: local(Arial); }
+      :scope { animation: ${spin} 1s; }
+      @media (min-width: 1px) { :scope { gap: 1px; } }
+    ` };
+  });
+  const B = stanza(({ useName }) => ({ view: html(jsx("p", {})), style: css`@keyframes ${useName("spin")} { to { rotate: 1turn } }` }));
+  const root = page(() => ({ view: html(doc(jsx(A, {}), jsx(B, {}))) }));
+  const out = renderPage(root).css;
+  const names = [...out.matchAll(/@keyframes (spin-\d+)/g)].map(m => m[1]);
+  assert.equal(names.length, 2);
+  assert.notEqual(names[0], names[1]);
+  assert.match(out, /@property --angle-\d+/);
+
+  const literal = (style: string) => page(() => ({ view: html(doc(jsx(stanza(() => ({ view: html(jsx("p", {})), style: style as never })), {}))) }));
+  assert.throws(() => renderPage(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」は大域です.*useName/);
+  assert.throws(() => renderPage(literal("@-webkit-keyframes spin { to { rotate: 1turn } }")), /@keyframes/);
+  assert.throws(() => renderPage(literal("@property --x { syntax: '<length>'; inherits: false; initial-value: 0px; }")), /@property の名前「x」/);
+  assert.throws(() => renderPage(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
+  // コメントの中は見ない
+  assert.doesNotThrow(() => renderPage(literal("/* @keyframes spin */ :scope { margin: 0; }")));
+  // ページは直書きしてよい
+  const pageLevel = page(() => ({ view: html(doc()), style: css`@keyframes fade { to { opacity: 0 } }` }));
+  assert.match(renderPage(pageLevel).css, /@keyframes fade/);
+  // useName の引数と、定義関数のあとの呼び出し
+  assert.throws(() => defOf(stanza(({ useName }) => { useName("1x"); return { view: html(jsx("p", {})) }; })), /useName には英数字/);
+  let late!: (label: string) => string;
+  defOf(stanza(({ useName }) => { late = useName; return { view: html(jsx("p", {})) }; }));
+  assert.throws(() => late("x"), /return した後に useName/);
+});

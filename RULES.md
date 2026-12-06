@@ -196,6 +196,24 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 - **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
 - **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(ビルドが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
 - 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
+- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きはビルドエラー)。ページの `style` は直書きしてよい。
+
+```tsx
+stanza(({ useName }) => {
+  const spin = useName("spin");     // "spin-3" のように、ほかのスタンザと重ならない名前
+  const angle = useName("angle");
+  return {
+    view: …,
+    style: css`
+      @keyframes ${spin} { to { rotate: 1turn } }
+      @property --${angle} { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+      .icon { animation: ${spin} 1s linear infinite; }
+    `,
+  };
+});
+```
+
+  名前は CSS のためのもの。状態の保存のキーなどには使わない。
 
 ---
 
