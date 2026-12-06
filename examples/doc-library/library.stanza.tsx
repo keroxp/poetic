@@ -1,4 +1,4 @@
-import { html, css, useDerive, useEach, useRef, connect, type Props } from "poetic/stanza";
+import { stanza, html, css, type Props } from "poetic";
 import * as model from "./library-model.ts";
 
 interface HeaderNeeds {
@@ -10,22 +10,22 @@ interface HeaderNeeds {
 }
 
 /** 件数と、絞り込みの切り替え。ページが計算した値を束縛で受け取る */
-export function Header(props: Props<HeaderNeeds>): void {
-
-  html(
-    <div class="lib-header">
-      <span><b>{props.bind.count}</b> 件</span>
-      <span>★ <b>{props.bind.starred}</b></span>
-      <button type="button" onClick={props.add}>追加</button>
-      <button type="button" onClick={props.toggleStarredOnly}>{props.bind.filterLabel}</button>
-    </div>
-  );
-
-  css`
-    :scope { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
-    button:first-of-type { margin-left: auto; }
-  `;
-}
+export const Header = stanza((_, props: Props<HeaderNeeds>) => {
+  return {
+    view: html(
+      <div class="lib-header">
+        <span><b>{props.bind.count}</b> 件</span>
+        <span>★ <b>{props.bind.starred}</b></span>
+        <button type="button" onClick={props.add}>追加</button>
+        <button type="button" onClick={props.toggleStarredOnly}>{props.bind.filterLabel}</button>
+      </div>
+    ),
+    style: css`
+      :scope { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+      button:first-of-type { margin-left: auto; }
+    `,
+  };
+});
 
 interface RowActions {
   toggleStar: (id: string) => void;
@@ -37,69 +37,72 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
 }
 
 /** 一覧の行。表示する値と、一覧が中継したページのアクションを受け取る */
-export function DocRow(props: Props<RowProps>): void {
+export const DocRow = stanza(({ useDerive }, props: Props<RowProps>) => {
   const view = useDerive(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
 
-  html(
-    <li class="row" data-selected={props.bind.selected}>
-      <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
-      <button type="button" class="title" onClick={props.select.with(props.bind.id)}>{props.bind.title}</button>
-      <span class="tags">{view.bind.tags}</span>
-    </li>
-  );
-
-  css`
-    :scope { display: flex; gap: 6px; align-items: center; padding: 2px 6px; border-radius: 4px; }
-    :scope[data-selected="true"] { background: var(--surface); }
-    button { border: 0; background: none; padding: 2px 4px; text-align: left; }
-    .title { flex: 1; }
-    .tags { color: var(--muted); font-size: 12px; }
-  `;
-}
+  return {
+    view: html(
+      <li class="row" data-selected={props.bind.selected}>
+        <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
+        <button type="button" class="title" onClick={props.select.with(props.bind.id)}>{props.bind.title}</button>
+        <span class="tags">{view.bind.tags}</span>
+      </li>
+    ),
+    style: css`
+      :scope { display: flex; gap: 6px; align-items: center; padding: 2px 6px; border-radius: 4px; }
+      :scope[data-selected="true"] { background: var(--surface); }
+      button { border: 0; background: none; padding: 2px 4px; text-align: left; }
+      .title { flex: 1; }
+      .tags { color: var(--muted); font-size: 12px; }
+    `,
+  };
+});
 
 /** 一覧。行の項目を束縛で受け取り、行に印と選択のアクションを中継する */
-export function DocList(props: Props<{ rows: model.Row[] } & RowActions>): void {
+export const DocList = stanza(({ useEach }, props: Props<{ rows: model.Row[] } & RowActions>) => {
   const rows = useEach(props, d => d.rows, row => row.id);
 
-  html(
-    <ul class="list">
-      {rows.map(row => (
-        <DocRow
-          id={row.bind.id}
-          title={row.bind.doc.bind.title}
-          starred={row.bind.doc.bind.starred}
-          tags={row.bind.doc.bind.tags}
-          selected={row.bind.selected}
-          toggleStar={props.toggleStar}
-          select={props.select}
-        />
-      ))}
-    </ul>
-  );
-
-  css`
-    :scope { list-style: none; margin: 0; padding: 0; max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
-  `;
-}
+  return {
+    view: html(
+      <ul class="list">
+        {rows.map(row => (
+          <DocRow
+            id={row.bind.id}
+            title={row.bind.doc.bind.title}
+            starred={row.bind.doc.bind.starred}
+            tags={row.bind.doc.bind.tags}
+            selected={row.bind.selected}
+            toggleStar={props.toggleStar}
+            select={props.select}
+          />
+        ))}
+      </ul>
+    ),
+    style: css`
+      :scope { list-style: none; margin: 0; padding: 0; max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+    `,
+  };
+});
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export function Meta(props: Props<{ doc: model.Doc | null }>): void {
+export const Meta = stanza(({ useDerive }, props: Props<{ doc: model.Doc | null }>) => {
   const view = useDerive(props, d => ({ tags: d.doc?.tags.join(", ") ?? "", star: d.doc?.starred ? "付いている" : "なし" }));
 
-  html(
-    <dl class="meta">
-      <dt>タグ</dt><dd>{view.bind.tags}</dd>
-      <dt>印</dt><dd>{view.bind.star}</dd>
-      <dt>更新</dt><dd>{props.bind.doc.bind.updated}</dd>
-    </dl>
-  );
-
-  css`
-    :scope { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 12px 0 0; }
-    dt { color: var(--muted); }
-    dd { margin: 0; }
-  `;
-}
+  return {
+    view: html(
+      <dl class="meta">
+        <dt>タグ</dt><dd>{view.bind.tags}</dd>
+        <dt>印</dt><dd>{view.bind.star}</dd>
+        <dt>更新</dt><dd>{props.bind.doc.bind.updated}</dd>
+      </dl>
+    ),
+    style: css`
+      :scope { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 12px 0 0; }
+      dt { color: var(--muted); }
+      dd { margin: 0; }
+    `,
+  };
+});
 
 interface EditorNeeds {
   doc: model.Doc | null;
@@ -107,47 +110,48 @@ interface EditorNeeds {
 }
 
 /** 選んだ文書の編集。文書をオブジェクトごと受け取る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
-export function DocEditor(props: Props<EditorNeeds>): void {
+export const DocEditor = stanza(({ useRef, useDerive }, props: Props<EditorNeeds>) => {
   const current = useDerive(props, d => ({ id: d.doc?.id ?? "", title: d.doc?.title ?? "" }));
   const input = useRef("input");
 
-  html(
-    <div class="editor">
-      <h2>{props.bind.doc.bind.title}</h2>
-      <label>題名 <input ref={input} /></label>
-      <Meta doc={props.bind.doc} />
-    </div>
-  );
-
-  css`
-    h2 { margin: 0 0 8px; font-size: 18px; }
-    input { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
-  `;
-
-  connect(({ use, signal }) => {
-    const field = use(input);
-    const view = use(current);
-    field.value = view.get().title;
-    // 文書を選び直したとき(と、題名が確定したとき)に入れ替える。打っている途中には呼ばれない
-    view.subscribe(next => { if (field.value !== next.title) field.value = next.title; }, { signal });
-    field.addEventListener("change", () => {
-      const { id, title } = view.get();
-      if (id && field.value !== title) use(props).rename({ id, title: field.value });
-    }, { signal });
-  });
-}
+  return {
+    view: html(
+      <div class="editor">
+        <h2>{props.bind.doc.bind.title}</h2>
+        <label>題名 <input ref={input} /></label>
+        <Meta doc={props.bind.doc} />
+      </div>
+    ),
+    style: css`
+      h2 { margin: 0 0 8px; font-size: 18px; }
+      input { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
+    `,
+    connect: ({ use, signal }) => {
+      const field = use(input);
+      const view = use(current);
+      field.value = view.get().title;
+      // 文書を選び直したとき(と、題名が確定したとき)に入れ替える。打っている途中には呼ばれない
+      view.subscribe(next => { if (field.value !== next.title) field.value = next.title; }, { signal });
+      field.addEventListener("change", () => {
+        const { id, title } = view.get();
+        if (id && field.value !== title) use(props).rename({ id, title: field.value });
+      }, { signal });
+    },
+  };
+});
 
 /** 右側。選んでいる文書を束縛で受け取り、編集のスタンザにそのまま渡す */
-export function Detail(props: Props<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>): void {
-
-  html(
-    <section class="detail">
-      {props.bind.none ? <p class="empty">選んでいません</p> : <DocEditor doc={props.bind.doc} rename={props.rename} />}
-    </section>
-  );
-
-  css`
-    :scope { padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
-    .empty { color: var(--muted); }
-  `;
-}
+export const Detail = stanza((_, props: Props<{ doc: model.Doc | null; none: boolean; rename: (change: { id: string; title: string }) => void }>) => {
+  return {
+    view: html(
+      <section class="detail">
+        <p class="empty" present={props.bind.none}>選んでいません</p>
+        <DocEditor present={props.bind.none.not()} doc={props.bind.doc} rename={props.rename} />
+      </section>
+    ),
+    style: css`
+      :scope { padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+      .empty { color: var(--muted); }
+    `,
+  };
+});

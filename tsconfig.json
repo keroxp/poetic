@@ -19,21 +19,21 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "poetic/stanza",
+    "jsxImportSource": "poetic",
     "paths": {
-      "poetic/stanza": [
+      "poetic": [
         "./src/index.ts"
       ],
-      "poetic/stanza/jsx-runtime": [
+      "poetic/jsx-runtime": [
         "./src/jsx-runtime.ts"
       ],
-      "poetic/stanza/jsx-dev-runtime": [
+      "poetic/jsx-dev-runtime": [
         "./src/jsx-dev-runtime.ts"
       ],
-      "poetic/stanza/runtime": [
+      "poetic/runtime": [
         "./src/runtime.ts"
       ],
-      "poetic/stanza/render": [
+      "poetic/render": [
         "./src/render.ts"
       ]
     }

@@ -1,6 +1,6 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
-import { ActionRef, applyTest, Binding, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type PageValue, type Source } from "./define.ts";
+import { ActionRef, applyTest, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -27,12 +27,13 @@ interface Context {
   slotOwners: Set<Def>;
 }
 
-export function renderPage(page: PageValue): { html: string; css: string } {
-  const def = defOf(page);
-  if (def.kind !== "page") throw new Error(`${def.id} は Page ではありません`);
+export function renderPage(page: Root): { html: string; css: string } {
+  const def = defOf(page, false);
+  if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
+  collectDefs(def);   // ページから辿った順に ID を振る(ブラウザの起動時と同じ順)
   const tree = def.tree;
   if (!tree || typeof tree !== "object" || Array.isArray(tree) || (tree as ElementNode).kind !== "element" || (tree as ElementNode).tag !== "html") {
-    throw new Error(`${def.id}: Page の html は <html> 要素 1 つにします`);
+    throw new Error(`${def.id}: ページの view は <html> 要素 1 つにします`);
   }
   const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
   visitDef(def, ctx);
@@ -137,7 +138,7 @@ function stanzaRoot(def: Def): ElementNode {
   const tree = def.tree;
   const root = Array.isArray(tree) ? tree.filter(c => !(typeof c === "string" && c.trim() === "")) : [tree];
   if (root.length !== 1 || typeof root[0] !== "object" || root[0] === null || (root[0] as ElementNode).kind !== "element") {
-    throw new Error(`${def.id}: スタンザの html は根の要素を 1 つにします`);
+    throw new Error(`${def.id}: スタンザの view は根の要素を 1 つにします`);
   }
   return root[0] as ElementNode;
 }
@@ -205,13 +206,13 @@ function stanzaTemplate(def: Def, ctx: Context) {
 }
 
 /**
- * `条件 && <X />`:<template data-when> に要素を 1 つ書き、条件が true なら続けて描いた要素を置く。
+ * `<X present={束縛}>`:<template data-when> に要素を 1 つ書き、条件が true なら続けて描いた要素を置く。
  * ブラウザでは、条件が変わるたびに複製して置く・外す。置いた要素には data-when-shown が付く。
  */
 function renderWhen(node: WhenNode, owner: Def, ctx: Context, row: Row | undefined): string {
   if (containsSlot(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Slot は置けません。中身の出し入れは、置いた側が条件で書きます`);
   // 条件で置き直した島は、connect が動き直さないので中身が空のままになる。島を持つスタンザを条件で置く
-  if (containsIsland(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Island は置けません。Island を持つスタンザを条件で置きます({open && <Editor />})`);
+  if (containsIsland(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Island は置けません。Island を持つスタンザを条件で置きます(<Editor present={open} />)`);
   const current = valueOf(node.condition, owner, row);
   const extra = new Map([["data-when-shown", ""]]);
   ctx.templating++;
