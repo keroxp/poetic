@@ -260,7 +260,22 @@ style: css`
 
 - `from` に渡すのはそのページの状態。写す関数はチャネルのキーをすべて返す。同じチャネルを `channels` に 2 回書くと例外。複数のページで同じチャネル定義を共有できる。
 - `channels` はページの欄で、スタンザの定義には書けない(型エラーで、実行時も例外)。
-- `bool` と `oneOf` は属性に、`px` は CSS 変数に写る。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
+- `bool` と `oneOf` は属性に写り、`is()` で読む。ほかは CSS 変数に写り、`var()` で読む。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
+- CSS 変数の種類。どれも値を検査してから書き、形の崩れた値は例外になる(`;` や `}` で宣言を抜けることはできない)。数値の種類は範囲外を丸めて収める。
+
+| 種類 | 状態の値 | CSS の値 | 使いどころ |
+|---|---|---|---|
+| `px({ min, max, default })` | 数値 | `12px`(整数に丸める) | 幅、間隔 |
+| `dimension(単位, { min, max, default })` | 数値 | `1.25rem`、`90deg`、`150ms`、`2fr` | 長さ、角度、時間、比。単位は CSS の単位(`CssUnit`) |
+| `percent({ min, max, default })` | 数値 | `50%` | 比率 |
+| `num({ min, max, default, integer? })` | 数値 | `0.3` | `flex-grow`、`opacity`、`line-height`、`font-weight` |
+| `color({ default })` | 文字列 | `#245cc5`、`oklch(70% 0.1 250)` | テーマの色。16 進、色の名前、`rgb()` / `hsl()` / `hwb()` / `lab()` / `lch()` / `oklab()` / `oklch()` / `color()`(中は数値と `none` だけ) |
+| `fontFamily({ default })` | 文字列の配列 | `"Hiragino Sans", sans-serif` | 書体。総称名は引用符なし、ほかは文字列にする |
+| `keyword(候補, { default })` | 候補のどれか | `dashed` | `border-style` など、語で決まる値を `var()` で読むとき(`oneOf` は属性に写り `is()` で読む) |
+| `text({ default, maxLength? })` | 文字列 | `"…"`(引用符で囲み、逃がす) | `content` |
+| `image({ default })` | URL か `null` | `url("…")` / `none` | 壁紙。URL は `<img src>` と同じ規則(相対、`http(s)`、画像の `data:`) |
+
+  テーマのように変数の名前が決まっているものは、チャネルに静的に宣言し、値を状態から渡す(`theme.from(state, st => st.theme)`)。`<style>` を注入しない。
 - CSS は `is(key, value)` で条件を読み、`var(key)` で長さを読む。キーと値の型、名前、既定値は共有定義から決まる。
 - 子の処理がページの値や操作を必要とするときは、置き場所の props で渡す。
 
