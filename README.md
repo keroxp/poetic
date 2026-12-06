@@ -1,10 +1,33 @@
 # Poetic
 
-コーディングエージェントのために設計された、可読性とパフォーマンスの高い、Web標準フロントエンド。
+コーディングエージェントのために設計された、可読性とパフォーマンスの高い、詩的なViweフレームワーク。
+
+## Stanza とは
 
 UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にまとめる。テンプレートはブラウザで定義ごとに 1 回だけ作り、インスタンスはそれを複製して、状態を `data-*` 属性と CSS 変数に書き込む。文書は静的な `index.html` のままで、ページ(シングルトン)の `<Mount target>` か、既存のコードの `mount()` でスタンザを足していく(全体を書き直さずに導入できる)。
 
 スタンザは `.stanza.tsx` で `export const X = stanza(({ useState }) => ({ view: html(<div>…</div>), style, connect }))` と定義する。道具は定義関数の引数で受け取り、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は第 2 引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインは構文を書き換えない。[スタンザの書き方](RULES.md#3-スタンザの形)
+
+## インストール
+
+npm には公開していない。GitHub から入れる。ビルド済みのファイルはなく、`src/` の TS をそのまま使う(使う側の Vite が変換する)。
+
+```bash
+npm i github:keroxp/poetic          # 末尾に #<タグかコミット> を付けると固定できる
+```
+
+`vite.config.ts` にプラグインを置き、`tsconfig.json` で JSX の入口を `poetic` にする。
+
+```ts
+import { defineConfig } from "vite";
+import { stanza } from "poetic/vite";
+
+export default defineConfig({ plugins: [stanza()] });
+```
+
+```json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "poetic", "allowImportingTsExtensions": true } }
+```
 
 ## 構成
 

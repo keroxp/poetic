@@ -1,3 +1,4 @@
+/// <reference path="./trusted-types.d.ts" />
 // スタンザの公開 API。
 export { stanza, page, html, css, Island, Slot, Mount, type StanzaTools, type StanzaDefinition, type PageDefinition, type StanzaComponent, type StyleSheet, type View,
   type Root, type IslandRef, type IslandElement, type StateView, type ConnectTools,

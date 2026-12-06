@@ -1,13 +1,38 @@
 {
   "name": "poetic",
-  "private": true,
-  "type": "module",
+  "version": "0.0.0",
   "description": "stanza:HTML・CSS・振る舞いを 1 つの TSX にまとめ、ビルドで静的な HTML にする UI の単位",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keroxp/poetic.git"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jsx-runtime": "./src/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
+    "./vite": {
+      "types": "./src/vite.d.ts",
+      "default": "./src/vite.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "RULES.md"
+  ],
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",
     "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
     "build": "vite build"
+  },
+  "peerDependencies": {
+    "vite": ">=8"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
