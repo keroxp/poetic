@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference path="./trusted-types.d.ts" />
 // ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
 // - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
 // - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)

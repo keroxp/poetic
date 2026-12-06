@@ -11,7 +11,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 | 場所 | 中身 |
 |---|---|
 | [RULES.md](RULES.md) | スタンザを書く人のための規則 |
-| `src/` | ランタイムと Vite のプラグイン(`import … from "poetic"`) |
+| `src/` | ランタイム(`import … from "poetic"`)と Vite のプラグイン(`import { stanza } from "poetic/vite"`) |
 | `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄、枠と中身、アニメーションの名前、非同期の操作、既存のコードに足す) |
 | `experiments/porting/` | AI に既存のサンプルを移植させたテストの記録(`<html>` を書くページの形のままで、今の規則では動かない) |
 | `notes/` | 設計のノート。未決は [notes/stanza/open-questions.md](notes/stanza/open-questions.md)、経緯は [notes/stanza/log.md](notes/stanza/log.md)([notes/README.md](notes/README.md)) |
@@ -29,3 +29,32 @@ npm run build
 ```
 
 `dist/` に静的な HTML・CSS・JS を出力する。型検査は `npm run typecheck`、テストは `npm test`。
+
+## 別のプロジェクトで使う
+
+npm には公開していないので、GitHub から入れる。コミットを固定して入れる。
+
+```bash
+npm install github:keroxp/poetic#<コミットの SHA>
+```
+
+パッケージは TypeScript のソースのまま(`exports` は `src/*.ts` を指す)なので、Vite のように .ts を変換するバンドラで使う。
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { stanza } from "poetic/vite";
+
+export default defineConfig({ plugins: [stanza()] });
+```
+
+```jsonc
+// tsconfig.json の compilerOptions
+"moduleResolution": "bundler",
+"allowImportingTsExtensions": true,
+"jsx": "react-jsx",
+"jsxImportSource": "poetic"
+```
+
+- 型検査では Poetic のソースも利用側の設定で検査される。`strict` を前提に書いてある。
+- `.stanza.tsx` は Node の `--test` では読めない(JSX を変換しない)。Node で動かすテストが import するファイルと、スタンザのファイルを分ける。
