@@ -1,7 +1,7 @@
-// ビルド時(Node)に Page を静的な HTML と CSS にする。
+// view の木をマークアップと CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
 import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
-import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
+import type { Child, EachNode, ElementNode, MountNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -27,32 +27,68 @@ interface Context {
   slotOwners: Set<Def>;
 }
 
-export function renderPage(page: Root): { html: string; css: string } {
+/** 描いた結果。ブラウザのランタイムが、置き場所に足し、テンプレートと CSS を文書に入れる。 */
+export interface Rendered {
+  /** ページの置き場所ごとのマークアップ(<Mount target> の順) */
+  mounts: { target: string; html: string }[];
+  /** 一覧の行に置くスタンザのテンプレート(ID → マークアップ)。<template data-stanza-template> として文書に入れる */
+  templates: Map<string, string>;
+  /** 定義ごとの、@scope で包んだ CSS(描いた順) */
+  styles: { id: string; css: string }[];
+  /** styles をつないだもの */
+  css: string;
+  /** ページのチャネルの初期値(<html> の属性と CSS 変数) */
+  rootAttrs: Map<string, string>;
+  rootVars: Map<string, string>;
+}
+
+function newContext(): Context {
+  return { css: [], rootAttrs: new Map(), rootVars: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
+}
+
+function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
+  const styles = ctx.css.map(def => ({ id: def.id, css: scopedCss(def, ctx.slotOwners.has(def)) })).filter(s => s.css);
+  return { mounts, templates: ctx.templates, styles, css: styles.map(s => s.css).join("\n"), rootAttrs: ctx.rootAttrs, rootVars: ctx.rootVars };
+}
+
+/**
+ * ページ(シングルトン)を描く。ページは <html> を根にし、view の <Mount target> ごとに、子のマークアップを作る。
+ * ID は ids に続けて振る(ブラウザのランタイムは、mount で先に振った ID を渡す)。
+ */
+export function renderPage(page: Root, ids?: Map<string, Def>): Rendered {
   const def = defOf(page, false);
   if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
-  collectDefs(def);   // ページから辿った順に ID を振る(ブラウザの起動時と同じ順)
-  const tree = def.tree;
-  if (!tree || typeof tree !== "object" || Array.isArray(tree) || (tree as ElementNode).kind !== "element" || (tree as ElementNode).tag !== "html") {
-    throw new Error(`${def.id}: ページの view は <html> 要素 1 つにします`);
-  }
-  const ctx: Context = { css: [], rootAttrs: new Map(), rootVars: new Map(), templates: new Map(), templating: 0, slotOwners: new Set() };
+  collectDefs(def, ids);
+  const ctx = newContext();
   visitDef(def, ctx);
   writeRootValues(def, ctx);
-  let body = renderElement(tree as ElementNode, def, ctx, { stanza: def.id, isRoot: true });
-  if (ctx.templates.size) {
-    const templates = [...ctx.templates].map(([id, html]) => `<template data-stanza-template="${escapeAttr(id)}">${html}</template>`).join("");
-    if (!body.includes("</body>")) throw new Error(`${def.id}: <body> がありません`);
-    body = body.replace(/<\/body>(?![\s\S]*<\/body>)/, templates + "</body>");
-  }
-  const css = ctx.css.map(def => scopedCss(def, ctx.slotOwners.has(def))).filter(Boolean).join("\n");
-  return { html: "<!doctype html>\n" + body, css };
+  const nodes = (Array.isArray(def.tree) ? (def.tree as Child[]).flat(Infinity as 1) : [def.tree]) as Child[];
+  const mounts = nodes.filter((n): n is MountNode => typeof n === "object" && n !== null && (n as MountNode).kind === "mount").map(node => ({
+    target: node.target,
+    html: renderChildren(node.children, def, ctx, undefined),
+  }));
+  return finish(ctx, mounts);
+}
+
+/**
+ * 1 つのスタンザを、置き場所から渡される値なしで描く(mount のテンプレート)。定義ごとに 1 回だけ呼ばれ、
+ * インスタンスはこれを複製して、最初の描画で状態と props の値に揃える。ID は先に振っておく。
+ */
+export function renderStanza(def: Def): Rendered {
+  if (def.kind !== "stanza") throw new Error(`${def.id}: mount できるのはスタンザです`);
+  const ctx = newContext();
+  visitDef(def, ctx);
+  ctx.templating++;
+  const html = withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id }));
+  ctx.templating--;
+  return finish(ctx, [{ target: "", html }]);
 }
 
 function visitDef(def: Def, ctx: Context) {
   if (!ctx.css.includes(def)) ctx.css.push(def);
 }
 
-/** Page のチャネルの初期値を <html> に書く。 */
+/** Page のチャネルの初期値。 */
 function writeRootValues(def: Def, ctx: Context) {
   for (const write of def.writes) {
     const values = write.map(def.states[write.state]!.initial);
@@ -74,7 +110,8 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
   if (typeof child === "string" || typeof child === "number") return escapeText(String(child));
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
-  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | MountNode;
+  if (node.kind === "mount") throw new Error(`${owner.id}: Mount はページの view の一番上にだけ書けます`);
   if (node.kind === "slot") return renderSlot(node, owner, ctx);
   if (node.kind === "place") {
     if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);

@@ -1,11 +1,15 @@
 /// <reference types="vite/client" />
-// ブラウザでの実体。ビルドした HTML の data-stanza から定義を引き、インスタンスを作る。
-// DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
+// ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
+// - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
+// - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
+// マークアップは定義ごとに 1 回だけ作り(render.ts)、インスタンスは複製して置く。
+// その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
+import { renderPage, renderStanza, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -34,20 +38,152 @@ interface Instance {
 
 const instances = new WeakMap<Element, Instance>();
 
-/** ページから辿った定義(ID → 定義)。起動時に、ビルドと同じ順で ID を振って作る。 */
-let defs = new Map<string, Def>();
+/** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
+const defs = new Map<string, Def>();
+/** 文書全体の後片付け(イベントの委譲、見張り) */
+const app = new AbortController();
+let booted = false;
+let watching = false;
 
+function ensureWatch() {
+  if (watching || !import.meta.env.DEV) return;
+  watching = true;
+  watch(app.signal);
+}
+
+/**
+ * マークアップを要素にする。描いたものは render.ts がすべてエスケープしているので、
+ * Trusted Types のある環境では、そのまま通すポリシーで包む。
+ */
+let policy: { createHTML(text: string): unknown } | null | undefined;
+function parse(html: string): DocumentFragment {
+  if (policy === undefined) {
+    const tt = (globalThis as { trustedTypes?: { createPolicy(name: string, rules: { createHTML(text: string): string }): { createHTML(text: string): unknown } } }).trustedTypes;
+    try { policy = tt ? tt.createPolicy("poetic", { createHTML: text => text }) : null; } catch { policy = null; }
+  }
+  const template = document.createElement("template");
+  template.innerHTML = (policy ? policy.createHTML(html) : html) as string;
+  return template.content;
+}
+
+/** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
+const sheets = new Map<string, CSSStyleSheet>();
+
+/** 描いた結果の、テンプレートと CSS を文書に入れる(定義ごとに 1 回) */
+function install(rendered: Rendered) {
+  for (const [id, html] of rendered.templates) {
+    if (stanzaTemplates.has(id) || document.querySelector(`template[data-stanza-template="${CSS.escape(id)}"]`)) continue;
+    const template = document.createElement("template");
+    template.setAttribute("data-stanza-template", id);
+    template.content.append(parse(html));
+    document.head.append(template);
+    listenFor(template.content);
+  }
+  for (const { id, css } of rendered.styles) {
+    let sheet = sheets.get(id);
+    if (!sheet) {
+      sheet = new CSSStyleSheet();
+      sheets.set(id, sheet);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } else if ((sheet as CSSStyleSheet & { source?: string }).source === css) continue;
+    sheet.replaceSync(css);
+    (sheet as CSSStyleSheet & { source?: string }).source = css;
+  }
+}
+
+/**
+ * ページ(シングルトン)を起動する。<html> を根にし、チャネルを書き、view の <Mount target> にスタンザを置く。
+ * 文書に 1 回だけ呼べる。
+ */
 export function boot(page: Root) {
   const def = defOf(page, false);
   if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
-  defs = collectDefs(def);
-  const app = new AbortController();
+  if (booted) throw new Error("ページは文書に 1 つです。boot は 1 回だけ呼べます");
+  booted = true;
+  ensureWatch();
+  const rendered = renderPage(page, defs);
+  install(rendered);
   const root = document.documentElement;
-  if (root.dataset.stanza !== def.id) throw new Error(`この HTML は ${def.id} から作られていません`);
-  if (import.meta.env.DEV) watch(app.signal);
-  start(def, root, app.signal, undefined);
-  delegate(app.signal);
-  return { stop: () => app.abort() };
+  for (const { target, html } of rendered.mounts) {
+    const found = document.querySelectorAll(target);
+    if (found.length !== 1) throw new Error(`${def.id}: Mount の target「${target}」に当たる要素が ${found.length} 個あります(1 つにします)`);
+    const fragment = parse(html);
+    listenFor(fragment);
+    found[0]!.append(fragment);
+  }
+  root.setAttribute("data-stanza", def.id);
+  const own = new AbortController();
+  start(def, root, AbortSignal.any([app.signal, own.signal]), undefined);
+  return { stop: () => own.abort() };
+}
+
+/** 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形) */
+export interface LiveValue<T> {
+  get(): T;
+  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): () => void;
+}
+/** mount の props。関数はそのまま、値は定数か、変わる値(LiveValue) */
+export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | LiveValue<N[K]> };
+export interface MountOptions<N> {
+  props?: MountProps<N>;
+  /** 中断したら外す */
+  signal?: AbortSignal;
+}
+export interface Mounted {
+  /** 置いたスタンザの根の要素 */
+  readonly element: Element;
+  /** 止めて、DOM から外す */
+  stop(): void;
+}
+
+const isLive = (value: unknown): value is LiveValue<unknown> =>
+  typeof value === "object" && value !== null && typeof (value as LiveValue<unknown>).get === "function" && typeof (value as LiveValue<unknown>).subscribe === "function";
+
+/** 定義ごとの mount のテンプレート(1 回だけ作る) */
+const mountTemplates = new Map<Def, DocumentFragment>();
+
+/**
+ * 既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
+ * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
+ */
+export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N> = {}): Mounted {
+  const def = defOf(stanza, false);
+  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです");
+  ensureWatch();
+  collectDefs(def, defs);
+  let template = mountTemplates.get(def);
+  if (!template) {
+    const rendered = renderStanza(def);
+    install(rendered);
+    template = parse(rendered.mounts[0]!.html);
+    listenFor(template);
+    mountTemplates.set(def, template);
+  }
+  const root = (template.firstElementChild!.cloneNode(true)) as Element;
+  element.append(root);
+
+  const own = new AbortController();
+  const signal = AbortSignal.any([app.signal, own.signal, ...(options.signal ? [options.signal] : [])]);
+  const props = (options.props ?? {}) as Record<string, unknown>;
+  let inst: Instance | undefined;
+  let deps: Record<string, unknown> | undefined;
+  if (def.needs) {
+    deps = {};
+    for (const [name, value] of Object.entries(props)) {
+      if (isLive(value)) {
+        Object.defineProperty(deps, name, { enumerable: true, get: () => value.get() });
+        value.subscribe(() => { if (inst) update(inst); }, { signal });
+      } else {
+        deps[name] = value;
+      }
+    }
+    Object.freeze(deps);
+  } else if (Object.keys(props).length) {
+    throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
+  }
+  inst = start(def, root, signal, deps);
+  signal.addEventListener("abort", () => root.remove(), { once: true });
+  return { element: root, stop: () => own.abort() };
 }
 
 interface StateCell<S> extends StateView<S> {
@@ -142,7 +278,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
 
   // 1. 子を動かす。一覧の行のスタンザは描画時に動かす。
   for (const el of ownedStanzas(root)) {
-    if (el.hasAttribute("data-key") || inst.children.has(el)) continue;
+    if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);
     inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
   }
@@ -734,18 +870,23 @@ function render(inst: Instance) {
 /** focus の束縛の、前の値。 */
 const focused = new WeakMap<Element, boolean>();
 
-/** data-on の操作を、document に付けた 1 つのリスナーで配る。 */
-function delegate(signal: AbortSignal) {
+/** data-on の操作を、document に付けた 1 つのリスナーで配る。イベントの種類ごとに 1 回だけ付ける */
+const listening = new Set<string>();
+
+/** source(とその中のテンプレート)にある data-on のイベントの種類に、まだなら委譲のリスナーを付ける */
+function listenFor(source: Document | DocumentFragment | Element) {
   const types = new Set<string>();
-  // テンプレートの中も(入れ子のテンプレートまで)見る。最初は行も条件の要素も 1 つもないことがある
-  const scan = (source: Document | DocumentFragment) => {
-    for (const el of source.querySelectorAll("[data-on]")) {
+  const scan = (from: Document | DocumentFragment | Element) => {
+    const all = from instanceof Element && from.hasAttribute("data-on") ? [from, ...from.querySelectorAll("[data-on]")] : [...from.querySelectorAll("[data-on]")];
+    for (const el of all) {
       for (const entry of el.getAttribute("data-on")!.split(" ")) types.add(entry.split(":")[0]!);
     }
-    for (const template of source.querySelectorAll("template")) scan(template.content);
+    for (const template of from.querySelectorAll("template")) scan((template as HTMLTemplateElement).content);
   };
-  scan(document);
+  scan(source);
   for (const type of types) {
+    if (listening.has(type)) continue;
+    listening.add(type);
     // 泡立たないイベント(focus、blur、mouseenter など)は、document まで上がってこないので捕獲で受ける
     const capture = NON_BUBBLING.has(type);
     document.addEventListener(type, event => {
@@ -763,7 +904,7 @@ function delegate(signal: AbortSignal) {
         else action();
         return;
       }
-    }, { signal, capture });
+    }, { signal: app.signal, capture });
   }
 }
 
@@ -813,7 +954,10 @@ function report(records: MutationRecord[]) {
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
-    const id = target.closest("[data-stanza]")?.getAttribute("data-stanza") ?? "(スタンザの外)";
+    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ページの根(<html>)が持つのは属性だけ
+    const host = target.closest("[data-stanza]");
+    if (!host || (host === document.documentElement && !(record.type === "attributes" && target === host))) continue;
+    const id = host.getAttribute("data-stanza")!;
     violations[id] = (violations[id] ?? 0) + 1;
     const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
     console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);

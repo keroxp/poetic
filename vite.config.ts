@@ -1,7 +1,16 @@
 import { defineConfig } from "vite";
 import { stanza } from "./src/vite.ts";
 
+// 静的な index.html を Vite の入口に並べる。スタンザはブラウザで描かれるので、ビルド時の評価はない
+const examples = ["sidebar", "keyed-list", "split-panes", "settings-dialog", "file-tree", "mixed-tabs", "split-editor", "doc-library", "rich-text", "panels", "animations", "tasks", "legacy"];
+
 export default defineConfig({
-  plugins: [stanza({ pages: ["examples/sidebar/index.page.tsx", "examples/keyed-list/index.page.tsx", "examples/split-panes/index.page.tsx", "examples/settings-dialog/index.page.tsx", "examples/file-tree/index.page.tsx", "examples/mixed-tabs/index.page.tsx", "examples/split-editor/index.page.tsx", "examples/doc-library/index.page.tsx", "examples/rich-text/index.page.tsx", "examples/panels/index.page.tsx", "examples/animations/index.page.tsx", "examples/tasks/index.page.tsx"] })],
-  build: { outDir: "dist", emptyOutDir: true },
+  plugins: [stanza()],
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    rolldownOptions: {
+      input: Object.fromEntries([["index", "index.html"], ...examples.map(name => [name, `examples/${name}/index.html`])]),
+    },
+  },
 });

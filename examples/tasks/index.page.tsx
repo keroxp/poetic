@@ -1,30 +1,22 @@
-import { page, html, css } from "poetic";
+import { page, html, css, Mount } from "poetic";
 import { Reader } from "./reader.stanza.tsx";
 
 export default page(() => {
   return {
     view: html(
-      <html lang="ja">
-        <head>
-          <meta charset="UTF-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>非同期の操作 — stanza</title>
-          <link rel="stylesheet" href="/examples/shared.css" />
-        </head>
-        <body>
-          <header class="sample-header">
-            <h1>非同期の操作と名前付きの引数:useTask と .with({"{ … }"})</h1>
-            <p>アクションは純粋なまま、非同期の処理は useTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
-          </header>
-          <main>
-            <Reader />
-            <p class="log">
-              文書をクリックでプレビュー、ダブルクリックで固定して開きます(.with({"{ id, pin }"}))。素早く別の文書を開くと、前の読み込みは取り消されます(replace)。<br />
-              保存を続けて押すと順に行い(queue)、送信の二度押しは捨てます(drop)。
-            </p>
-          </main>
-        </body>
-      </html>
+      <Mount target="body">
+        <header class="sample-header">
+          <h1>非同期の操作と名前付きの引数:useTask と .with({"{ … }"})</h1>
+          <p>アクションは純粋なまま、非同期の処理は useTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
+        </header>
+        <main>
+          <Reader />
+          <p class="log">
+            文書をクリックでプレビュー、ダブルクリックで固定して開きます(.with({"{ id, pin }"}))。素早く別の文書を開くと、前の読み込みは取り消されます(replace)。<br />
+            保存を続けて押すと順に行い(queue)、送信の二度押しは捨てます(drop)。
+          </p>
+        </main>
+      </Mount>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

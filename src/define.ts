@@ -474,14 +474,32 @@ export interface StanzaDefinition {
   connect?: (tools: ConnectTools) => void;
 }
 
-/** ページの定義関数が返すもの。view は <html> 要素 1 つ */
-export interface PageDefinition extends StanzaDefinition {
+/**
+ * ページの定義関数が返すもの。ページは文書に 1 つのシングルトンで、<html> を根にする(静的な index.html の <html>)。
+ * view は書かなくてよく、書くなら `<Mount target="#…">` を並べて、静的な HTML の要素にスタンザを置く。
+ */
+export interface PageDefinition extends Omit<StanzaDefinition, "view"> {
+  view?: View;
   /** ページの状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
   channels?: readonly ChannelWrite[];
 }
 
-/** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す */
-export type StanzaComponent<P> = ((props: P) => never) & { readonly [DEF]: Def };
+/** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す。N は受け取る props の型(mount の型に使う) */
+export type StanzaComponent<P, N = unknown> = ((props: P) => never) & { readonly [DEF]: Def; readonly __needs?: N };
+
+// ---- 静的な HTML への置き場所 ----
+
+/** ページの view に書く置き場所:`<Mount target="#outline"><Outline … /></Mount>`。target の要素の中に、子を描いて足す */
+export const MOUNT = Symbol("poetic.mount");
+export interface MountProps {
+  /** 置き場所の要素の CSS セレクタ。静的な index.html に 1 つだけあること */
+  target: string;
+  children?: JSX.Element;
+}
+export const Mount = Object.assign(
+  (_props: MountProps): never => { throw new Error("Mount はページの view の中に <Mount target=\"…\"> と書きます"); },
+  { [MOUNT]: true as const },
+);
 
 declare const ROOT: unique symbol;
 /** ページ。`export default page(…)` が返す。スタンザ(stanza(…) の戻り値)とは型で区別する */
@@ -532,9 +550,9 @@ export function ensureDefined(def: Def): Def {
  * ページから置き場所を辿り、出会った順に定義へ ID を振る。ビルドとブラウザで同じ順になるので、
  * HTML の data-stanza から定義を引ける。同じ定義を別のページで使えば、ページごとに振り直す。
  */
-export function collectDefs(page: Def): Map<string, Def> {
-  const ids = new Map<string, Def>();
-  const seen = new Set<Def>();
+export function collectDefs(page: Def, ids = new Map<string, Def>()): Map<string, Def> {
+  // 既に ID を振った定義(先に mount したものなど)はそのまま使い、新しい定義にだけ続きの番号を振る
+  const seen = new Set<Def>(ids.values());
   const visit = (def: Def) => {
     if (seen.has(def)) return;
     seen.add(def);
@@ -554,6 +572,7 @@ function walkPlacements(child: unknown, visit: (def: Def) => void): void {
   else if (node.kind === "element") walkPlacements(node.children, visit);
   else if (node.kind === "each") walkPlacements(node.row, visit);
   else if (node.kind === "when") walkPlacements(node.child, visit);
+  else if (node.kind === "mount") walkPlacements(node.children, visit);
 }
 
 // ハンドルが内部に持つ情報
@@ -692,14 +711,18 @@ function applyDefinition(def: Def, value: unknown): void {
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})`);
   }
-  if (!record.view || typeof record.view !== "object") throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
+  if (def.kind === "stanza" && (!record.view || typeof record.view !== "object")) throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
+  if (def.kind === "page" && record.view !== undefined && (typeof record.view !== "object" || record.view === null)) throw new TypeError(`${def.id}: ページの view には <Mount target="…"> を並べます`);
   if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
   if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
-  const tree = record.view;
+  const tree = record.view ?? [];
   const tag = (tree as { kind?: unknown; tag?: unknown } | null)?.kind === "element" ? (tree as { tag: string }).tag : undefined;
-  if (def.kind === "page" && tag !== "html") throw new Error(`${def.id}: ページの view は <html> 要素 1 つにします`);
-  if (def.kind === "stanza" && tag === "html") throw new Error(`${def.id}: <html> を根にできるのはページだけです`);
-  def.tree = tree;
+  if (tag === "html") throw new Error(`${def.id}: <html> は書けません。静的な index.html を使い、ページは view に <Mount target="…"> を並べてスタンザを置きます`);
+  if (def.kind === "page") {
+    const nodes = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]).filter(c => !(typeof c === "string" && c.trim() === ""));
+    if (nodes.some(n => (n as { kind?: unknown } | null)?.kind !== "mount")) throw new Error(`${def.id}: ページの view には <Mount target="…"> だけを並べます`);
+  }
+  def.tree = tree as JSX.Element;
   if (record.style !== undefined) def.css.push(record.style);
   if (record.connect) def.connects.push(record.connect);
   for (const entry of record.channels ?? []) {
@@ -741,7 +764,7 @@ function define(kind: Def["kind"], run: (def: Def) => void): Def {
  * });
  * ```
  */
-export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>> {
+export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>, P> {
   if (typeof setup !== "function") throw new TypeError("stanza には定義関数を渡します: stanza(({ useState }) => ({ view: html(…) }))");
   const def = define("stanza", def => {
     const tools = createTools(def);
@@ -750,7 +773,7 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
   });
   const component = (_props: unknown): never => { throw new Error("スタンザは view の JSX に <X /> と置きます"); };
   Object.defineProperty(component, DEF, { value: def });
-  return component as StanzaComponent<PlacementProps<PropsHandle<P>>>;
+  return component as StanzaComponent<PlacementProps<PropsHandle<P>>, P>;
 }
 
 /**

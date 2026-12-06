@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionRef, collectDefs, css, defOf, html, page, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
+import { ActionRef, collectDefs, css, defOf, html, Mount, page, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
 import { oneOf, Channel } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
-import { renderPage } from "./render.ts";
+import { renderPage, renderStanza, type Rendered } from "./render.ts";
 
-const doc = (...children: unknown[]) => jsx("html", { lang: "ja", children: jsx("body", { children }) });
+/** ページの置き場所:静的な HTML の #app にまとめて置く */
+const doc = (...children: unknown[]) => jsx(Mount, { target: "#app", children });
+/** 置き場所に描いたマークアップ */
+const markup = (rendered: Rendered) => rendered.mounts.map(m => m.html).join("");
+/** スタンザを 1 つ置いたページを描く */
+const place = (S: unknown) => markup(renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))));
 
 test("定義関数は { view, style, connect } を返す。ほかの欄や view の欠けはエラーにする", () => {
   const ok = stanza(() => ({ view: html(jsx("p", {})), style: css`p { margin: 0; }`, connect: () => {} }));
@@ -20,9 +25,34 @@ test("定義関数は { view, style, connect } を返す。ほかの欄や view 
   assert.throws(() => defOf(stanza(() => ({ view: html(jsx("p", {})), style: 1 }) as never)), /style には css`…`/);
 });
 
-test("ページの view は <html>、スタンザの view は <html> を根にできない", () => {
-  assert.throws(() => defOf(page(() => ({ view: html(jsx("div", {})) }))), /<html> 要素 1 つ/);
-  assert.throws(() => defOf(stanza(() => ({ view: html(jsx("html", {})) }))), /<html> を根にできるのはページだけ/);
+test("<html> は書けない。ページの view は <Mount target> だけで、書かなくてもよい", () => {
+  assert.throws(() => defOf(page(() => ({ view: html(jsx("html", {})) }))), /<html> は書けません/);
+  assert.throws(() => defOf(stanza(() => ({ view: html(jsx("html", {})) }))), /<html> は書けません/);
+  assert.throws(() => defOf(page(() => ({ view: html(jsx("div", {})) }))), /<Mount target="…"> だけを並べます/);
+  assert.equal(renderPage(page(() => ({}))).mounts.length, 0);
+  assert.throws(() => jsx(Mount, { children: [] }), /Mount には target/);
+  const Inner = stanza(() => ({ view: html(jsx("div", { children: jsx(Mount, { target: "#x" }) })) }));
+  assert.throws(() => place(Inner), /Mount はページの view の一番上にだけ書けます/);
+});
+
+test("置き場所ごとにマークアップを作る。ページが持つ要素も置ける", () => {
+  const A = stanza(() => ({ view: html(jsx("aside", {})) }));
+  const r = renderPage(page(() => ({ view: html([jsx(Mount, { target: "#side", children: jsx(A, {}) }), jsx(Mount, { target: "main", children: jsx("p", { children: "本文" }) })]) })));
+  assert.deepEqual(r.mounts, [{ target: "#side", html: '<aside data-stanza="1"></aside>' }, { target: "main", html: "<p>本文</p>" }]);
+});
+
+test("mount のテンプレート:置き場所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
+  const Title = stanza(({ useState }, props: PropsHandle<{ text: string }>) => {
+    const [state] = useState({ n: 3 }, {});
+    return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
+  });
+  const ids = collectDefs(defOf(page(() => ({}))));
+  collectDefs(defOf(Title), ids);
+  assert.equal(defOf(Title).id, "1");
+  const r = renderStanza(defOf(Title));
+  assert.equal(r.mounts[0]!.html, '<h1 data-stanza="1"><b data-bind="#text:n.text"></b><i data-bind="#text:0.n">3</i></h1>');
+  assert.match(r.css, /@scope \(\[data-stanza="1"\]\)/);
+  assert.throws(() => renderStanza(defOf(page(() => ({})))), /mount できるのはスタンザ/);
 });
 
 test("ID はページから辿った順に振る。同じスタンザは何度置いても 1 つ", () => {
@@ -35,7 +65,7 @@ test("ID はページから辿った順に振る。同じスタンザは何度�
   assert.equal(ids.get("1"), defOf(Mid));
   assert.equal(ids.get("2"), defOf(Leaf));
   assert.equal(ids.get("3"), defOf(Side));
-  assert.match(renderPage(root).html, /<html lang="ja" data-stanza="0">/);
+  assert.match(markup(renderPage(root)), /^<div data-stanza="1">/);
 });
 
 test("view は定義の時点で確定する。自分自身や後ろで定義したスタンザも置ける", () => {
@@ -69,7 +99,7 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
       )),
     };
   });
-  const out = renderPage(root).html;
+  const out = markup(renderPage(root));
   // 閉じている要素はテンプレートだけ、開いているスタンザはテンプレートと初期の DOM
   assert.match(out, /<template data-when="0\.open"><ul class="kids" data-when-shown><\/ul><\/template>(?!<ul)/);
   assert.match(out, /<template data-stanza-when="0\.tips"><aside data-stanza="1"><\/aside><\/template><aside data-stanza="1">/);
@@ -83,7 +113,7 @@ test("props を受け取るスタンザは、置き場所で受け取った値�
   const Title = stanza((_, props: PropsHandle<{ text: string }>) => ({ view: html(jsx("h1", { children: props.bind.text })) }));
   assert.equal(defOf(Title).needs, true);
   const root = page(() => ({ view: html(doc(jsx(Title, { text: "やあ" }))) }));
-  assert.match(renderPage(root).html, /<h1[^>]*>やあ<\/h1>/);
+  assert.match(markup(renderPage(root)), /<h1[^>]*>やあ<\/h1>/);
 });
 
 test("channels に channel.from(state, …) を並べ、<html> に初期値を書き出す", () => {
@@ -92,7 +122,7 @@ test("channels に channel.from(state, …) を並べ、<html> に初期値を�
     const [state] = useState({ mode: "b" as "a" | "b" }, {});
     return { view: html(doc()), channels: [ch.from(state, st => ({ mode: st.mode }))] };
   });
-  assert.match(renderPage(root).html, /<html lang="ja" data-stanza="0" data-t-mode="b">/);
+  assert.equal(renderPage(root).rootAttrs.get("data-t-mode"), "b");
 
   const twice = page(({ useState }) => {
     const [state] = useState({ mode: "a" as const }, {});
@@ -152,17 +182,14 @@ test("useName は衝突しない名前を返し、スタンザの大域の at-ru
 });
 
 test("<style> と <script> の中身は書けない(style 属性と同じ安全策)。中身のない <script src> は書ける", () => {
-  const withHead = (head: unknown) => page(({ useState }) => {
+  const inside = (child: unknown) => stanza(({ useState }) => {
     const [state] = useState({ css: ".a > b { color: red }" }, {});
-    void state;
-    return { view: html(jsx("html", { children: [jsx("head", { children: typeof head === "function" ? head(state) : head }), jsx("body", {})] })) };
+    return { view: html(jsx("div", { children: typeof child === "function" ? child(state) : child })) };
   });
-  assert.throws(() => renderPage(withHead((st: { bind: { css: unknown } }) => jsx("style", { children: st.bind.css }))), /<style> の中身は書けません/);
-  assert.throws(() => renderPage(withHead(jsx("style", { children: ".a { color: red }" }))), /<style> の中身は書けません/);
-  assert.throws(() => renderPage(withHead(jsx("script", { children: "alert(1)" }))), /<script> の中身は書けません.*connect/);
-  assert.match(renderPage(withHead(jsx("script", { type: "module", src: "/x.js" }))).html, /<script type="module" src="\/x.js"><\/script>/);
-  const S = stanza(() => ({ view: html(jsx("div", { children: jsx("style", { children: "p{}" }) })) }));
-  assert.throws(() => renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))), /<style> の中身は書けません/);
+  assert.throws(() => place(inside((st: { bind: { css: unknown } }) => jsx("style", { children: st.bind.css }))), /<style> の中身は書けません/);
+  assert.throws(() => place(inside(jsx("style", { children: ".a { color: red }" }))), /<style> の中身は書けません/);
+  assert.throws(() => place(inside(jsx("script", { children: "alert(1)" }))), /<script> の中身は書けません.*connect/);
+  assert.match(place(inside(jsx("script", { type: "module", src: "/x.js" }))), /<script type="module" src="\/x.js"><\/script>/);
 });
 
 test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-on に書き出す", () => {
@@ -172,7 +199,7 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
     });
     return { view: html(jsx("button", { onClick: actions.open.with({ id: state.bind.id, mode: "preview", count: 2 }) })) };
   });
-  const out = renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))).html;
+  const out = place(S);
   const encoded = /data-on="click:open=([^"]+)"/.exec(out)![1]!;
   assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { id: { b: "0.id" }, mode: { v: "preview" }, count: { v: 2 } });
   assert.ok(!/\s/.test(encoded));
@@ -203,7 +230,7 @@ test("useTask は操作と状態(pending、error)を宣言し、マークアッ�
       jsx("p", { children: load.bind.error }),
     ] })) };
   });
-  const out = renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))).html;
+  const out = place(S);
   assert.match(out, /data-on="click:\$task1"/);
   assert.match(out, /data-bind="disabled:1\.pending"/);
   assert.equal(defOf(S).tasks.length, 2);
