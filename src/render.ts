@@ -1,6 +1,6 @@
 // ビルド時(Node)に Page を静的な HTML と CSS にする。
 
-import { ActionRef, applyTest, Binding, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type PageValue, type Source } from "./define.ts";
+import { ActionRef, applyTest, Binding, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -27,7 +27,7 @@ interface Context {
   slotOwners: Set<Def>;
 }
 
-export function renderPage(page: PageValue): { html: string; css: string } {
+export function renderPage(page: Root): { html: string; css: string } {
   const def = defOf(page);
   if (def.kind !== "page") throw new Error(`${def.id} は Page ではありません`);
   const tree = def.tree;

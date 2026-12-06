@@ -1,11 +1,11 @@
-import { useState, useDerive, write, html, css, connect } from "poetic";
+import { createRoot, useState, useDerive, html, css, connect } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import * as model from "./sidebar-model.ts";
 import { Sidebar, Toolbar } from "./sidebar.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(({ write }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const layout = useDerive(state, st => st.layout);
 
@@ -76,4 +76,4 @@ export default function Page(): void {
       }
     }, { signal });
   });
-}
+});

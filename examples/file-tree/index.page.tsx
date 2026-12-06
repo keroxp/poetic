@@ -1,7 +1,7 @@
-import { html, css } from "poetic";
+import { createRoot, html, css } from "poetic";
 import { FileTree } from "./file-tree.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(() => {
   html(
     <html lang="ja">
       <head>
@@ -27,4 +27,4 @@ export default function Page(): void {
     main { max-width: 520px; padding: 12px 16px; }
     .log { color: var(--muted); font-size: 13px; }
   `;
-}
+});

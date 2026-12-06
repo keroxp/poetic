@@ -1,10 +1,10 @@
 // stanza の Vite プラグイン。
-// - スタンザとページの関数宣言に ID(「モジュールのパス#定義名」)を付ける
+// - スタンザの関数宣言とページの createRoot(…) に ID(「モジュールのパス#定義名」)を付ける
 // - useRef("tag") に変数名を差し込む(useRef("name", "tag"))。use* が定義関数の最上位の const 以外にあればエラー
 // - 定義関数の中の css`…` を、同じ意味の css({ raw: […] }, …) に書き下す
 // - html(…) の中の呼び出しに /* @__PURE__ */ を付ける(rows.map(…) などを束から消せるように)
 // - ブラウザ向けの束では、html(…) と css(…) を標準の tree-shaking で消す(manualPureFunctions)
-// - ページ(index.page.tsx の default export の関数)から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
+// - ページ(index.page.tsx の export default createRoot(…))から HTML を作る(開発サーバーでは要求のたびに、ビルドでは仮想の HTML を入口にする)
 
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -219,7 +219,6 @@ export function transformStanza(code: string, file: string, relative: string, fa
   }
 
   let usesRegister = false;
-  let usesRegisterPage = false;
   if (isStanzaFile(file) || isPageFile(file)) {
     const statements = program.body as Node[];
     const imports = new Map<string, string>();
@@ -234,19 +233,25 @@ export function transformStanza(code: string, file: string, relative: string, fa
       line.type === "ExpressionStatement" && line.expression.type === "CallExpression" && line.expression.callee.name === html);
     const checkSignature = (fn: Node, maxParams: number) => {
       if (fn.params.length > maxParams || fn.async || fn.generator) {
-        fail(maxParams ? `${relative}: 関数宣言のスタンザは同期関数にし、引数は props のみ受け取れます` : `${relative}: ページは同期関数にし、引数は取りません`);
+        fail(maxParams ? `${relative}: 関数宣言のスタンザは同期関数にし、引数は props のみ受け取れます` : `${relative}: createRoot の定義関数は同期関数にします`);
       }
     };
     if (isPageFile(file)) {
-      // ページは default export の関数宣言 1 つ
+      // ページは export default createRoot(定義関数) 1 つ。プラグインが ID を第 1 引数に差し込む
       const exported = statements.find(statement => statement.type === "ExportDefaultDeclaration");
-      const fn = exported?.declaration as Node | undefined;
-      if (fn?.type !== "FunctionDeclaration" || !fn.body || !fn.id) fail(`${relative}: ページは export default function Page() { … } と書きます`);
-      if (!html || !registersHtml(fn)) fail(`${relative}: ページの関数は html(<html>…</html>) を呼びます`);
-      checkSignature(fn, 0);
+      const call = exported?.declaration as Node | undefined;
+      const createRoot = imports.get("createRoot");
+      if (call?.type !== "CallExpression" || call.callee.type !== "Identifier" || !createRoot || call.callee.name !== createRoot) {
+        fail(`${relative}: ページは export default createRoot(({ write }) => { … }) と書きます`);
+      }
+      const fn = (call.arguments as Node[])[0];
+      if (call.arguments.length !== 1 || (fn?.type !== "ArrowFunctionExpression" && fn?.type !== "FunctionExpression") || fn.body?.type !== "BlockStatement") {
+        fail(`${relative}: createRoot には定義関数 1 つを渡します(createRoot(({ write }) => { … }))`);
+      }
+      if (!html || !registersHtml(fn)) fail(`${relative}: createRoot の定義関数は html(<html>…</html>) を呼びます`);
+      checkSignature(fn, 1);
       transformDefinition(fn, imports, true);
-      edits.push({ start: exported!.end, end: exported!.end, text: `\n${REGISTER_PAGE}(${JSON.stringify(`${relative}#default`)}, ${fn.id.name});` });
-      usesRegisterPage = true;
+      edits.push({ start: fn.start, end: fn.start, text: `${JSON.stringify(`${relative}#default`)}, ` });
     } else if (html) for (const statement of statements) {
       const fn = statement.type === "ExportNamedDeclaration" ? statement.declaration as Node | undefined : statement;
       if (fn?.type !== "FunctionDeclaration" || !fn.body || !/^[A-Z]/.test(fn.id?.name ?? "")) continue;
@@ -265,7 +270,6 @@ export function transformStanza(code: string, file: string, relative: string, fa
   let out = code;
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
   if (usesWhen) out = `import { when as ${WHEN}, choose as ${CHOOSE} } from "poetic/jsx-runtime";\n` + out;
-  if (usesRegisterPage) out = `import { registerPage as ${REGISTER_PAGE} } from "poetic/jsx-runtime";\n` + out;
   if (usesRegister) out = `import { registerStanza as ${REGISTER} } from "poetic/jsx-runtime";\n` + out;
   return out;
 }
@@ -286,7 +290,6 @@ function desugarTagged(code: string, e: Node): string {
 
 const USE_TOOLS = ["useState", "useRef", "useEach", "useDerive"];
 const REGISTER = "__stanzaRegister";
-const REGISTER_PAGE = "__stanzaRegisterPage";
 
 const isStanzaFile = (file: string) => /\.stanza\.[jt]sx$/.test(file);
 const isPageFile = (file: string) => /\.page\.[jt]sx$/.test(file);

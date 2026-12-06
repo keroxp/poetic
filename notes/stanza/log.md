@@ -774,3 +774,11 @@ PoC 4 で入れた Context(`Context`、`provide`、`useContext`)を外し、共�
 
 - `.stanza.tsx` の最上位に `function Child(props: Props<…>): void` と書く。`useState` などの宣言と `html`、`css`、`connect` は `poetic/stanza` から import する。プラグインは `html(…)` を呼ぶ大文字始まりの関数を登録し、JSX から配置できるようにする。
 - `Stanza(...)` と専用の型、ラッパーを扱う Vite の変換を削除した。ページの入口は `Page(...)` で宣言し、共有チャネルへの書き込みは `write` で登録する。
+
+## ルートを `createRoot` で作り、`write` を公開から外した
+
+- ページを普通の関数にした後(上の節)、`write` は `poetic` から誰でも import でき、スタンザで呼ぶと定義を評価したときに初めてエラーになった。ページの型は `() => void` で引数なしのスタンザと区別できず、ページの特別さは Vite の変換にしか書かれていなかった。
+- ページは `export default createRoot(({ write }) => { … })` と書く。共通の道具は import し、ルートだけの `write` は定義関数の引数で受け取る。`write` は export から外したので、スタンザには名前自体がない。
+- `createRoot` は `Root` 型を返し、`renderPage(root: Root)` と `boot(root: Root)` はそれしか受け取らない。プラグインは ID を第 1 引数に差し込むだけで、ページの種類は `createRoot` が定義に持たせる。
+- `html` を受け取ったとき、ルートの根が `<html>` でなければ、スタンザの根が `<html>` ならエラーにする。`write` の書き先は `document.documentElement` 決め打ちをやめ、ルートのインスタンスの根にした。
+- 先に `write` をなくして `<html channels={[ch.of(handle)]}>` にする案を試したが、ブラウザ向けの束では `html(…)` が tree-shaking で消えるため、チャネルの情報をビルドが HTML に書き出す仕組みが別に要った。`write` は `html(…)` の外の呼び出しなので束に残る。この案は取り下げた。

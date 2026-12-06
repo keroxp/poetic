@@ -83,7 +83,7 @@
 ### 名前(どれも仮)
 
 - **C11** `connect` か `behavior` か。いまは `connect`。
-- **C12** `write`、`Slot`、`Island`。
+- **C12** `write`、`createRoot`、`Slot`、`Island`。
 
 ### 書き手の誤り(AI による移植)
 
@@ -103,7 +103,7 @@
 | B8 | `present` の細部 | 初期状態が true ならテンプレートと中身の両方を書き出し、外すと状態を捨てる。のちに `present` 属性は `{条件 && <X />}` に統合した |
 | 柱 4 | 行の項目の受け取り | 置き場所の props に統合し、項目全体は `row.value`、必要な欄は `row.bind.x` で渡す |
 | — | 子の振る舞いの停止 | `active` を廃止し、`&&` で DOM ごと出し入れする。再表示に必要な状態は親に置く |
-| 柱 6 | チャネルの書き手 | 共有の `Channel` をどの配置の CSS からでも読み、各 `Page` が自分の状態を `write` する |
+| 柱 6 | チャネルの書き手 | 共有の `Channel` をどの配置の CSS からでも読み、各ページのルートが `createRoot(({ write }) => …)` の引数の `write` で自分の状態を写す |
 | B9 | 配置したスタンザに引数を渡すか | 置き場所の属性で渡し、定義関数の引数の `props` で受け取る |
 | A4 | スタンザどうしで共有する状態 | 共通の親が持ち、置き場所の依存で配る。PoC 4 で入れた Context(`provide` / `useContext`)は外した(log.md「Context を外し、children を入れた」) |
 | D13 | CSS の衝突 | `@scope` |

@@ -22,7 +22,7 @@ stanza は、HTML・CSS・振る舞いを 1 つの TSX にまとめる単位で�
 | `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
 | `xxx.channel.ts` | ページやスタンザの CSS が共有するチャネルの定義 |
 | `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
-| `index.page.tsx` | ページ。`index.html` と起動処理の代わり。default export |
+| `index.page.tsx` | ページ。`index.html` と起動処理の代わり。`export default createRoot(…)` |
 
 ファイルの最上位に置いてよいのは、import、チャネルの定義、スタンザの定義、純粋な補助関数だけ。最上位で DOM、`window`、`localStorage` に触ってはいけない(ビルド時に Node で評価されるため)。
 
@@ -71,7 +71,7 @@ export function ThemeSwitch(props: Props<{
 
 - **`use` で始まる道具は、後から参照する値(ハンドル)を宣言する**:`useState`、`useRef`、`useEach`、`useDerive`。宣言(`useXX`)は、`connect` の中で `use(xx)` すると実体になる。
   - **React のフックではない。**定義関数の最上位で `const` に代入する宣言で、定義のときに 1 回だけ動く。条件の中、関数の中、`connect` の中で呼ぶとビルドエラーになる。
-- **接頭辞のない動詞の道具は、その場で登録する**:`html`、`css`、`connect`。ページでは `write` も使う。
+- **接頭辞のない動詞の道具は、その場で登録する**:`html`、`css`、`connect`。ルートだけの `write` は import できず、`createRoot` の定義関数の引数で受け取る。
 
 ### 4.2 一覧
 
@@ -82,12 +82,12 @@ export function ThemeSwitch(props: Props<{
 | `props` | `function Title(props: Props<{ title: string }>): void` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
-| `write` | `write(layout, state, st => ({ … }))` | ページの状態を共有チャネルに写す。チャネルのキーをすべて返す |
+| `write` | `createRoot(({ write }) => { write(layout, state, st => ({ … })) })` | ルートの状態を共有チャネルに写す。チャネルのキーをすべて返す。`createRoot` の引数でだけ受け取る(9 章) |
 | `html` | `html(<div>…</div>)` | マークアップを登録する。1 回だけ |
 | `css` | `` css`…`) `` | CSS を登録する。自分の領域にだけ効く(6 章)。関数はビルド時にだけ呼ばれる |
 | `connect` | `connect(({ use, signal, unsafeElement }) => { … })` | ブラウザでの命令的な処理(8 章) |
 
-書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `html` → `css` → `connect`。ページは `html` の前に `write` を書ける。
+書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `html` → `css` → `connect`。ルートは `html` の前に `write` を書ける。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
@@ -193,7 +193,7 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 
 ## 7. チャネル
 
-チャネルは、ページの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ページやスタンザの CSS から同じ定義を import して読む。状態を書き込むのはページの `write`。
+チャネルは、ページの状態を `<html>` の `data-*` 属性と CSS 変数に写す契約。定義を export し、ページやスタンザの CSS から同じ定義を import して読む。状態を書き込むのは、ルート(`createRoot`)の定義関数が引数で受け取る `write`。
 
 ```ts
 // layout.channel.ts
@@ -207,17 +207,17 @@ export const layout = Channel("layout", {
 
 ```tsx
 // index.page.tsx
-import { useState, write, html } from "poetic";
+import { createRoot, useState, html } from "poetic";
 import { layout } from "./layout.channel.ts";
 import { List } from "./list.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(({ write }) => {
   const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
   const [state] = useState(initial, {});
   write(layout, state, st => ({ mode: st.mode, gap: st.gap }));
 
   html(<html lang="ja"><head><title>一覧</title></head><body><List /></body></html>);
-}
+});
 ```
 
 読み手のスタンザは、配置の深さにかかわらず同じ `layout` を import し、CSS で使う。
@@ -229,7 +229,8 @@ css`
 `;
 ```
 
-- `write` に渡すのはそのページの状態。同じ名前のチャネルへの `write` はページごとに 1 回。複数のページで同じチャネル定義を共有できる。
+- `write` に渡すのはそのルートの状態。同じ名前のチャネルへの `write` はルートごとに 1 回。複数のページで同じチャネル定義を共有できる。
+- `write` は `poetic` から import できない。スタンザには `write` という名前自体がないので、型の段階で書けない。
 - `bool` と `oneOf` は属性に、`px` は CSS 変数に写る。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
 - CSS は `is(key, value)` で条件を読み、`var(key)` で長さを読む。キーと値の型、名前、既定値は共有定義から決まる。
 - 子の処理がページの値や操作を必要とするときは、置き場所の props で渡す。
@@ -431,10 +432,11 @@ connect(({ use, signal }) => {
 
 ```tsx
 // index.page.tsx
-import { html, css } from "poetic";
+import { createRoot, useState, html, css } from "poetic";
 import { Header, Sidebar } from "./app.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(() => {
+  const [state, actions] = useState({ title: "…" }, { close: st => st });
   html(
     <html lang="ja">
       <head>
@@ -448,11 +450,13 @@ export default function Page(): void {
     </html>
   );
   css`body { margin: 0; }`;
-}
+});
 ```
 
-- ページは `index.page.tsx` の **default export の関数宣言**(名前付き、同期、引数なし)。`html` を呼ぶ。スタンザと同じ道具(`useState`、`useRef`、`useDerive`、`useEach`、`html`、`css`、`connect`)を `poetic` から import して使い、ページだけが `write` を使える(スタンザで呼ぶとエラー)。
-- `html` の根は `<html>`。`<head>` を必ず書く(CSS とスクリプトはプラグインが差し込む)。
+- ページは `index.page.tsx` で **`export default createRoot(定義関数)`** と書く。定義関数は同期で、ブロックの本体を持ち、`html` を呼ぶ。プラグインが ID を差し込む。
+- 定義関数はスタンザと同じ道具(`useState`、`useRef`、`useDerive`、`useEach`、`html`、`css`、`connect`)を `poetic` から import して使う。ルートだけの道具(`write`)は引数で受け取る(`createRoot(({ write }) => { … })`)。
+- `createRoot` の戻り値は `Root` 型で、`renderPage` と `boot` は `Root` しか受け取らない。
+- `html` の根は `<html>`。`<head>` を必ず書く(CSS とスクリプトはプラグインが差し込む)。スタンザが `<html>` を根にするとエラー。
 - ページの依存はページ自身が用意し、子への値と操作は props で渡す。
 - 振る舞いのない部分(見出し、説明文)は、スタンザにせずページに直接書いてよい。
 

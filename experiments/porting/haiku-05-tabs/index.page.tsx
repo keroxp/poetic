@@ -1,7 +1,7 @@
-import { html, css } from "poetic";
+import { createRoot, html, css } from "poetic";
 import { Tabs } from "./tabs.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(() => {
   html(
     <html lang="ja">
       <head>
@@ -23,4 +23,4 @@ export default function Page(): void {
   css`
     body { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
   `;
-}
+});

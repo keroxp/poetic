@@ -1,8 +1,8 @@
-import { useState, useDerive, html, css } from "poetic";
+import { createRoot, useState, useDerive, html, css } from "poetic";
 import * as model from "./library-model.ts";
 import { Detail, DocList, Header } from "./library.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(() => {
   const [state, actions] = useState(model.initial, model.actions);
   const sum = useDerive(state, model.summary);
   const list = useDerive(state, st => ({ rows: model.rows(st) }));
@@ -36,4 +36,4 @@ export default function Page(): void {
     main { max-width: 960px; padding: 12px 16px; }
     .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
   `;
-}
+});

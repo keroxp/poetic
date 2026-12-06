@@ -2,7 +2,7 @@
 // ブラウザ向けのバンドルからは html(…) ごと取り除かれるので、ここはビルド時にしか動かない。
 
 import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type PlacementProps, type RefMarker } from "./define.ts";
-export { registerStanza, registerPage } from "./define.ts";
+export { registerStanza } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 

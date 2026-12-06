@@ -1,10 +1,10 @@
-import { useState, useDerive, write, html, css } from "poetic";
+import { createRoot, useState, useDerive, html, css } from "poetic";
 import { statsChannel } from "./stats.channel.ts";
 import { DomView } from "./dom-view.stanza.tsx";
 import * as model from "./store-model.ts";
 import { Editors, Stats, StatsToggle, Status } from "./store.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(({ write }) => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   write(statsChannel, state, st => ({ open: st.open }));
@@ -38,4 +38,4 @@ export default function Page(): void {
     .workspace { display: grid; grid-template-columns: 1fr var(--panel-size, 0px); min-height: 0; }
     ${statsChannel.is("open", true)} .workspace { --panel-size: 220px; }
   `;
-}
+});

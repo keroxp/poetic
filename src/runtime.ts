@@ -3,7 +3,7 @@
 // DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type PageValue, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, defOf, dig, ensureDefined, HANDLE, parsePath, registry, type Def, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 
@@ -34,8 +34,9 @@ interface Instance {
 
 const instances = new WeakMap<Element, Instance>();
 
-export function boot(page: PageValue) {
+export function boot(page: Root) {
   const def = defOf(page);
+  if (def.kind !== "page") throw new Error(`${def.id} は createRoot のルートではありません`);
   const app = new AbortController();
   const root = document.documentElement;
   if (root.dataset.stanza !== def.id) throw new Error(`この HTML は ${def.id} から作られていません`);
@@ -452,12 +453,12 @@ function flushFocus() {
   }
 }
 
-function writeSlot(channel: ChannelValue<Shape>, key: string, value: unknown) {
+/** チャネルの値を、ルートの根(<html>)に書く。 */
+function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, value: unknown) {
   const slot = channel.slot(key);
   const text = channel.shape[key]!.format(value);
-  const root = document.documentElement;
   if (slot.target === "attr") root.setAttribute(slot.name, text);
-  else root.style.setProperty(slot.name, text);
+  else (root as HTMLElement).style.setProperty(slot.name, text);
 }
 
 /**
@@ -629,7 +630,7 @@ function render(inst: Instance) {
   for (const write of inst.def.writes) {
     const values = write.map(inst.states[write.state]!.get());
     for (const key of Object.keys(write.channel.shape)) {
-      writeSlot(write.channel, key, values[key]);
+      writeSlot(inst.root, write.channel, key, values[key]);
     }
   }
   for (const el of owned(inst.root, "[data-bind]")) {

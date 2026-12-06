@@ -1,9 +1,9 @@
-import { useState, write, html, css } from "poetic";
+import { createRoot, useState, html, css } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { appearanceActions, appearanceInitial } from "./settings-model.ts";
 import { Settings } from "./settings.stanza.tsx";
 
-export default function Page(): void {
+export default createRoot(({ write }) => {
   const [appearance, actions] = useState(appearanceInitial, appearanceActions);
 
   write(settingsChannel, appearance, st => ({ mode: st.mode, fontSize: st.fontSize }));
@@ -37,4 +37,4 @@ export default function Page(): void {
     .preview { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; font-size: ${settingsChannel.var("fontSize")}; }
     ${settingsChannel.is("mode", "dark")} .preview { background: #1d1d1d; color: #eee; }
   `;
-}
+});
