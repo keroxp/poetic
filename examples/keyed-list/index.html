@@ -20,9 +20,9 @@
     </p>
   </main>
   <script type="module">
-    import { boot } from "poetic";
-    import page from "./index.page.tsx";
-    boot(page);
+    import { createRoot } from "poetic";
+    import { App } from "./app.stanza.tsx";
+    createRoot(document.body, App);
   </script>
 </body>
 </html>

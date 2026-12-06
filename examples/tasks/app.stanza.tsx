@@ -1,10 +1,10 @@
-import { page, html, css, Mount } from "poetic";
+import { stanza, html, css } from "poetic";
 import { Reader } from "./reader.stanza.tsx";
 
-export default page(() => {
+export const App = stanza(() => {
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>非同期の操作と名前付きの引数:useTask と .with({"{ … }"})</h1>
           <p>アクションは純粋なまま、非同期の処理は useTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
@@ -16,7 +16,7 @@ export default page(() => {
             保存を続けて押すと順に行い(queue)、送信の二度押しは捨てます(drop)。
           </p>
         </main>
-      </Mount>
+      </body>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

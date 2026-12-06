@@ -1,10 +1,10 @@
-import { page, html, css, Mount } from "poetic";
+import { stanza, html, css } from "poetic";
 import { Spinner, Pulse } from "./animations.stanza.tsx";
 
-export default page(() => {
+export const App = stanza(() => {
   return {
     view: html(
-      <Mount target="body">
+      <body>
         <header class="sample-header">
           <h1>アニメーションの名前:useName</h1>
           <p>@keyframes と @property は @scope の中でも大域。名前は useName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
@@ -17,7 +17,7 @@ export default page(() => {
             スタンザの style に @keyframes spin と直書きするとビルドエラーです。全体で 1 つのものは、ページの style に直書きできます(この見出しの出現)。
           </p>
         </main>
-      </Mount>
+      </body>
     ),
     style: css`
       @keyframes page-appear { from { opacity: 0; translate: 0 -4px; } }
