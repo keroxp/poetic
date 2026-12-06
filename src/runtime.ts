@@ -2,14 +2,14 @@
 // ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
 // - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
 // - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
-// マークアップは定義ごとに 1 回だけ作り(render.ts)、インスタンスは複製して置く。
+// 要素は定義ごとに 1 回だけ createElement で作り(render.ts の toDOM)、インスタンスは cloneNode で複製して置く。HTML は解析しない。
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
 import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
-import { renderPage, renderStanza, type Rendered } from "./render.ts";
+import { renderPage, renderStanza, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -51,31 +51,16 @@ function ensureWatch() {
   watch(app.signal);
 }
 
-/**
- * マークアップを要素にする。描いたものは render.ts がすべてエスケープしているので、
- * Trusted Types のある環境では、そのまま通すポリシーで包む。
- */
-let policy: { createHTML(text: string): unknown } | null | undefined;
-function parse(html: string): DocumentFragment {
-  if (policy === undefined) {
-    const tt = (globalThis as { trustedTypes?: { createPolicy(name: string, rules: { createHTML(text: string): string }): { createHTML(text: string): unknown } } }).trustedTypes;
-    try { policy = tt ? tt.createPolicy("poetic", { createHTML: text => text }) : null; } catch { policy = null; }
-  }
-  const template = document.createElement("template");
-  template.innerHTML = (policy ? policy.createHTML(html) : html) as string;
-  return template.content;
-}
-
 /** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
 const sheets = new Map<string, CSSStyleSheet>();
 
 /** 描いた結果の、テンプレートと CSS を文書に入れる(定義ごとに 1 回) */
 function install(rendered: Rendered) {
-  for (const [id, html] of rendered.templates) {
+  for (const [id, node] of rendered.templates) {
     if (stanzaTemplates.has(id) || document.querySelector(`template[data-stanza-template="${CSS.escape(id)}"]`)) continue;
     const template = document.createElement("template");
     template.setAttribute("data-stanza-template", id);
-    template.content.append(parse(html));
+    template.content.append(toDOM([node]));
     document.head.append(template);
     listenFor(template.content);
   }
@@ -104,10 +89,10 @@ export function boot(page: Root) {
   const rendered = renderPage(page, defs);
   install(rendered);
   const root = document.documentElement;
-  for (const { target, html } of rendered.mounts) {
+  for (const { target, nodes } of rendered.mounts) {
     const found = document.querySelectorAll(target);
     if (found.length !== 1) throw new Error(`${def.id}: Mount の target「${target}」に当たる要素が ${found.length} 個あります(1 つにします)`);
-    const fragment = parse(html);
+    const fragment = toDOM(nodes);
     listenFor(fragment);
     found[0]!.append(fragment);
   }
@@ -155,7 +140,7 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, opti
   if (!template) {
     const rendered = renderStanza(def);
     install(rendered);
-    template = parse(rendered.mounts[0]!.html);
+    template = toDOM(rendered.mounts[0]!.nodes);
     listenFor(template);
     mountTemplates.set(def, template);
   }

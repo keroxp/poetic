@@ -864,5 +864,19 @@ PoC 4 で入れた Context(`Context`、`provide`、`useContext`)を外し、共�
 - Chrome 156 で、13 の例が起動し、チャネル(サイドバーの開閉で `body` の grid が変わる)、差し込み口、一覧、`mount` の変わる値と関数が動くことを確かめた。
 - これで Poem の報告の 1(一部だけ入れられない)、2(保存した状態を最初の描画に間に合わせる:最初の描画がブラウザなので、初期値を作ってから描ける)、4(Node での評価)、11(見張りの範囲)が解ける見込み。
 - 失ったもの:最初の HTML(JS が動くまで中身は出ない。SEO や最初の表示が要るなら別に考える)。ランタイムの束に `render.ts` が入る。`experiments/porting/` は古い形のまま。
-- 残り:Trusted Types のポリシー(いまは文字列を `<template>` で解析し、`poetic` のポリシーで包む。木から DOM を直接作る形に替えるか)、HMR(普通のモジュールの HMR に載せて、状態を退避して置き直す)、`mount` の props に `StateView` を渡したときの扱い。
+- 残り:~~Trusted Types のポリシー~~(次の節で解いた)、HMR(普通のモジュールの HMR に載せて、状態を退避して置き直す)、`mount` の props に `StateView` を渡したときの扱い。
 
+---
+
+## 文字列を経ずに DOM を作る(出力先を分けた)
+
+> 問い:`<template>` に HTML の文字列を入れて解析しなくても、`createElement` で作って `cloneNode` で使い回せばよいのでは。
+
+- **描画は中間の木(`OutNode`)を返す。**要素(タグ・属性・子)とテキストだけの木で、束縛や置き場所はすでに `data-*` 属性と `<template>` 要素に書き下してある。出力先は 2 つ:
+  - `toHTML(nodes)`:文字列(テスト、`renderPage` / `renderStanza` の確かめ)。エスケープと空要素はここだけで扱う。
+  - `toDOM(nodes)`:`DocumentFragment`。`createElement` / `createElementNS` と `setAttribute` で作る。`<svg>` と `<math>` の中は名前空間付き、`foreignObject` の中は HTML に戻す。`xlink:href` は `setAttributeNS`。`<template>` の子は `.content` に入れる。
+- **一覧の行と条件のテンプレートも DOM で作る。**`<template>` 要素は、中身を不活性に持つ入れ物として使い続ける(中のスクリプトや画像が動かない、`querySelector` に掛からない)。解析はしない。
+- ランタイムは `boot` で置き場所ごとに `toDOM` を足し、`mount` は定義ごとに 1 回作った断片を `cloneNode(true)` で複製する。スタンザのテンプレート(`data-stanza-template`)も `toDOM` で作って `<head>` に置く。
+- **`parse()` と `poetic` の Trusted Types のポリシーをなくした。**ランタイムで `innerHTML` を使うのは島の `setTrustedHTML` だけになった。`require-trusted-types-for 'script'` の下でも描画は動く。
+- examples/legacy の見出しに SVG のアイコンを足し、`<circle>` が SVG の名前空間で作られ、描画され、束縛(`data-empty`)で塗りが変わることを確かめた。
+- Chrome 156 で 13 の例がエラーなく起動し、行の追加(keyed-list)とスタンザの追加(file-tree)が動くことを確かめた。

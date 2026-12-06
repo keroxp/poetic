@@ -1,4 +1,4 @@
-// view の木をマークアップと CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
+// view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
 import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Root, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, MountNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
@@ -6,8 +6,57 @@ import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
+// ---- 描いた結果の木と、書き出し先 ----
+// 描く処理は、要素とテキストだけの小さな木(OutNode)を作る。それを書き出し先で形にする:
+// - toDOM:ブラウザ。createElement / setAttribute / createTextNode で組み立てる(HTML を解析しない。innerHTML も Trusted Types のポリシーも要らない)
+// - toHTML:テスト(Node には DOM がない)。いずれ最初の HTML が要るときにも使える
+
+export type OutNode =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "element"; readonly tag: string; readonly attrs: readonly (readonly [string, string])[]; readonly children: readonly OutNode[] };
+
+const textNode = (text: string): OutNode => ({ kind: "text", text });
+const elementNode = (tag: string, attrs: Iterable<readonly [string, string]>, children: readonly OutNode[] = []): OutNode => ({ kind: "element", tag, attrs: [...attrs], children });
+
 const escapeText = (text: string) => text.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 const escapeAttr = (text: string) => text.replace(/[&"<>]/g, c => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
+
+/** 文字列の書き出し先。値はここでエスケープする(空の値の属性は名前だけ書く) */
+export function toHTML(nodes: readonly OutNode[]): string {
+  return nodes.map(node => {
+    if (node.kind === "text") return escapeText(node.text);
+    const open = `<${node.tag}${node.attrs.map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}>`;
+    return VOID.has(node.tag) ? open : `${open}${toHTML(node.children)}</${node.tag}>`;
+  }).join("");
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+const XLINK_NS = "http://www.w3.org/1999/xlink";
+
+/**
+ * DOM の書き出し先。名前空間は親から引き継ぎ、<svg> と <math> で切り替え、<foreignObject> の中は HTML に戻す。
+ * <template> の子は content に入れる(文書の中で動かない入れ物として使う)。
+ */
+export function toDOM(nodes: readonly OutNode[], namespace: string | null = null): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  for (const node of nodes) fragment.append(buildNode(node, namespace));
+  return fragment;
+}
+
+function buildNode(node: OutNode, parentNamespace: string | null): Node {
+  if (node.kind === "text") return document.createTextNode(node.text);
+  const namespace = node.tag === "svg" ? SVG_NS : node.tag === "math" ? MATHML_NS : parentNamespace;
+  const el = namespace ? document.createElementNS(namespace, node.tag) : document.createElement(node.tag);
+  for (const [name, value] of node.attrs) {
+    if (namespace === SVG_NS && name === "xlink:href") el.setAttributeNS(XLINK_NS, name, value);
+    else el.setAttribute(name, value);
+  }
+  const childNamespace = namespace === SVG_NS && node.tag === "foreignObject" ? null : namespace;
+  const into = node.tag === "template" && !namespace ? (el as HTMLTemplateElement).content : el;
+  for (const child of node.children) into.append(buildNode(child, childNamespace));
+  return el;
+}
 
 /** 一覧の行を描いているときの、行の項目。item が null なら行のテンプレート(値は書かない)。 */
 interface Row {
@@ -19,8 +68,8 @@ interface Context {
   css: Def[];
   rootAttrs: Map<string, string>;
   rootVars: Map<string, string>;
-  /** 一覧の行に置くスタンザのテンプレート(ID → マークアップ)。<body> の最後に 1 回ずつ書く */
-  templates: Map<string, string>;
+  /** 一覧の行に置くスタンザのテンプレート(ID → 根の要素)。文書に 1 回ずつ入れる */
+  templates: Map<string, OutNode>;
   /** テンプレートを描いている深さ。0 より大きい間は、一覧の初期の行を書かない(複製したときに描く) */
   templating: number;
   /** children を渡したスタンザ(差し込み口の中身の持ち主)。CSS を差し込み口の中にもスコープする */
@@ -29,10 +78,10 @@ interface Context {
 
 /** 描いた結果。ブラウザのランタイムが、置き場所に足し、テンプレートと CSS を文書に入れる。 */
 export interface Rendered {
-  /** ページの置き場所ごとのマークアップ(<Mount target> の順) */
-  mounts: { target: string; html: string }[];
-  /** 一覧の行に置くスタンザのテンプレート(ID → マークアップ)。<template data-stanza-template> として文書に入れる */
-  templates: Map<string, string>;
+  /** ページの置き場所ごとの中身(<Mount target> の順) */
+  mounts: { target: string; nodes: OutNode[] }[];
+  /** 一覧の行に置くスタンザのテンプレート(ID → 根の要素)。<template data-stanza-template> として文書に入れる */
+  templates: Map<string, OutNode>;
   /** 定義ごとの、@scope で包んだ CSS(描いた順) */
   styles: { id: string; css: string }[];
   /** styles をつないだもの */
@@ -65,7 +114,7 @@ export function renderPage(page: Root, ids?: Map<string, Def>): Rendered {
   const nodes = (Array.isArray(def.tree) ? (def.tree as Child[]).flat(Infinity as 1) : [def.tree]) as Child[];
   const mounts = nodes.filter((n): n is MountNode => typeof n === "object" && n !== null && (n as MountNode).kind === "mount").map(node => ({
     target: node.target,
-    html: renderChildren(node.children, def, ctx, undefined),
+    nodes: renderChildren(node.children, def, ctx, undefined),
   }));
   return finish(ctx, mounts);
 }
@@ -79,9 +128,9 @@ export function renderStanza(def: Def): Rendered {
   const ctx = newContext();
   visitDef(def, ctx);
   ctx.templating++;
-  const html = withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id }));
+  const root = withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id }));
   ctx.templating--;
-  return finish(ctx, [{ target: "", html }]);
+  return finish(ctx, [{ target: "", nodes: [root] }]);
 }
 
 function visitDef(def: Def, ctx: Context) {
@@ -101,25 +150,25 @@ function writeRootValues(def: Def, ctx: Context) {
   }
 }
 
-function renderChildren(children: readonly Child[], owner: Def, ctx: Context, row: Row | undefined): string {
-  return children.map(child => renderChild(child, owner, ctx, row)).join("");
+function renderChildren(children: readonly Child[], owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
+  return children.flatMap(child => renderChild(child, owner, ctx, row));
 }
 
-function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefined): string {
-  if (child === null || child === undefined || typeof child === "boolean") return "";
-  if (typeof child === "string" || typeof child === "number") return escapeText(String(child));
+function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
+  if (child === null || child === undefined || typeof child === "boolean") return [];
+  if (typeof child === "string" || typeof child === "number") return [textNode(String(child))];
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | MountNode;
   if (node.kind === "mount") throw new Error(`${owner.id}: Mount はページの view の一番上にだけ書けます`);
-  if (node.kind === "slot") return renderSlot(node, owner, ctx);
+  if (node.kind === "slot") return [renderSlot(node, owner, ctx)];
   if (node.kind === "place") {
     if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
     return renderPlace(node, owner, ctx, row);
   }
   if (node.kind === "when") return renderWhen(node, owner, ctx, row);
   if (node.kind === "each") throw new Error(`${owner.id}: rows.map(…) は、要素のただ 1 つの子にします(<ul>{rows.map(…)}</ul>)`);
-  return renderElement(node, owner, ctx, { row });
+  return [renderElement(node, owner, ctx, { row })];
 }
 
 /**
@@ -184,7 +233,7 @@ function stanzaRoot(def: Def): ElementNode {
  * 一覧:<template data-each> に行のマークアップを 1 つ、続けて初期の項目の行を書く。
  * ブラウザでは、キー(data-key)で行を使い回し、新しい項目だけテンプレートを複製する。
  */
-function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): string {
+function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
   if (row) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
   if (node.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの一覧です`);
   if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は置けません`);
@@ -210,18 +259,18 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
       renderElement(stanzaRoot(def!), def!, ctx, { stanza: def!.id, key, extra }));
   };
   // 行のテンプレート。スタンザの行は、そのスタンザのテンプレート(<body> の最後)を ID で指す(自分自身を置いても有限になる)
-  let template: string;
+  let template: OutNode;
   if (root.kind === "element") {
     ctx.templating++;
-    template = `<template data-each="${node.index}">${renderElement(root, owner, ctx, { row: { index: node.index, item: null } })}</template>`;
+    template = elementNode("template", [["data-each", String(node.index)]], [renderElement(root, owner, ctx, { row: { index: node.index, item: null } })]);
     ctx.templating--;
   } else {
     const needs = needsAttr(root, owner, def!, { index: node.index, item: null })?.attrs.get("data-stanza-needs");
-    template = `<template data-each="${node.index}" data-row-stanza="${escapeAttr(def!.id)}"${needs ? ` data-stanza-needs="${escapeAttr(needs)}"` : ""}></template>`;
+    template = elementNode("template", [["data-each", String(node.index)], ["data-row-stanza", def!.id], ...(needs ? [["data-stanza-needs", needs] as const] : [])]);
   }
-  if (ctx.templating) return template;
+  if (ctx.templating) return [template];
   const source = sourceValue(owner, each.state);
-  if (!source) return template;   // 項目のない行のテンプレート
+  if (!source) return [template];   // 項目のない行のテンプレート
   const items = each.items(source);
   const keys = new Set<string>();
   const rows = items.map(item => {
@@ -230,13 +279,13 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     keys.add(key);
     return renderRow(item, key);
   });
-  return template + rows.join("");
+  return [template, ...rows];
 }
 
 /** 一覧の行に置くスタンザのテンプレートを、1 回だけ作る(項目のない行として描く)。 */
 function stanzaTemplate(def: Def, ctx: Context) {
   if (ctx.templates.has(def.id)) return;
-  ctx.templates.set(def.id, "");   // 自分自身を置いていても、ここで止まる
+  ctx.templates.set(def.id, textNode(""));   // 自分自身を置いていても、ここで止まる
   ctx.templating++;
   ctx.templates.set(def.id, withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id })));
   ctx.templating--;
@@ -246,7 +295,7 @@ function stanzaTemplate(def: Def, ctx: Context) {
  * `<X present={束縛}>`:<template data-when> に要素を 1 つ書き、条件が true なら続けて描いた要素を置く。
  * ブラウザでは、条件が変わるたびに複製して置く・外す。置いた要素には data-when-shown が付く。
  */
-function renderWhen(node: WhenNode, owner: Def, ctx: Context, row: Row | undefined): string {
+function renderWhen(node: WhenNode, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
   if (containsSlot(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Slot は置けません。中身の出し入れは、置いた側が条件で書きます`);
   // 条件で置き直した島は、connect が動き直さないので中身が空のままになる。島を持つスタンザを条件で置く
   if (containsIsland(node.child)) throw new Error(`${owner.id}: 条件で出し入れする要素の中に Island は置けません。Island を持つスタンザを条件で置きます(<Editor present={open} />)`);
@@ -255,9 +304,9 @@ function renderWhen(node: WhenNode, owner: Def, ctx: Context, row: Row | undefin
   ctx.templating++;
   const template = renderElement(node.child, owner, ctx, { row, extra });
   ctx.templating--;
-  const open = `<template data-when="${node.condition.path}">${template}</template>`;
-  if (ctx.templating || !current || !current.value) return open;
-  return open + renderElement(node.child, owner, ctx, { row, extra });
+  const open = elementNode("template", [["data-when", node.condition.path]], [template]);
+  if (ctx.templating || !current || !current.value) return [open];
+  return [open, renderElement(node.child, owner, ctx, { row, extra })];
 }
 
 /** 差し込み口の中身(置いた側の children)。描いているスタンザごとに積む */
@@ -289,14 +338,14 @@ function countSlots(child: Child | undefined): number {
  * 差し込み口:<div data-slot data-slot-owner="置いた側の ID">。中身は置いた側のものとして描く
  * (束縛は置いた側の値、置いたスタンザは置いた側の子)。
  */
-function renderSlot(node: SlotNode, host: Def, ctx: Context): string {
+function renderSlot(node: SlotNode, host: Def, ctx: Context): OutNode {
   const attrs = new Map<string, string>([["data-slot", ""]]);
   for (const [name, value] of Object.entries(node.props)) {
     if (name !== "class" || typeof value !== "string") throw new Error(`${host.id}: Slot に書けるのは class(文字列)だけです(${name})`);
     attrs.set("class", value);
   }
   const entry = slotStack.findLast(e => e.host === host);
-  let inner = "";
+  let inner: OutNode[] = [];
   if (entry) {
     attrs.set("data-slot-owner", entry.owner.id);
     // 中身の中の差し込み口は、さらに外の置き場所のもの。いまの置き場所を外してから描く
@@ -305,7 +354,7 @@ function renderSlot(node: SlotNode, host: Def, ctx: Context): string {
     try { inner = renderChildren(entry.children, entry.owner, ctx, entry.row); }
     finally { slotStack.splice(at, 0, taken!); }
   }
-  return `<div${[...attrs].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}>${inner}</div>`;
+  return elementNode("div", attrs, inner);
 }
 
 function containsIsland(child: Child): boolean {
@@ -323,7 +372,7 @@ function containsIsland(child: Child): boolean {
  * 島:<div data-island data-ref="名前">。中身は書かない(connect で外のライブラリが作る)。
  * 島そのものの属性も、外のライブラリが書きうるので、束縛とイベントは書けない。
  */
-function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string; key?: string; extra?: Map<string, string> }): string {
+function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string; key?: string; extra?: Map<string, string> }): OutNode {
   if (options.stanza || options.key !== undefined) throw new Error(`${owner.id}: Island はスタンザや一覧の行の根にはできません。要素で包みます`);
   const attrs = new Map<string, string>([["data-island", ""]]);
   let ref: RefMarker | undefined;
@@ -345,10 +394,10 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
   if (!ref) throw new Error(`${owner.id}: Island には ref を付けます(const body = useRef(Island)、<Island ref={body} />)`);
   attrs.set("data-ref", ref.name);
   for (const [name, value] of options.extra ?? []) attrs.set(name, value);
-  return `<div${[...attrs].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}></div>`;
+  return elementNode("div", attrs);
 }
 
-function renderPlace(node: PlaceNode, owner: Def, ctx: Context, row: Row | undefined): string {
+function renderPlace(node: PlaceNode, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
   const def = defOf(node.stanza);
   if (def.kind !== "stanza") throw new Error(`${owner.id}: Page は配置できません`);
   const children = node.children.filter(c => !(typeof c === "string" && c.trim() === ""));
@@ -364,16 +413,16 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, row: Row | undef
   return renderPlaceInner(node, def, owner, ctx, row);
 }
 
-function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, row: Row | undefined): string {
+function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
   const condition = node.when;
   const initial = condition ? Boolean(valueOf(condition, owner, row)?.value) : true;
   visitDef(def, ctx);
   const needs = needsAttr(node, owner, def, row);
   const extra = needs?.attrs ?? new Map<string, string>();
-  const html = withNeeds(def, ctx.templating ? null : needs?.values ?? null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra }));
-  // 条件(&&):DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
-  if (condition) return `<template data-stanza-when="${condition.path}">${html}</template>${initial && !ctx.templating ? html : ""}`;
-  return html;
+  const root = withNeeds(def, ctx.templating ? null : needs?.values ?? null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id, extra }));
+  // 条件:DOM ごと条件つき。テンプレートとして書き出し、true の間だけ複製して置く
+  if (condition) return [elementNode("template", [["data-stanza-when", condition.path]], [root]), ...(initial && !ctx.templating ? [root] : [])];
+  return [root];
 }
 
 /**
@@ -413,17 +462,17 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
   return { attrs: new Map([["data-stanza-needs", JSON.stringify(spec)]]), values };
 }
 
-function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; isRoot?: boolean; row?: Row; key?: string; extra?: Map<string, string> }): string {
+function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; row?: Row; key?: string; extra?: Map<string, string> }): OutNode {
   if (node.island) return renderIsland(node, owner, options);
   const row = options.row;
   const binds: string[] = [];
   checkRawText(node, owner);
   const only = node.children.length === 1 ? node.children[0] : undefined;
-  let inner: string;
+  let inner: OutNode[];
   if (only instanceof Binding) {
     // テキストの束縛:要素のただ 1 つの子のときだけ。中身を値で置き換える
     const current = valueOf(only, owner, row);
-    inner = current && current.value !== undefined && current.value !== null ? escapeText(String(current.value)) : "";
+    inner = current && current.value !== undefined && current.value !== null ? [textNode(String(current.value))] : [];
     binds.push(`#text:${only.path}`);
   } else if (typeof only === "object" && only !== null && !Array.isArray(only) && (only as EachNode).kind === "each") {
     inner = renderEach(only as EachNode, owner, ctx, row);
@@ -473,17 +522,8 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   if (options.key !== undefined) attrs.set("data-key", options.key);   // 行の根の要素だけ
   if (options.stanza) attrs.set("data-stanza", options.stanza);
   for (const [name, value] of options.extra ?? []) attrs.set(name, value);
-  if (options.isRoot) {
-    for (const [name, value] of ctx.rootAttrs) attrs.set(name, value);
-    if (ctx.rootVars.size) attrs.set("style", [...ctx.rootVars].map(([k, v]) => `${k}: ${v}`).join("; "));
-  }
-
-  const open = `<${node.tag}${[...attrs].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`)).join("")}>`;
-  if (VOID.has(node.tag)) {
-    if (node.children.length) throw new Error(`${owner.id}: <${node.tag}> は子を持てません`);
-    return open;
-  }
-  return `${open}${inner}</${node.tag}>`;
+  if (VOID.has(node.tag) && node.children.length) throw new Error(`${owner.id}: <${node.tag}> は子を持てません`);
+  return elementNode(node.tag, attrs, VOID.has(node.tag) ? [] : inner);
 }
 
 /**

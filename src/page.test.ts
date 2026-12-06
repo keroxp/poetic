@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { ActionRef, collectDefs, css, defOf, html, Mount, page, stanza, type PropsHandle, type StanzaComponent } from "./define.ts";
 import { oneOf, Channel } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
-import { renderPage, renderStanza, type Rendered } from "./render.ts";
+import { renderPage, renderStanza, toHTML, type Rendered } from "./render.ts";
 
 /** ページの置き場所:静的な HTML の #app にまとめて置く */
 const doc = (...children: unknown[]) => jsx(Mount, { target: "#app", children });
 /** 置き場所に描いたマークアップ */
-const markup = (rendered: Rendered) => rendered.mounts.map(m => m.html).join("");
+const markup = (rendered: Rendered) => rendered.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ置いたページを描く */
 const place = (S: unknown) => markup(renderPage(page(() => ({ view: html(doc(jsx(S, {}))) }))));
 
@@ -38,7 +38,7 @@ test("<html> は書けない。ページの view は <Mount target> だけで、
 test("置き場所ごとにマークアップを作る。ページが持つ要素も置ける", () => {
   const A = stanza(() => ({ view: html(jsx("aside", {})) }));
   const r = renderPage(page(() => ({ view: html([jsx(Mount, { target: "#side", children: jsx(A, {}) }), jsx(Mount, { target: "main", children: jsx("p", { children: "本文" }) })]) })));
-  assert.deepEqual(r.mounts, [{ target: "#side", html: '<aside data-stanza="1"></aside>' }, { target: "main", html: "<p>本文</p>" }]);
+  assert.deepEqual(r.mounts.map(m => [m.target, toHTML(m.nodes)]), [["#side", '<aside data-stanza="1"></aside>'], ["main", "<p>本文</p>"]]);
 });
 
 test("mount のテンプレート:置き場所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
@@ -50,7 +50,7 @@ test("mount のテンプレート:置き場所の値なしで 1 回だけ描き�
   collectDefs(defOf(Title), ids);
   assert.equal(defOf(Title).id, "1");
   const r = renderStanza(defOf(Title));
-  assert.equal(r.mounts[0]!.html, '<h1 data-stanza="1"><b data-bind="#text:n.text"></b><i data-bind="#text:0.n">3</i></h1>');
+  assert.equal(toHTML(r.mounts[0]!.nodes), '<h1 data-stanza="1"><b data-bind="#text:n.text"></b><i data-bind="#text:0.n">3</i></h1>');
   assert.match(r.css, /@scope \(\[data-stanza="1"\]\)/);
   assert.throws(() => renderStanza(defOf(page(() => ({})))), /mount できるのはスタンザ/);
 });
