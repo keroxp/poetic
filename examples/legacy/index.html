@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>既存のコードに足す — Poetic</title>
+  <link rel="stylesheet" href="/examples/shared.css">
+  <style>
+    main { max-width: 640px; padding: 12px 16px; display: grid; gap: 12px; }
+    .legacy { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 8px; }
+    .log { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="sample-header">
+    <h1>既存のコードに足す:mount</h1>
+    <p>ページを書かずに、既存の命令的なコードから、要素 1 つにスタンザを置く。<a href="/index.html">一覧へ</a></p>
+  </header>
+  <main>
+    <!-- 既存のコードが持つ部分(命令的に書き換える) -->
+    <section class="legacy">
+      <p>既存のコード:<b id="count">0</b> 件の入力</p>
+      <input id="input" placeholder="何か入力して Enter">
+    </section>
+    <!-- ここにだけスタンザを置く -->
+    <div id="summary"></div>
+    <div id="summary-2"></div>
+    <p class="log">上の欄は素の DOM のコード、下の 2 つは同じスタンザを mount したもの(テンプレートは 1 回だけ作る)。値は store の get / subscribe で渡し、操作は関数で渡す。</p>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

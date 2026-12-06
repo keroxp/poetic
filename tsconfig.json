@@ -29,12 +29,6 @@
       ],
       "poetic/jsx-dev-runtime": [
         "./src/jsx-dev-runtime.ts"
-      ],
-      "poetic/runtime": [
-        "./src/runtime.ts"
-      ],
-      "poetic/render": [
-        "./src/render.ts"
       ]
     }
   },

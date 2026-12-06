@@ -4,7 +4,7 @@ const URL_ATTRIBUTES = new Set([
 ]);
 const URL_BASE = "https://stanza.invalid/";
 
-function allowedURL(text: string, allowContact: boolean, allowImageData: boolean): boolean {
+export function allowedURL(text: string, allowContact: boolean, allowImageData: boolean): boolean {
   let url: URL;
   try {
     url = new URL(text, URL_BASE);

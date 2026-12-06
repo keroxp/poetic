@@ -1,11 +1,15 @@
 /// <reference types="vite/client" />
-// ブラウザでの実体。ビルドした HTML の data-stanza から定義を引き、インスタンスを作る。
-// DOM は作らない。書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
+// ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
+// - boot(page):文書に 1 つのページ(シングルトン)。<html> を根にし、view の <Mount target> にスタンザを置く
+// - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
+// 要素は定義ごとに 1 回だけ createElement で作り(render.ts の toDOM)、インスタンスは cloneNode で複製して置く。HTML は解析しない。
+// その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, collectDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type Root, type RefMarker, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
+import { renderPage, renderStanza, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
   def: Def;
@@ -34,20 +38,137 @@ interface Instance {
 
 const instances = new WeakMap<Element, Instance>();
 
-/** ページから辿った定義(ID → 定義)。起動時に、ビルドと同じ順で ID を振って作る。 */
-let defs = new Map<string, Def>();
+/** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
+const defs = new Map<string, Def>();
+/** 文書全体の後片付け(イベントの委譲、見張り) */
+const app = new AbortController();
+let booted = false;
+let watching = false;
 
+function ensureWatch() {
+  if (watching || !import.meta.env.DEV) return;
+  watching = true;
+  watch(app.signal);
+}
+
+/** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
+const sheets = new Map<string, CSSStyleSheet>();
+
+/** 描いた結果の、テンプレートと CSS を文書に入れる(定義ごとに 1 回) */
+function install(rendered: Rendered) {
+  for (const [id, node] of rendered.templates) {
+    if (stanzaTemplates.has(id) || document.querySelector(`template[data-stanza-template="${CSS.escape(id)}"]`)) continue;
+    const template = document.createElement("template");
+    template.setAttribute("data-stanza-template", id);
+    template.content.append(toDOM([node]));
+    document.head.append(template);
+    listenFor(template.content);
+  }
+  for (const { id, css } of rendered.styles) {
+    let sheet = sheets.get(id);
+    if (!sheet) {
+      sheet = new CSSStyleSheet();
+      sheets.set(id, sheet);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } else if ((sheet as CSSStyleSheet & { source?: string }).source === css) continue;
+    sheet.replaceSync(css);
+    (sheet as CSSStyleSheet & { source?: string }).source = css;
+  }
+}
+
+/**
+ * ページ(シングルトン)を起動する。<html> を根にし、チャネルを書き、view の <Mount target> にスタンザを置く。
+ * 文書に 1 回だけ呼べる。
+ */
 export function boot(page: Root) {
   const def = defOf(page, false);
   if (def.kind !== "page") throw new Error("page(…) で作ったページではありません");
-  defs = collectDefs(def);
-  const app = new AbortController();
+  if (booted) throw new Error("ページは文書に 1 つです。boot は 1 回だけ呼べます");
+  booted = true;
+  ensureWatch();
+  const rendered = renderPage(page, defs);
+  install(rendered);
   const root = document.documentElement;
-  if (root.dataset.stanza !== def.id) throw new Error(`この HTML は ${def.id} から作られていません`);
-  if (import.meta.env.DEV) watch(app.signal);
-  start(def, root, app.signal, undefined);
-  delegate(app.signal);
-  return { stop: () => app.abort() };
+  for (const { target, nodes } of rendered.mounts) {
+    const found = document.querySelectorAll(target);
+    if (found.length !== 1) throw new Error(`${def.id}: Mount の target「${target}」に当たる要素が ${found.length} 個あります(1 つにします)`);
+    const fragment = toDOM(nodes);
+    listenFor(fragment);
+    found[0]!.append(fragment);
+  }
+  root.setAttribute("data-stanza", def.id);
+  const own = new AbortController();
+  start(def, root, AbortSignal.any([app.signal, own.signal]), undefined);
+  return { stop: () => own.abort() };
+}
+
+/** 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形) */
+export interface LiveValue<T> {
+  get(): T;
+  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): () => void;
+}
+/** mount の props。関数はそのまま、値は定数か、変わる値(LiveValue) */
+export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | LiveValue<N[K]> };
+export interface MountOptions<N> {
+  props?: MountProps<N>;
+  /** 中断したら外す */
+  signal?: AbortSignal;
+}
+export interface Mounted {
+  /** 置いたスタンザの根の要素 */
+  readonly element: Element;
+  /** 止めて、DOM から外す */
+  stop(): void;
+}
+
+const isLive = (value: unknown): value is LiveValue<unknown> =>
+  typeof value === "object" && value !== null && typeof (value as LiveValue<unknown>).get === "function" && typeof (value as LiveValue<unknown>).subscribe === "function";
+
+/** 定義ごとの mount のテンプレート(1 回だけ作る) */
+const mountTemplates = new Map<Def, DocumentFragment>();
+
+/**
+ * 既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
+ * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
+ */
+export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N> = {}): Mounted {
+  const def = defOf(stanza, false);
+  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです");
+  ensureWatch();
+  collectDefs(def, defs);
+  let template = mountTemplates.get(def);
+  if (!template) {
+    const rendered = renderStanza(def);
+    install(rendered);
+    template = toDOM(rendered.mounts[0]!.nodes);
+    listenFor(template);
+    mountTemplates.set(def, template);
+  }
+  const root = (template.firstElementChild!.cloneNode(true)) as Element;
+  element.append(root);
+
+  const own = new AbortController();
+  const signal = AbortSignal.any([app.signal, own.signal, ...(options.signal ? [options.signal] : [])]);
+  const props = (options.props ?? {}) as Record<string, unknown>;
+  let inst: Instance | undefined;
+  let deps: Record<string, unknown> | undefined;
+  if (def.needs) {
+    deps = {};
+    for (const [name, value] of Object.entries(props)) {
+      if (isLive(value)) {
+        Object.defineProperty(deps, name, { enumerable: true, get: () => value.get() });
+        value.subscribe(() => { if (inst) update(inst); }, { signal });
+      } else {
+        deps[name] = value;
+      }
+    }
+    Object.freeze(deps);
+  } else if (Object.keys(props).length) {
+    throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
+  }
+  inst = start(def, root, signal, deps);
+  signal.addEventListener("abort", () => root.remove(), { once: true });
+  return { element: root, stop: () => own.abort() };
 }
 
 interface StateCell<S> extends StateView<S> {
@@ -135,13 +256,14 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
+  inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
   // 1. 子を動かす。一覧の行のスタンザは描画時に動かす。
   for (const el of ownedStanzas(root)) {
-    if (el.hasAttribute("data-key") || inst.children.has(el)) continue;
+    if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);
     inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
   }
@@ -195,6 +317,49 @@ function updateIfChanged(child: Instance) {
   update(child);
 }
 
+/**
+ * useTask の実行。状態(TaskStatus)を書き、終わったら done / fail の操作を呼ぶ。
+ * replace は前の実行を中断して結果を捨て、queue は前が終わるのを待ち、drop は実行中なら呼び出しを捨てる。
+ */
+function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown) => Promise<void> {
+  const cell = inst.states[task.state]!;
+  let running = 0;          // 実行中の数(queue で待っているものを含む)
+  let latest = 0;           // 最後に始めた実行の番号(replace で古い結果を捨てる)
+  let current: AbortController | undefined;
+  let tail: Promise<void> = Promise.resolve();
+  const set = (next: { pending: boolean; error: string | null }) => {
+    const prev = cell.get() as { pending: boolean; error: string | null };
+    if (prev.pending !== next.pending || prev.error !== next.error) cell.set(next);
+  };
+  const once = async (arg: unknown, id: number) => {
+    const controller = new AbortController();
+    if (task.mode === "replace") { current?.abort(); current = controller; }
+    const signal = AbortSignal.any([inst.signal, controller.signal]);
+    let result: unknown, failure: unknown, failed = false;
+    try { result = await task.fn(arg, { signal }); } catch (error) { failure = error; failed = true; }
+    running--;
+    const stale = inst.signal.aborted || signal.aborted || (task.mode === "replace" && id !== latest);
+    if (stale) { if (!inst.signal.aborted && running === 0) set({ pending: false, error: (cell.get() as { error: string | null }).error }); return; }
+    if (failed) {
+      const message = failure instanceof Error ? failure.message : String(failure);
+      set({ pending: running > 0, error: message });
+      if (task.fail) operation(inst, task.fail)(message);
+    } else {
+      set({ pending: running > 0, error: null });
+      if (task.done) operation(inst, task.done)(result);
+    }
+  };
+  return (arg?: unknown) => {
+    if (inst.signal.aborted) return Promise.resolve();
+    if (task.mode === "drop" && running > 0) return Promise.resolve();
+    const id = ++latest;
+    running++;
+    set({ pending: true, error: (cell.get() as { error: string | null }).error });
+    if (task.mode === "queue") { tail = tail.then(() => once(arg, id)); return tail; }
+    return once(arg, id);
+  };
+}
+
 /** 操作の名前から関数を引く。@ で始まるなら、置き場所で受け取った依存の関数。 */
 function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
@@ -216,7 +381,7 @@ function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | und
   for (const [name, need] of Object.entries(spec)) {
     if (need.action !== undefined || need.need !== undefined) {
       const action = operation(inst, need.action ?? `@${need.need}`);
-      deps[name] = need.arg ? () => action(valueAt(inst, el, need.arg!)) : action;
+      deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;
     } else if (need.bind !== undefined) {
@@ -252,6 +417,11 @@ function useIn(inst: Instance, handle: unknown): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
+    case "task": {
+      const cell = inst.states[inst.def.tasks[info.index]!.state]!;
+      const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
+      return Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }) as never;
+    }
     case "derive": {
       const cell = inst.derived[info.index]!;
       return Object.freeze({
@@ -612,6 +782,15 @@ function valueAt(inst: Instance, el: Element, path: string): unknown {
   return applyTest(parsed, rawValueAt(inst, el, parsed.source, parsed.key, path));
 }
 
+/** 操作の引数の値。束縛の場所か、名前付きの値(argPath が "%7B" で始めて書いたもの) */
+function argValue(inst: Instance, el: Element, text: string): unknown {
+  if (!text.startsWith("%7B")) return valueAt(inst, el, text);
+  const spec = JSON.parse(decodeURIComponent(text)) as Record<string, { b?: string; v?: unknown }>;
+  const value: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(spec)) value[key] = entry.b !== undefined ? valueAt(inst, el, entry.b) : entry.v;
+  return value;
+}
+
 function rawValueAt(inst: Instance, el: Element, source: string, key: string | undefined, path: string): unknown {
   if (source === "n" && key !== undefined) {
     const dot = key.indexOf(".");
@@ -676,18 +855,23 @@ function render(inst: Instance) {
 /** focus の束縛の、前の値。 */
 const focused = new WeakMap<Element, boolean>();
 
-/** data-on の操作を、document に付けた 1 つのリスナーで配る。 */
-function delegate(signal: AbortSignal) {
+/** data-on の操作を、document に付けた 1 つのリスナーで配る。イベントの種類ごとに 1 回だけ付ける */
+const listening = new Set<string>();
+
+/** source(とその中のテンプレート)にある data-on のイベントの種類に、まだなら委譲のリスナーを付ける */
+function listenFor(source: Document | DocumentFragment | Element) {
   const types = new Set<string>();
-  // テンプレートの中も(入れ子のテンプレートまで)見る。最初は行も条件の要素も 1 つもないことがある
-  const scan = (source: Document | DocumentFragment) => {
-    for (const el of source.querySelectorAll("[data-on]")) {
+  const scan = (from: Document | DocumentFragment | Element) => {
+    const all = from instanceof Element && from.hasAttribute("data-on") ? [from, ...from.querySelectorAll("[data-on]")] : [...from.querySelectorAll("[data-on]")];
+    for (const el of all) {
       for (const entry of el.getAttribute("data-on")!.split(" ")) types.add(entry.split(":")[0]!);
     }
-    for (const template of source.querySelectorAll("template")) scan(template.content);
+    for (const template of from.querySelectorAll("template")) scan((template as HTMLTemplateElement).content);
   };
-  scan(document);
+  scan(source);
   for (const type of types) {
+    if (listening.has(type)) continue;
+    listening.add(type);
     // 泡立たないイベント(focus、blur、mouseenter など)は、document まで上がってこないので捕獲で受ける
     const capture = NON_BUBBLING.has(type);
     document.addEventListener(type, event => {
@@ -701,11 +885,11 @@ function delegate(signal: AbortSignal) {
         const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
         const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
         const action = operation(inst, name);
-        if (arg) action(valueAt(inst, el, arg));
+        if (arg) action(argValue(inst, el, arg));
         else action();
         return;
       }
-    }, { signal, capture });
+    }, { signal: app.signal, capture });
   }
 }
 
@@ -755,7 +939,10 @@ function report(records: MutationRecord[]) {
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
-    const id = target.closest("[data-stanza]")?.getAttribute("data-stanza") ?? "(スタンザの外)";
+    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ページの根(<html>)が持つのは属性だけ
+    const host = target.closest("[data-stanza]");
+    if (!host || (host === document.documentElement && !(record.type === "attributes" && target === host))) continue;
+    const id = host.getAttribute("data-stanza")!;
     violations[id] = (violations[id] ?? 0) + 1;
     const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
     console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);

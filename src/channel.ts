@@ -3,6 +3,7 @@
 // 書くのはページの定義の channels 欄:`channels: [layout.from(state, st => ({ … }))]`。
 
 import type { StateHandle } from "./define.ts";
+import { allowedURL } from "./attr.ts";
 
 /** 属性に書く値の範囲(セレクタ `is()` で読む)。 */
 export interface AttrDomain<T> {
@@ -47,16 +48,166 @@ export function oneOf<const V extends string>(values: readonly V[], options: { d
   };
 }
 
-/** 数値を px の CSS 変数にする。範囲外の値は丸めて範囲に収める。 */
-export function px(options: { min: number; max: number; default: number }): VarDomain<number> {
+// ---- CSS 変数の種類 ----
+// どれも値を検査してから CSS の値の文字列にする。CSS 変数はビルド時には <html> の style 属性に、実行中は
+// style.setProperty で書くので、範囲外や形の崩れた値(「;」や「}」を含むものなど)は例外にして書かない。
+
+function finite(kind: string, value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new TypeError(`${kind} に数値以外が渡されました: ${String(value)}`);
+  return value;
+}
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+/** 浮動小数の誤差を落とした、CSS の数値の文字列 */
+const numberText = (value: number) => { const n = Number(value.toFixed(6)); return Object.is(n, -0) ? "0" : String(n); };
+
+interface Range { min: number; max: number; default: number }
+
+/** 単位のない数値(`flex-grow`、`opacity`、`line-height`、`font-weight`、`z-index` など)。範囲外は丸めて収める。`integer` なら整数に丸める */
+export function num(options: Range & { integer?: boolean }): VarDomain<number> {
   return {
     target: "var",
     default: options.default,
     format(value) {
-      if (typeof value !== "number" || !Number.isFinite(value)) throw new TypeError(`px に数値以外が渡されました: ${String(value)}`);
-      return `${Math.min(options.max, Math.max(options.min, Math.round(value)))}px`;
+      const n = clamp(finite("num", value), options.min, options.max);
+      return numberText(options.integer ? Math.round(n) : n);
     },
   };
+}
+
+/** CSS の単位。 */
+export type CssUnit =
+  | "px" | "em" | "rem" | "ex" | "ch" | "cap" | "ic" | "lh" | "rlh"
+  | "vw" | "vh" | "vmin" | "vmax" | "svw" | "svh" | "lvw" | "lvh" | "dvw" | "dvh"
+  | "cqw" | "cqh" | "cqi" | "cqb" | "cqmin" | "cqmax"
+  | "cm" | "mm" | "q" | "in" | "pt" | "pc"
+  | "%" | "fr"
+  | "deg" | "rad" | "grad" | "turn"
+  | "s" | "ms"
+  | "dpi" | "dpcm" | "dppx" | "x";
+const UNITS = new Set<string>(["px", "em", "rem", "ex", "ch", "cap", "ic", "lh", "rlh", "vw", "vh", "vmin", "vmax", "svw", "svh", "lvw", "lvh", "dvw", "dvh", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax", "cm", "mm", "q", "in", "pt", "pc", "%", "fr", "deg", "rad", "grad", "turn", "s", "ms", "dpi", "dpcm", "dppx", "x"]);
+
+/** 数値に単位を付けた CSS 変数(`dimension("rem", …)`、`dimension("deg", …)`、`dimension("ms", …)`)。範囲外は丸めて収める */
+export function dimension(unit: CssUnit, options: Range): VarDomain<number> {
+  if (!UNITS.has(unit)) throw new TypeError(`dimension の単位ではありません: ${String(unit)}`);
+  return {
+    target: "var",
+    default: options.default,
+    format(value) {
+      return `${numberText(clamp(finite(`dimension(${unit})`, value), options.min, options.max))}${unit}`;
+    },
+  };
+}
+
+/** 数値を px の CSS 変数にする。範囲外の値は丸めて範囲に収める(整数に丸める)。 */
+export function px(options: Range): VarDomain<number> {
+  return {
+    target: "var",
+    default: options.default,
+    format(value) {
+      return `${Math.round(clamp(finite("px", value), options.min, options.max))}px`;
+    },
+  };
+}
+
+/** 百分率(`50` → `50%`)。 */
+export function percent(options: Range): VarDomain<number> {
+  return dimension("%", options);
+}
+
+const NAMED_COLORS = new Set(("aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor").split(" "));
+const COLOR_FUNCTIONS = new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color"]);
+const COLOR_SPACES = new Set(["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"]);
+const COLOR_NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(%|deg|rad|grad|turn)?$/i;
+
+/** 色の文字列として受け付けるか。#rgb〜#rrggbbaa、色の名前、rgb() / hsl() / hwb() / lab() / lch() / oklab() / oklch() / color()(中は数値と none だけ) */
+export function isColor(text: string): boolean {
+  const value = text.trim().toLowerCase();
+  if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(value)) return true;
+  if (NAMED_COLORS.has(value)) return true;
+  const fn = /^([a-z]+)\(([^()]*)\)$/.exec(value);
+  if (!fn || !COLOR_FUNCTIONS.has(fn[1]!)) return false;
+  const tokens = fn[2]!.split(/[\s,/]+/).filter(Boolean);
+  if (fn[1] === "color" && !COLOR_SPACES.has(tokens.shift() ?? "")) return false;
+  return tokens.length >= 3 && tokens.length <= 4 && tokens.every(t => t === "none" || COLOR_NUMBER.test(t));
+}
+
+/** 色(テーマの色など)。`#245cc5`、`rebeccapurple`、`oklch(70% 0.1 250)` などを受け付け、それ以外は例外 */
+export function color(options: { default: string }): VarDomain<string> {
+  const domain: VarDomain<string> = {
+    target: "var",
+    default: options.default,
+    format(value) {
+      if (typeof value !== "string" || !isColor(value)) throw new TypeError(`color に色ではない値が渡されました: ${String(value)}`);
+      return value.trim();
+    },
+  };
+  domain.format(options.default);
+  return domain;
+}
+
+/** CSS の文字列にする(引用符で囲み、\ と " と改行を逃がす)。制御文字は捨てる */
+function cssString(text: string): string {
+  return `"${text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/[\\"]/g, c => "\\" + c).replace(/\n/g, "\\a ")}"`;
+}
+
+const GENERIC_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "fangsong"]);
+
+/** 書体の並び(`["Hiragino Sans", "sans-serif"]` → `"Hiragino Sans", sans-serif`)。総称の書体名は引用符なし、ほかは文字列にする */
+export function fontFamily(options: { default: readonly string[] }): VarDomain<readonly string[]> {
+  const domain: VarDomain<readonly string[]> = {
+    target: "var",
+    default: options.default,
+    format(value) {
+      if (!Array.isArray(value) || value.length === 0 || value.some(v => typeof v !== "string" || !v.trim())) {
+        throw new TypeError(`fontFamily には書体名の配列を渡します: ${String(value)}`);
+      }
+      return value.map(v => GENERIC_FAMILIES.has(v.trim().toLowerCase()) ? v.trim().toLowerCase() : cssString(v.trim())).join(", ");
+    },
+  };
+  domain.format(options.default);
+  return domain;
+}
+
+/** 決まった語のどれか(`keyword(["solid", "dashed"], …)`)を CSS 変数に書く。属性に書く oneOf と違い、var() で値として読む */
+export function keyword<const V extends string>(values: readonly V[], options: { default: V }): VarDomain<V> {
+  for (const v of values) if (!/^-?[a-z][a-z0-9-]*$/i.test(v)) throw new TypeError(`keyword の候補は CSS の識別子にします: ${v}`);
+  return {
+    target: "var",
+    default: options.default,
+    format(value) {
+      if (!values.includes(value)) throw new TypeError(`keyword の候補にない値です: ${String(value)}`);
+      return value;
+    },
+  };
+}
+
+/** 文字列(`content` などで読む)。CSS の文字列として引用符で囲む。`maxLength` を超えたら例外 */
+export function text(options: { default: string; maxLength?: number }): VarDomain<string> {
+  const max = options.maxLength ?? 1000;
+  return {
+    target: "var",
+    default: options.default,
+    format(value) {
+      if (typeof value !== "string") throw new TypeError(`text に文字列以外が渡されました: ${String(value)}`);
+      if (value.length > max) throw new TypeError(`text が長すぎます(${value.length} > ${max})`);
+      return cssString(value);
+    },
+  };
+}
+
+/** 画像の URL(`background-image` などで読む)。`url("…")`、null なら `none`。URL は <img src> と同じ規則(相対、http(s)、画像の data:)で、それ以外は例外 */
+export function image(options: { default: string | null }): VarDomain<string | null> {
+  const domain: VarDomain<string | null> = {
+    target: "var",
+    default: options.default,
+    format(value) {
+      if (value === null) return "none";
+      if (typeof value !== "string" || !allowedURL(value, false, true)) throw new TypeError(`image に使えない URL です: ${String(value)}`);
+      return `url(${cssString(value)})`;
+    },
+  };
+  domain.format(options.default);
+  return domain;
 }
 
 /** チャネルへの書き込み:ページの状態と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */

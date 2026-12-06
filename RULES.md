@@ -1,6 +1,6 @@
 # Poetic の書き方
 
-Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つの TSX にまとめて書く。定義関数が `{ view, style, connect }` を返し、ビルドがそれを HTML と CSS に描く。Vite のプラグインは構文を書き換えない(JSX は TypeScript の標準の変換で動く)。ブラウザで動くのは、ビルドした静的な HTML と、状態を data-* 属性と CSS 変数に書き込む小さな JS だけである。
+Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つの TSX にまとめて書く。定義関数が `{ view, style, connect }` を返し、ランタイムがブラウザで**定義ごとに 1 回だけ**テンプレートと CSS に描く。インスタンスはテンプレートを複製して置き、その後は状態を data-* 属性と CSS 変数に書き込むだけである。文書は静的な `index.html` のままで、ページ(文書に 1 つのシングルトン)が `<Mount target>` で、既存のコードが `mount()` で、その要素にスタンザを足していく。Vite のプラグインは構文を書き換えず、ビルド時の評価もしない(JSX は TypeScript の標準の変換で動く)。
 
 この文書は、スタンザを書く人のための規則をまとめたもの。ライブラリは `src/`(`import … from "poetic"`)。
 
@@ -8,7 +8,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 
 ## 1. 守るべき不変条件
 
-1. **JS は DOM の構造を作らない。**構造はすべて `view` に書き、ビルドで静的な HTML になる。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
+1. **JS は DOM の構造を作らない。**構造はすべて `view` に書き、ランタイムが定義ごとに 1 回だけテンプレートにする。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
 2. **表示は状態だけで決まる。**状態はスタンザの中(`useState`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
 3. **見た目は CSS が決める。**JS は `style` を直接書かない。状態はチャネル(data-* と CSS 変数)を通して CSS に渡す。
 4. **DOM を書くのはランタイムだけ。**属性・テキスト・構造・スタイルは、状態からランタイムが描く。`connect` が要素に対してしてよいのは、聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、`<dialog>` の開閉、ポインタの捕捉)を動かすことだけ。`use(refs)` が生の要素ではなく取っ手を返すのはこのため(8 章)。開発中は、描き直し以外の DOM の変化をランタイムが見つけて知らせる。
@@ -22,9 +22,10 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 | `xxx-model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
 | `xxx.channel.ts` | ページやスタンザの CSS が共有するチャネルの定義 |
 | `xxx.stanza.tsx` | スタンザ。1 ファイルに複数置いてよい |
-| `index.page.tsx` | ページ。`index.html` と起動処理の代わり。`export default page(…)` |
+| `index.html` | 静的な HTML。見出しや説明など振る舞いのない部分は手で書き、スタンザの置き場所(`<div id="…">`)を用意する。`<html>` は JSX に書かない |
+| `index.page.tsx` | ページ(文書に 1 つのシングルトン)。`export default page(…)`。`index.html` の `<script type="module">` で `boot(page)` する。ページを書かずに `mount()` だけでもよい(9 章) |
 
-ファイルの最上位に置いてよいのは、import、チャネルの定義、スタンザの定義、純粋な補助関数だけ。最上位で DOM、`window`、`localStorage` に触ってはいけない(ビルド時に Node で評価されるため)。
+ファイルの最上位に置いてよいのは、import、チャネルの定義、スタンザの定義、純粋な補助関数だけ。最上位で DOM、`window`、`localStorage` に触ってはいけない(定義関数が動く前に副作用が起きると、置く順番や既存のコードとの関係が読めなくなるため)。
 
 ---
 
@@ -60,10 +61,10 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 - `.stanza.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は第 1 引数で道具(`useState`、`useRef`、`useEach`、`useDerive`)を受け取り、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、第 2 引数を `props: Props<…>` とする。受け取るものがなければ書かない(道具も要らなければ引数なし、props だけなら `(_, props: Props<…>)`)。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ページはこれに `channels` を加えられる(7 章)。ほかの欄を返すと例外になる。
-- **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からビルドが HTML を描き、ブラウザが置き場所を辿る。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
-- スタンザの ID は、ページから辿った順にランタイムが振る(ビルドとブラウザで同じ順になる)。ID を自分で書かない。ID を localStorage のキーなどに使わない。
+- **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
+- スタンザの ID は、`boot` と `mount` で出会った順にランタイムが振る。ID を自分で書かない。ID を localStorage のキーなどに使わない。
 - **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `view` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
-- 定義関数はビルドでもブラウザでも同じように動く。同期関数にし、道具は return する前に呼ぶ(return した後に呼ぶと例外)。
+- 定義関数は同期関数にし、道具は return する前に呼ぶ(return した後に呼ぶと例外)。
 
 ---
 
@@ -83,6 +84,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `props` | `stanza((_, props: Props<{ title: string }>) => …)` | 定義関数の第 2 引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
+| `useTask` | `const save = useTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 
 返す欄:
@@ -94,13 +96,40 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 | `connect` | `connect: ({ use, signal, unsafeElement }) => { … }` | ブラウザでの命令的な処理(8 章) |
 | `channels` | `channels: [layout.from(state, st => ({ … }))]` | ページだけ。ページの状態を共有チャネルに写す(7 章) |
 
-書く順序:ハンドル(`useState` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
+書く順序:ハンドル(`useState` → `useTask` → `useDerive` → `useRef` → `useEach`)→ `return { view, style, connect }`。
+
+### 4.3 非同期の操作:`useTask`
+
+アクションは純粋な同期関数のままにし、保存・読み込み・IPC などの非同期の処理は `useTask` で宣言する。結果は `done` のアクションで状態に入れる。
+
+```tsx
+const [state, actions] = useState({ doc: null as Doc | null }, { loaded: (st, doc: Doc) => ({ ...st, doc }) });
+const load = useTask(async (id: string, { signal }) => fetchDoc(id, signal), { mode: "replace", done: actions.loaded });
+
+view: html(
+  <>
+    <button type="button" onClick={load.run.with(row.bind.id)}>開く</button>
+    <p hidden={load.bind.pending.not()}>読み込み中…</p>
+    <p hidden={load.bind.error.is(null)}>{load.bind.error}</p>
+  </>
+),
+```
+
+- `fn(arg, { signal })` は非同期の処理だけを書く。状態は書かない(読めもしない)。必要な値は引数で渡す(`save.run.with({ id: state.bind.id, text: state.bind.text })`)。
+- `done` に成功したときの結果を、`fail` に失敗の知らせ(文字列)を受け取る操作を渡す。自分のアクションか、受け取った関数(`.with` なし)。
+- `task.bind.pending`(実行中か)と `task.bind.error`(最後の失敗の知らせ、成功したら `null`)を束縛で読む。
+- 実行中にもう一度呼ばれたとき(`mode`、既定は `replace`):
+  - `replace`:前の実行の `signal` を中断し、結果を捨てて新しく始める。検索や文書の読み込み。
+  - `queue`:前の実行が終わってから順に行う。保存。
+  - `drop`:新しい呼び出しを捨てる。二重送信の防止。
+- スタンザが外れたら `signal` が中断され、結果は捨てられる。
+- `connect` では `use(task)` で `run(arg)`(終わったら解決する Promise)、`get`、`subscribe` を受け取る。
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
 - **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `useState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`useState({ recording: false }, { start: () => ({ recording: true }) })`)。
 
-### 4.3 ハンドルの 2 つの顔
+### 4.4 ハンドルの 2 つの顔
 
 ハンドルは、定義関数の中では**宣言**として、`use` した後は**実体**として使う。
 
@@ -120,9 +149,10 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 
 - JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`tabindex`、`aria-*`)。
 - 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
-- `href`、`src`、`action` などの URL 属性は、ビルド時も実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
+- `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
-- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。`.with` に渡せる引数は 1 つだけなので、引数の組み合わせで振る舞いが変わる操作(`open(id, { pin })`)は、操作を分ける(`open` と `openPinned`)。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
+- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + 大文字始まり(`onClick`、`onDblClick`、`onKeyDown`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
 - **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
 - **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。`x.bind.kind.is("doc")` で等しいか、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `useDerive` で値にする。
@@ -132,7 +162,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
   - **`{state.bind.open && <ul>…</ul>}` や三項演算子で書いてはいけない。**束縛はオブジェクトなので常に真になり、型でも実行時でも止まらずに、いつも置かれる。
   - 外すと、中のスタンザのインスタンスは捨てられる。置き直すと初期状態から。
   - 見せる/隠すだけなら、CSS か `hidden={…}` で書く(DOM と状態が残る)。
-- **テキストの束縛**:`<span>{state.bind.x}</span>`。束縛は**要素のただ 1 つの子**にする(他のテキストや要素と並べるとビルドエラー)。
+- **テキストの束縛**:`<span>{state.bind.x}</span>`。束縛は**要素のただ 1 つの子**にする(他のテキストや要素と並べると描画エラー)。
 - **一覧**:`useEach` で宣言し、`<ul>{rows.map(row => <li>…</li>)}</ul>` と書く。
   - `rows.map(…)` は要素のただ 1 つの子にする。行は根の要素を 1 つにする。
   - 行の中では `row.bind.x` で項目に束縛する。項目全体は `row.value` で束縛する。どちらもその `map` の中で使う。
@@ -143,7 +173,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
   - 行の中にも `ref={rename}` を書ける。行ごとにあるので、`use(rename)` ではなく `use(rows).ref(key, rename)` で引く(`use(rename)` は例外になる)。
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
-- **状態の初期値に、現在時刻や乱数を使わない。**初期値はビルドでも評価され、HTML に書き出される。時刻や乱数は `connect` で決めて操作の引数に渡す。
+- **状態の初期値に、現在時刻や乱数を使わない。**初期値は定義の時点で 1 回だけ評価され、テンプレートにも、すべてのインスタンスにも同じ値が入る。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `view` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件に使える。`connect` で `textContent` を書かない。
 - **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい。子に渡す値と操作は `props` に書く。子要素は、子が `<Slot />` を持つときに渡せる(8 章)。
@@ -168,16 +198,16 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
 
 ## 6. CSS(`style`)
 
-スタンザの `style` は、ビルドが `@scope` で包む。**自分の領域にだけ効き、子のスタンザの中身には効かない。**
+スタンザの `style` は、ランタイムが `@scope` で包む。**自分の領域にだけ効き、子のスタンザの中身には効かない。**
 
 ```css
 @scope ([data-stanza="<このスタンザの ID>"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) { /* 書いた CSS */ }
 ```
 
-- **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(ビルドエラー)。`:scope { … }` か `&.sidebar { … }` と書く。
+- **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(描画エラー)。`:scope { … }` か `&.sidebar { … }` と書く。
 - **自分の中の要素は、そのままクラスやタグで指す**(`.resizer`、`ul`)。クラス名は他のスタンザと衝突しない。
 - **子のスタンザの根の要素は、親が配置できる**(`grid-column`、`margin` など)。子の中身には届かない。親と子が子の根の要素に同じ詳細度で指定したら、子が勝つ。中身の見た目は子が決め、置き場所は親が決める。
-- **`html`、`body`、`:root` はスタンザの CSS で指せない**(ビルドエラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はページの `style` に書く。ページの `style` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
+- **`html`、`body`、`:root` はスタンザの CSS で指せない**(描画エラー)。文書全体の見た目(`body` の grid、ドラッグ中のカーソルなど)はページの `style` に書く。ページの `style` も同じように包まれ、ページの根(`<html>`)は `:scope` で指す。
 - **ページやスタンザの CSS でチャネルの状態を読むには `channel.is(key, value)` を使う。**単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
 
 ```css
@@ -194,9 +224,9 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 
 - **書いた側の CSS は、枠の中の中身に効く**(`.line b { … }`)。
 - **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
-- **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(ビルドが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
+- **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(ランタイムが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
 - 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
-- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きはビルドエラー)。ページの `style` は直書きしてよい。
+- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きは描画エラー)。ページの `style` は直書きしてよい。
 
 ```tsx
 stanza(({ useName }) => {
@@ -259,7 +289,22 @@ style: css`
 
 - `from` に渡すのはそのページの状態。写す関数はチャネルのキーをすべて返す。同じチャネルを `channels` に 2 回書くと例外。複数のページで同じチャネル定義を共有できる。
 - `channels` はページの欄で、スタンザの定義には書けない(型エラーで、実行時も例外)。
-- `bool` と `oneOf` は属性に、`px` は CSS 変数に写る。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
+- `bool` と `oneOf` は属性に写り、`is()` で読む。ほかは CSS 変数に写り、`var()` で読む。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
+- CSS 変数の種類。どれも値を検査してから書き、形の崩れた値は例外になる(`;` や `}` で宣言を抜けることはできない)。数値の種類は範囲外を丸めて収める。
+
+| 種類 | 状態の値 | CSS の値 | 使いどころ |
+|---|---|---|---|
+| `px({ min, max, default })` | 数値 | `12px`(整数に丸める) | 幅、間隔 |
+| `dimension(単位, { min, max, default })` | 数値 | `1.25rem`、`90deg`、`150ms`、`2fr` | 長さ、角度、時間、比。単位は CSS の単位(`CssUnit`) |
+| `percent({ min, max, default })` | 数値 | `50%` | 比率 |
+| `num({ min, max, default, integer? })` | 数値 | `0.3` | `flex-grow`、`opacity`、`line-height`、`font-weight` |
+| `color({ default })` | 文字列 | `#245cc5`、`oklch(70% 0.1 250)` | テーマの色。16 進、色の名前、`rgb()` / `hsl()` / `hwb()` / `lab()` / `lch()` / `oklab()` / `oklch()` / `color()`(中は数値と `none` だけ) |
+| `fontFamily({ default })` | 文字列の配列 | `"Hiragino Sans", sans-serif` | 書体。総称名は引用符なし、ほかは文字列にする |
+| `keyword(候補, { default })` | 候補のどれか | `dashed` | `border-style` など、語で決まる値を `var()` で読むとき(`oneOf` は属性に写り `is()` で読む) |
+| `text({ default, maxLength? })` | 文字列 | `"…"`(引用符で囲み、逃がす) | `content` |
+| `image({ default })` | URL か `null` | `url("…")` / `none` | 壁紙。URL は `<img src>` と同じ規則(相対、`http(s)`、画像の `data:`) |
+
+  テーマのように変数の名前が決まっているものは、チャネルに静的に宣言し、値を状態から渡す(`theme.from(state, st => st.theme)`)。`<style>` を注入しない。
 - CSS は `is(key, value)` で条件を読み、`var(key)` で長さを読む。キーと値の型、名前、既定値は共有定義から決まる。
 - 子の処理がページの値や操作を必要とするときは、置き場所の props で渡す。
 
@@ -321,9 +366,9 @@ return {
 };
 ```
 
-- `<Island />` は `<div data-island>` になる。中身はビルドで書かれず、空で始まる。
+- `<Island />` は `<div data-island>` になる。中身は描かれず、空で始まる。
 - **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作るなど)。島の外の要素は、これまでどおり書いてはいけない。
-- 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーかビルドエラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
+- 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーか描画エラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
 - **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`<div present={x}>…</div>`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`<Editor present={open} />`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
 - 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
@@ -361,9 +406,9 @@ export const Header = stanza((_, props: Props<{ title: string; close: () => void
 | 文字列、数、真偽値、`null` | その値、または自分の束縛(`title={row.bind.title}`、`fontSize={state.bind.fontSize}`、`props.bind.x`) | その値。束縛なら、値が変わったときに子も描き直す |
 | オブジェクト | 自分の束縛(`item={row.value}`、`doc={row.bind.doc}`、`doc={cur.bind.doc}`、`doc={props.bind.doc}`) | そのオブジェクト。子は `props.bind.doc.bind.title` と欄を束縛する |
 
-- 渡せるのはこの 4 種類。依存はビルドで `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
-- 他のスタンザが持つハンドルは渡せない(ビルドエラー)。
-- 定義関数が第 2 引数で `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すとビルドエラーになる。
+- 渡せるのはこの 4 種類。依存は描くときに `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
+- 他のスタンザが持つハンドルは渡せない(描画エラー)。
+- 定義関数が第 2 引数で `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すと描画エラーになる。
 - **受け取った値をマークアップで束縛する(props)**:`<span>{props.bind.title}</span>`、`<img src={props.bind.src} />`、オブジェクトなら欄まで下りて `{props.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(props).title` で今の値を読める(読むたびに親の値を引く)。
 - 受け取った値から計算するときは `useDerive(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
 - 条件(`<X present={x} />`)を付けても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
@@ -412,8 +457,8 @@ view: html(
 - **中身の持ち主は書いた側(置いた側)。**DOM の上では枠の中に入るが、中の束縛・イベント・一覧・ref・置いたスタンザは、すべて書いた側のもの。上の `state`、`actions`、`<Counter>` の依存は、置いた側のものである。React で children が書いた側の値を閉じ込めるのと同じ。
 - 枠は中身に何も渡さないし、中身から何も受け取らない。枠が中身に値を渡したくなったら、それは children ではなく依存(`props`)で受け取る子にする。
 - `<Slot />` は `<div data-slot data-slot-owner="置いた側の ID">` になる。書けるのは `class` だけ。中身の並べ方(`display: grid`、`gap`)は、枠がこの要素に書く。
-- `<Slot />` は 1 つのスタンザに 1 つだけ。**条件で出し入れする要素と一覧の行の中には置けない**(出し入れは、置いた側が中身に条件を書くか、枠を条件で置く)。置いたスタンザの children の中にも書けない(差し込み口を先へ渡せない)。どれもビルドエラー。
-- `<Slot />` のないスタンザに子要素を渡すとビルドエラー。`<Slot />` があって子要素を渡さなければ、空の差し込み口になる。
+- `<Slot />` は 1 つのスタンザに 1 つだけ。**条件で出し入れする要素と一覧の行の中には置けない**(出し入れは、置いた側が中身に条件を書くか、枠を条件で置く)。置いたスタンザの children の中にも書けない(差し込み口を先へ渡せない)。どれも描画エラー。
+- `<Slot />` のないスタンザに子要素を渡すと描画エラー。`<Slot />` があって子要素を渡さなければ、空の差し込み口になる。
 - children を渡したスタンザも条件つきで置ける(`<Card present={x}>…</Card>`)。外すと、中身に置いたスタンザも止まる。
 - 一覧の行のスタンザ(`rows.map(() => <X>…</X>)`)には子要素を渡せない。
 - 枠の中に枠を入れ子にしてよい。中身はどの深さでも書いた側のもの。
@@ -459,39 +504,73 @@ connect: ({ use, signal }) => {
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `useState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - 操作に行のキーが要るなら、`id={row.bind.id}` と渡し、子で `props.pick.with(props.bind.id)` と書く。置く側で `pick={actions.pick.with(row.bind.id)}` と引数を束縛してもよい。
 
-## 9. ページ
+## 9. ページと mount
+
+文書は静的な `index.html` のまま。スタンザは、ページ(シングルトン)の `<Mount target>` か、既存のコードの `mount()` で、その要素の中に足す。
+
+```html
+<!-- index.html -->
+<body>
+  <header>…手で書いた見出し…</header>
+  <aside id="side"></aside>
+  <main><div id="notes"></div></main>
+  <script type="module">
+    import { boot } from "poetic";
+    import page from "./index.page.tsx";
+    boot(page);
+  </script>
+</body>
+```
 
 ```tsx
 // index.page.tsx
-import { page, html, css } from "poetic";
-import { Header, Sidebar } from "./app.stanza.tsx";
+import { page, html, css, Mount } from "poetic";
+import { Sidebar, Notes } from "./app.stanza.tsx";
 
 export default page(({ useState }) => {
-  const [state, actions] = useState({ title: "…" }, { close: st => st });
-
+  const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
-      <html lang="ja">
-        <head>
-          <meta charset="UTF-8" />
-          <title>…</title>
-        </head>
-        <body>
-          <Header title={state.bind.title} close={actions.close} />
-          <Sidebar />
-        </body>
-      </html>
+      <>
+        <Mount target="#side"><Sidebar open={state.bind.open} toggle={actions.toggle} /></Mount>
+        <Mount target="#notes"><Notes /></Mount>
+      </>
     ),
     style: css`body { margin: 0; }`,
+    channels: [layout.from(state, st => ({ open: st.open }))],
   };
 });
 ```
 
-- ページは `index.page.tsx` で **`export default page(定義関数)`** と書く。定義関数はスタンザと同じ道具を第 1 引数で受け取り、`{ view, style, connect, channels }` を返す。props は受け取らない。
-- `page` の戻り値は `Root` 型で、`renderPage` と `boot` は `Root` しか受け取らない。スタンザ(`stanza(…)` の戻り値)は渡せない(型エラー)。
-- `view` の根は `<html>`。`<head>` を必ず書く(CSS とスクリプトはプラグインが差し込む)。スタンザの `view` が `<html>` を根にすると例外。
-- ページの依存はページ自身が用意し、子への値と操作は props で渡す。
-- 振る舞いのない部分(見出し、説明文)は、スタンザにせずページに直接書いてよい。
+- **ページは文書に 1 つ。**`export default page(定義関数)` と書き、`boot(page)` で起動する(2 回目は例外)。定義関数はスタンザと同じ道具を受け取り、`{ view, style, connect, channels }` を返す。props は受け取らない。
+- **ページの根は静的な `<html>`。**ページの `style` は `<html>` を根に包まれ(`body` の grid なども書ける)、`channels` は `<html>` の `data-*` と CSS 変数に書く。
+- **`view` には `<Mount target="CSS セレクタ">` だけを並べる**(書かなくてもよい)。target に当たる要素はちょうど 1 つ。中身(スタンザや要素)を描いて、その要素の中に足す。中身の持ち主はページで、置いたスタンザにはページの状態と操作を props で渡せる。
+- **`<html>` は JSX に書かない**(ページでもスタンザでも例外)。`<head>` や、振る舞いのない見出し・説明文は `index.html` に手で書く。
+- `page` の戻り値は `Root` 型で、`boot` と `renderPage` は `Root` しか受け取らない。
+
+### 既存のコードから置く:`mount`
+
+ページを書かずに、既存の命令的なコードから、要素 1 つにスタンザを置ける。全体を書き直さずに、少しずつ入れるための入口。
+
+```ts
+import { mount } from "poetic";
+import { Outline } from "./outline.stanza.tsx";
+
+const outline = mount(Outline, document.getElementById("outline")!, {
+  props: {
+    headings: headingStore,          // get と subscribe を持つ値(変わったら描き直す)
+    jump: (id: string) => editor.jump(id),
+    label: "目次",                    // 定数
+  },
+});
+outline.stop();                      // 止めて DOM から外す
+```
+
+- テンプレートと CSS は定義ごとに 1 回だけ作り、`mount` のたびに複製する。同じスタンザを何か所にも置ける。
+- テンプレートは `view` の木から `createElement` / `createElementNS` で直接作る(HTML の文字列を経ない)。文字列を解析しないので、Trusted Types のポリシーは要らない。CSP の `require-trusted-types-for 'script'` を付けても、ランタイムの描画は止まらない(止まるのは島への書き込みで、これは `setTrustedHTML` で渡す)。SVG と MathML の要素は名前空間付きで作る。
+- `props` には、関数、定数、変わる値(`{ get(), subscribe(listener, { signal }) }`、`StateView` と同じ形)を渡す。変わる値が知らせたら、そのインスタンスを描き直す。型はスタンザの `Props<…>` から決まる。
+- `element` は置いた側(既存のコード)のもの。スタンザはその中に根の要素を足すだけで、外は書かない。開発中の見張りも、スタンザの中だけを見る。
+- `signal` を渡すと、中断したときに外す。
 
 ---
 
@@ -505,10 +584,10 @@ localStorage への保存は、状態を持つスタンザの `connect` で行�
 
 ```bash
 npx tsc            # 型エラーがないこと
-npx vite build     # ビルドエラーがないこと
+npx vite build     # ビルドが通ること(静的な index.html を束ねる)
 npm test           # ライブラリのテスト
 ```
 
 - 開発サーバー(`npm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
 
-型エラーやビルドエラーを、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。
+型エラーや描画エラー(定義を初めて描くとき、`boot` / `mount` で投げる例外。テストでは `renderPage` / `renderStanza` で確かめる)を、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。

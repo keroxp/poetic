@@ -1,4 +1,4 @@
-import { page, html, css } from "poetic";
+import { page, html, css, Mount } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.stanza.tsx";
@@ -11,34 +11,26 @@ export default page(({ useState, useDerive }) => {
 
   return {
     view: html(
-      <html lang="ja">
-        <head>
-          <meta charset="UTF-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>サイドバー — Poetic</title>
-          <link rel="stylesheet" href="/examples/shared.css" />
-        </head>
-        <body>
-          <header class="sample-header">
-            <h1>サイドバー</h1>
-            <p>ページが開閉と幅を持ち、チャネルを通して CSS に渡します。<a href="/index.html">一覧へ</a></p>
-          </header>
-          <Sidebar
-            startResize={actions.startResize}
-            previewResize={actions.previewResize}
-            finishResize={actions.finishResize}
-            resetWidth={actions.resetWidth}
-            nudge={actions.nudge}
-          />
-          <main>
-            <h2 class="main-title">本文</h2>
-            <Toolbar open={layout.bind.open} toggle={actions.toggle} reset={actions.reset} />
-            <p>境界をドラッグすると幅が変わり、離すとその幅が保存されます。</p>
-            <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
-          </main>
-          <DomView />
-        </body>
-      </html>
+      <Mount target="body">
+        <header class="sample-header">
+          <h1>サイドバー</h1>
+          <p>ページが開閉と幅を持ち、チャネルを通して CSS に渡します。<a href="/index.html">一覧へ</a></p>
+        </header>
+        <Sidebar
+          startResize={actions.startResize}
+          previewResize={actions.previewResize}
+          finishResize={actions.finishResize}
+          resetWidth={actions.resetWidth}
+          nudge={actions.nudge}
+        />
+        <main>
+          <h2 class="main-title">本文</h2>
+          <Toolbar open={layout.bind.open} toggle={actions.toggle} reset={actions.reset} />
+          <p>境界をドラッグすると幅が変わり、離すとその幅が保存されます。</p>
+          <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
+        </main>
+        <DomView />
+      </Mount>
     ),
     style: css`
       body {
