@@ -18,23 +18,23 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 ## 使い方
 
 ```bash
-npm run serve
+pnpm run serve
 ```
 
 http://127.0.0.1:4310/ で例の一覧が開く。
 
 ```bash
-npm run build
+pnpm run build
 ```
 
-`dist/` に静的な HTML・CSS・JS を出力する。型検査は `npm run typecheck`、テストは `npm test`。
+`dist/` に静的な HTML・CSS・JS を出力する。型検査は `pnpm run typecheck`、テストは `pnpm test`。
 
 ## 別のプロジェクトで使う
 
 npm には公開していないので、GitHub から入れる。コミットを固定して入れる。
 
 ```bash
-npm install github:keroxp/poetic#<コミットの SHA>
+pnpm add github:keroxp/poetic#<コミットの SHA>
 ```
 
 パッケージは TypeScript のソースのまま(`exports` は `src/*.ts` を指す)なので、Vite のように .ts を変換するバンドラで使う。**Vite 8 以上が必要**(Vitest は Vite 8 の上で動くもの)。Vite 7 以前は JSX を esbuild で変換し、プラグインの JSX の設定が効かないので、プラグインが起動時に例外にする。

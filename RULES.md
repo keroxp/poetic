@@ -654,11 +654,11 @@ localStorage への保存は、状態を持つスタンザの `connect` で行�
 ## 11. 確かめ方
 
 ```bash
-npx tsc            # 型エラーがないこと
-npx vite build     # ビルドが通ること(静的な index.html を束ねる)
-npm test           # ライブラリのテスト
+pnpm exec tsc            # 型エラーがないこと
+pnpm exec vite build     # ビルドが通ること(静的な index.html を束ねる)
+pnpm test           # ライブラリのテスト
 ```
 
-- 開発サーバー(`npm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
+- 開発サーバー(`pnpm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
 
 型エラーや描画エラー(定義を初めて描くとき、`createRoot` / `mount` で投げる例外)を、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。
