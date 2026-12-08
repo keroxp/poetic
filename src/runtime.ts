@@ -81,7 +81,7 @@ function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
  */
 export function provideStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>, state: LiveValue<S>, actions: A): () => void {
   const own = new AbortController();
-  provide(store as StoreContract, { get: state.get, subscribe: state.subscribe as StoreEntry["subscribe"], actions: Object.freeze({ ...actions }) as StoreEntry["actions"], by: "provideStore", readers: new Set() }, AbortSignal.any([app.signal, own.signal]));
+  provide(store as StoreContract, { get: state.get, subscribe: adoptSubscribe(state) as StoreEntry["subscribe"], actions: Object.freeze({ ...actions }) as StoreEntry["actions"], by: "provideStore", readers: new Set() }, AbortSignal.any([app.signal, own.signal]));
   return () => own.abort();
 }
 
@@ -104,6 +104,14 @@ function ensureWatch() {
 /** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
 const sheets = new Map<string, CSSStyleSheet>();
 
+/**
+ * スタンザの CSS を入れるカスケードレイヤー。レイヤーの外にある導入先の CSS は、詳細度に関係なくスタンザに勝つ
+ * (スタンザの CSS は既定の見た目)。順序はランタイムが宣言しない。構築可能なシートは文書のシートより後ろに並ぶので、
+ * 導入先が宣言したレイヤー(Tailwind v4 など)にはスタンザが勝つ。位置を決めたい導入先は、自分の宣言に poetic を書く
+ * (@layer theme, base, poetic, components, utilities;)
+ */
+const LAYER = "poetic";
+
 /** 描いた結果の、テンプレートと CSS を文書に入れる(定義ごとに 1 回) */
 function install(rendered: Rendered) {
   for (const [id, node] of rendered.templates) {
@@ -114,7 +122,8 @@ function install(rendered: Rendered) {
     document.head.append(template);
     listenFor(template.content);
   }
-  for (const { id, css } of rendered.styles) {
+  for (const { id, css: scoped } of rendered.styles) {
+    const css = `@layer ${LAYER} {\n${scoped}\n}`;
     let sheet = sheets.get(id);
     if (!sheet) {
       sheet = new CSSStyleSheet();
@@ -192,10 +201,36 @@ export function createRoot(el: Element, App: FolioComponent): RootHandle {
   return { element: el, stop: () => own.abort() };
 }
 
-/** 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形) */
+/**
+ * 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形)。
+ * subscribe は options.signal の中断で外れるのが望ましい。解除関数を返せば、ランタイムが中断のときにそれも 1 回だけ呼ぶ
+ * (signal を見ないアダプタでも漏れない)。何も返さなくてもよい
+ */
 export interface LiveValue<T> {
   get(): T;
-  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): () => void;
+  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): (() => void) | void;
+}
+
+/**
+ * 外の subscribe を包む(source のメソッドとして呼ぶ)。戻り値が関数なら、signal の中断か、包んだ側の戻り値の呼び出しの、先に来たほうで 1 回だけ呼ぶ。
+ * signal を尊重するアダプタで二重に外れても、アダプタの解除関数は 1 回しか呼ばない。戻り値は常に関数
+ */
+function adoptSubscribe<T>(source: LiveValue<T>) {
+  return (listener: (value: T) => void, options?: { signal?: AbortSignal }): (() => void) => {
+    const result = source.subscribe(listener, options);
+    if (typeof result !== "function") return () => {};
+    const signal = options?.signal;
+    let done = false;
+    const off = () => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener("abort", off);
+      result();
+    };
+    if (signal?.aborted) off();
+    else signal?.addEventListener("abort", off, { once: true });
+    return off;
+  };
 }
 /** mount の props。関数はそのまま、値は定数か、変わる値(LiveValue) */
 export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | LiveValue<N[K]> };
@@ -204,6 +239,10 @@ export interface MountOptions<N> {
   /** 中断したら外す */
   signal?: AbortSignal;
 }
+/** mount の第 3 引数。props に必須の欄があれば、options と props を省けない */
+type MountArgs<N> = {} extends N
+  ? [options?: MountOptions<N>]
+  : [options: MountOptions<N> & { props: MountProps<N> }];
 export interface Mounted {
   /** 置いたスタンザの根の要素 */
   readonly element: Element;
@@ -221,7 +260,7 @@ const mountTemplates = new Map<Def, DocumentFragment>();
  * 既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
  * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
  */
-export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N> = {}): Mounted {
+export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...[options = {}]: MountArgs<N>): Mounted {
   const def = defOf(stanza, false);
   if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
   ensureWatch();
@@ -250,7 +289,7 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, opti
     for (const [name, value] of Object.entries(props)) {
       if (isLive(value)) {
         Object.defineProperty(deps, name, { enumerable: true, get: () => value.get() });
-        value.subscribe(() => { if (inst) update(inst); }, { signal });
+        adoptSubscribe(value)(() => { if (inst) update(inst); }, { signal });
       } else {
         deps[name] = value;
       }
@@ -1107,7 +1146,9 @@ function listenFor(source: Document | DocumentFragment | Element) {
     // 泡立たないイベント(focus、blur、mouseenter など)は、document まで上がってこないので捕獲で受ける
     const capture = NON_BUBBLING.has(type);
     document.addEventListener(type, event => {
-      for (let el = event.target as Element | null; el; el = el.parentElement) {
+      // Text ノードは親の要素から辿る。document や window(ページ本体の scroll など)は照合しない
+      const target = event.target;
+      for (let el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null; el; el = el.parentElement) {
         const entry = el.getAttribute("data-on")?.split(" ").find(e => e.startsWith(type + ":"));
         if (!entry) continue;
         const owner = ownerElement(el);

@@ -982,3 +982,43 @@ todo で残っていた 3 件(open-questions.md の W28〜W30)を決めて実装
   - 他の FW の「任意の要素に、いくつでも」(React の `createRoot`、Vue の `createApp`)に当たるのは `mount`。フォリオは文書の殻。ずれるのは 1 点で、Vue は `provide` がアプリごとだが、Poetic のストアは文書に 1 つ。
   - 方針:いまのまま(文書に 1 つ)。同時の複数フォリオは、使い道が出てから決める。
 - 残りは open-questions.md の W31〜W33。
+
+## 検証と小さい修正をサブエージェントに分け、useEach の二重 map を禁じた
+
+設計の判断が要らず、再現とテストで正否が決まるものを 7 つのサブエージェントに分けた(それぞれ worktree で作業)。結果は develop に取り込んだ。`npm test` は 720 件、失敗 0。
+
+- **onScroll の委譲の例外(156 行目の疑い)は実在した。**委譲のリスナーが `event.target` を Element として辿り、ページ本体の scroll(target が document)で `getAttribute` がなく例外になった。document や window は照合せず、Text ノードは親の要素から辿る。
+- **W6・W22 の型。**`mount` は props に必須の欄があれば props を省けない(`MountArgs`)。`className`、`htmlFor`、`key`、小文字の `on*` は型エラー。型と実行時の範囲のずれが残る:`className` / `htmlFor` は実行時に例外にならず、`ONCLICK` は型を通るが実行時に例外。
+- **W16 購読の解除。**外の `subscribe` が返す解除関数を、中断のときに 1 回だけ呼ぶ(`adoptSubscribe`)。`LiveValue.subscribe` の戻り値は `(() => void) | void`。connect の `use(store).subscribe` にも効く。
+- **W24 RULES.md の事実のずれ。**改名前の import(`Channel`、`Store`)、9 章のフォリオの例、道具と欄の一覧を実装に合わせた。規約そのものに関わる 4 点(書く順序に `useStore` / `useName` がない、4.4 の表、`useState` の箇条の位置、非公開の `renderFolio` / `renderStanza` の案内)は残した。
+- **テストの質。**変異 56 件のうち 17 件が生き残った。振る舞いの差になる 8 件にテストを足した。残りの 9 件は等価か、メモリに残るだけのもの。バグは見つからなかった。全体を流すと `描き直し以外で DOM が変わりました(属性 data-lay-mode)`(ID が null)が 1 回出る。単独では再現せず、原因は分かっていない。
+- **useEach の二重 map。**レビューの指摘は実在した(2 つ目の一覧が空のまま、変化に追従しない)。2 か所を描き直すように直す案もあったが、`element(key)` / `ref` がどちらの行か決まらず、同じ親に 2 つ並べると行を取り合う。**1 つの `useEach` の `map` は 1 か所だけにし、2 か所目は例外にした。**同じ一覧を 2 か所に描くときは `useEach` を 2 つ宣言する。2 つ宣言した形が両方とも変化に追従し、`element` がそれぞれの行を返すことをテストで確かめた。
+- **検証だけのもの。**
+  - W9:外の CSS と詳細度が同じならスタンザが勝つ(スコープの近さ)。id・クラス付きの大域規則と `!important` には負ける。外の CSS を `@layer` に入れればスタンザが勝つ。Chromium で計算値を見た。
+  - Vite 7:peer の `>=8` で入らず、入れても `src/vite.js` が JSX の設定を `oxc` でしか返さないので、build も dev も `React is not defined` で真っ白になる。利用側で `esbuild` の JSX 設定を足すと動く。
+  - Vitest:Vite 8 + Vitest 5 はプラグインだけで動く。Vite 7 + Vitest 3 は上と同じ原因で落ちる。`import.meta.env` は問題ない。
+- 残り(判断待ち):W9 の扱い、Vite 7 を支えるか、W22 の型と実行時のずれ、W16 を connect の `subscribe` にも効かせるか、RULES.md の 4 点。
+
+## W9:スタンザの CSS をレイヤーに入れ、外の CSS が勝つようにした
+
+> 問い:`@scope` は外の CSS が中に入るのを止めない。`#app button` や `.btn` がスタンザの中で勝つ。防ぐか。
+
+- **防がず、外が勝つ側に倒した。**Tailwind などを入れて上書きできないのは困る。スタンザの CSS は既定の見た目にする。ランタイムがスタンザとフォリオの CSS を `@layer poetic { … }` で包む。レイヤーの外の CSS は詳細度に関係なく勝つ。
+- **退けた案。**
+  - 外の CSS を `@layer` に入れてもらう(スタンザが勝つ):どの規則がスタンザに当たるか見分けにくく、結局全部をレイヤーに入れることになり、レイヤーの外のライブラリの CSS との順序が変わる。
+  - Shadow DOM:委譲、`@scope`、チャネル、親が子の根を置く仕組みに響く。
+  - 詳細度を自動で上げる:外から上書きできなくなり、競り合いになる。
+  - **ランタイムが `<head>` の先頭で `@layer poetic;` を宣言し、いちばん弱いレイヤーにする。**実装してブラウザで見て退けた。Tailwind v4 の preflight(`base` レイヤーの `button { padding: 0; background: transparent }`)にも負け、スタンザで margin・padding・背景を書けなくなる。CSP の `style-src 'self'` では、空の `<style>` も止められ(insertRule で入れても)、宣言が入らないと順序が逆になる。
+- **順序は導入先が決める。**ランタイムは宣言しない。構築可能なシートは文書のシートより後ろに並ぶので、導入先が宣言したレイヤーには、何もしなければスタンザが勝つ。Tailwind v4 は `@layer theme, base, poetic, components, utilities;` と書けば、preflight に勝ち、ユーティリティに負ける。
+- **確かめたこと(Chrome 156)。**Tailwind v4 の形(順序の宣言、base の preflight、utilities)、v3 のユーティリティ(レイヤーなし)、`#app .idt` を並べ、計算値を見た。宣言なし:preflight とユーティリティにスタンザが勝ち、v3 と `#app .idt` に負ける。`poetic` を宣言に書く:preflight に勝ち、ユーティリティ・v3・`#app .idt` に負ける。CSP ありでも同じ。`@keyframes` と `@property` はレイヤーの中でも効く。
+- **examples/shared.css をレイヤー `base` に入れた。**レイヤーの外のままだと `button { padding; background; border }` がスタンザのボタンに勝つ。12 の例で、変える前と後の全要素の計算値を比べ、差がないことを見た(アニメーション中の opacity を除く)。
+- happy-dom は `@layer` のブロックを解析せず `cssRules` が空になる。テストはランタイムが入れた元の文字列を読む(`testing/dom.ts` の `sheetText`)。
+- 残り:Firefox と Safari では確かめていない。スタンザの CSS の `!important` を止める検査はない(RULES に書いただけ)。
+
+## Vite 8 以上だけを支える
+
+> 問い:Vite 7 では build も dev も `React is not defined` で真っ白になる(プラグインが JSX の設定を `oxc` でしか返さず、Vite 7 の esbuild が読まない)。支えるか。
+
+- **支えない。プラグインが Vite のバージョンを見て、8 より前なら起動時に例外にする。**黙って真っ白になる壊れ方をなくす。`esbuild` の設定を足して Vite 7 も支える案は、oxc が正の Vite 8 で古い側の荷物になるので退けた。
+- バージョンは `vite` の `version` で見る(`src/vite.js`)。README に下限を書いた。
+- 確かめたこと:Vite 7.3.8 で `vite build` と Vitest 3 が、この例外で止まる。Vite 8 で `npm run build` と、Vite 8 + Vitest 5 のテストが通る。
