@@ -526,3 +526,86 @@ test("同じスタンザに useState が 2 つあり同じ名前のアクショ�
   click(place.querySelector("button[data-k=b]")!);
   assert.deepEqual([read("a"), read("b")], ["1", "110"]);
 });
+
+/** run の間に委譲のリスナーで起きた例外(投げ直し、window の error、console.error)を、メッセージの文字列で集める */
+function errorsWhile(run: () => void): string[] {
+  const errors: unknown[] = [];
+  const onError = (event: Event) => { errors.push((event as ErrorEvent).error ?? event); event.preventDefault(); };
+  const original = console.error;
+  console.error = (...args: unknown[]) => { errors.push(args[0]); };
+  window.addEventListener("error", onError);
+  try { run(); } catch (error) { errors.push(error); }
+  finally { window.removeEventListener("error", onError); console.error = original; }
+  return errors.map(e => e instanceof Error ? e.message : String(e));
+}
+
+test("onScroll を使っても、ページ本体のスクロール(target が document / window)で例外にならず、操作も呼ばれない", () => {
+  const S = stanza(({ useState }) => {
+    const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("div", { children: [
+      jsx("output", { children: state.bind.n }),
+      jsx("div", { "data-k": "pane", onScroll: actions.hit }),
+    ] })) };
+  });
+  const place = host();
+  track(mount(S, place));
+  assert.deepEqual(errorsWhile(() => fire(document, "scroll", { bubbles: false })), []);
+  assert.deepEqual(errorsWhile(() => fire(window, "scroll", { bubbles: false })), []);
+  assert.equal(out(place), "0");
+  fire(place.querySelector("[data-k=pane]")!, "scroll", { bubbles: false });
+  assert.equal(out(place), "1");
+});
+
+test("target が Text ノードの click は親の要素の操作を呼び、document の click は例外にならない", () => {
+  const S = stanza(({ useState }) => {
+    const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("div", { children: [
+      jsx("output", { children: state.bind.n }),
+      jsx("button", { onClick: actions.hit, children: "押す" }),
+    ] })) };
+  });
+  const place = host();
+  track(mount(S, place));
+  const text = place.querySelector("button")!.firstChild!;
+  assert.equal(text.nodeType, Node.TEXT_NODE);
+  assert.deepEqual(errorsWhile(() => click(text)), []);
+  assert.equal(out(place), "1");
+  assert.deepEqual(errorsWhile(() => fire(document, "click")), []);
+  assert.equal(out(place), "1");
+});
+
+test("一覧の行のスタンザにしか無い種類のイベントにも、委譲が付く(行のスタンザの auxclick が届く)", () => {
+  const Row = stanza(({ useState }) => {
+    const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("li", { onAuxClick: actions.hit, children: state.bind.n })) };
+  });
+  const List = stanza(({ useState, useEach }) => {
+    const [state] = useState({ items: [{ id: "a" }] }, {});
+    const rows = useEach(state, st => st.items, i => i.id);
+    return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, {})) })) };
+  });
+  const place = host();
+  track(mount(List, place));
+  const li = place.querySelector("li")!;
+  fire(li, "auxclick");
+  assert.equal(li.textContent, "1");
+});
+
+test("名前が前方で重なる種類(focus と focusin)は取り違えない。focus は onFocus だけを、focusin は onFocusIn だけを呼ぶ", () => {
+  const S = stanza(({ useState }) => {
+    const [state, actions] = useState({ log: "" }, {
+      inn: st => ({ log: st.log + "i" }),
+      foc: st => ({ log: st.log + "f" }),
+    });
+    return { view: html(jsx("div", { children: [
+      jsx("output", { children: state.bind.log }),
+      jsx("input", { onFocusIn: actions.inn, onFocus: actions.foc }),
+    ] })) };
+  });
+  const place = host();
+  track(mount(S, place));
+  const el = place.querySelector("input")!;
+  fire(el, "focus", { bubbles: false });
+  fire(el, "focusin");
+  assert.equal(out(place), "fi");
+});
