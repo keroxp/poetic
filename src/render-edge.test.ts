@@ -1,16 +1,15 @@
-// render.ts / attr.ts / channel.ts / jsx-runtime.ts / vite.js の境界(DOM なし)。
+// render.ts / attr.ts / channel.ts / jsx-runtime.ts の境界(DOM なし)。
 // render.test.ts / attr.test.ts / channel.test.ts にあるものは重ねない。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Attach, Island, Slot, css, defOf, folio, html, stanza, type PropsHandle } from "./define.ts";
+import { Island, Slot, css, defOf, folio, html, stanza, type PropsHandle } from "./define.ts";
 import { attrText } from "./attr.ts";
 import { bool, color, createChannel, dimension, fontFamily, image, keyword, num, oneOf, percent, px, text } from "./channel.ts";
 import { Fragment, jsx, jsxs } from "./jsx-runtime.ts";
 import { jsxDEV, Fragment as DevFragment } from "./jsx-dev-runtime.ts";
 import { renderFolio, renderStanza, toHTML, type OutNode } from "./render.ts";
-import { stanza as vitePlugin } from "./vite.js";
 
-const doc = (...children: unknown[]) => jsx("body", { children: jsx(Attach, { to: "#app", children }) });
+const doc = (...children: unknown[]) => jsx("body", { children });
 const markup = (r: ReturnType<typeof renderFolio>) => r.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ置いたページを描く */
 const place = (S: unknown) => markup(renderFolio(folio(() => ({ view: html(doc(jsx(S, {}))) }))));
@@ -506,7 +505,7 @@ test("スタンザの CSS:html / body / :root を主語にできない(クラス
 });
 
 test("フォリオの CSS:根が <html> なら html と :root は指せない(body は指せる)。根が <body> なら body も指せない", () => {
-  const onHtml = (style: string) => () => renderFolio(folio(() => ({ view: html(jsx("html", { children: jsx(Attach, { to: "#a" }) })), style: style as never })));
+  const onHtml = (style: string) => () => renderFolio(folio(() => ({ view: html(jsx("html", {})), style: style as never })));
   assert.throws(onHtml("html { margin: 0; }"), /フォリオの根の要素は :scope で指します/);
   assert.throws(onHtml(":root { --x: 1; }"), /:root を指しています/);
   assert.doesNotThrow(onHtml("body { margin: 0; }"));
@@ -581,7 +580,8 @@ test("チャネルの from:channels に渡せるのは from が作ったもの�
   assert.throws(() => withChannels(() => [{}]), /channels には channel\.from\(state, …\) を並べます/);
   assert.throws(() => withChannels(() => ["x"]), /channels には channel\.from/);
   assert.throws(() => withChannels(({ actions }) => [ch.from(actions, () => ({ mode: "a" }) as never)]), /state のハンドルではありません/);
-  assert.throws(() => withChannels(() => [ch.from(undefined as never, () => ({ mode: "a" }) as never)]), /state のハンドルではありません/);
+  assert.throws(() => withChannels(() => [ch.from(undefined as never, () => ({ mode: "a" }) as never)]), /t\.from には、useState の状態か、get と subscribe を持つ値を渡します/);
+  assert.throws(() => withChannels(() => [ch.from({ get: () => ({}) } as never, () => ({ mode: "a" }) as never)]), /get と subscribe を持つ値/);
   let foreign: any;
   defOf(stanza(({ useState }) => { [foreign] = useState({ mode: "a" }, {}); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => withChannels(() => [ch.from(foreign, () => ({ mode: "a" }) as never)]), /別のスタンザ.*のハンドルを使っています/);
@@ -885,7 +885,7 @@ test("jsx:Fragment は children を平らな配列にして返す(要素にし�
   assert.equal(typeof Fragment, "symbol");
 });
 
-test("jsx:タグでも関数でもないものは例外。文字列と関数、Island / Attach / Slot だけが通る", () => {
+test("jsx:タグでも関数でもないものは例外。文字列と関数、Island / Slot だけが通る", () => {
   for (const bad of [undefined, null, 0, 1, {}, [], true, Symbol("x")]) {
     assert.throws(() => jsx(bad, {}), /JSX に使えない要素です/, String(bad));
   }
@@ -927,19 +927,11 @@ test("jsx:present の束縛は、要素なら when、スタンザなら place �
   assert.throws(() => jsx(Island, { present: open }), /Island に present は付けられません/);
 });
 
-test("jsx:Island は子を書けず、div の島になる。present は真偽値だけ。Attach と Slot にも規則がある", () => {
+test("jsx:Island は子を書けず、div の島になる。present は真偽値だけ。Slot にも規則がある", () => {
   assert.throws(() => jsx(Island, { children: "x" }), /Island に子要素は書けません/);
   assert.throws(() => jsx(Island, { children: [] }), /Island に子要素は書けません/);
   assert.deepEqual(jsx(Island, { class: "a" }), { kind: "element", tag: "div", props: { class: "a" }, children: [], island: true });
   assert.equal(jsx(Island, { present: false }), null);
-
-  assert.throws(() => jsx(Attach, {}), /Attach には to/);
-  assert.throws(() => jsx(Attach, { to: "" }), /Attach には to/);
-  assert.throws(() => jsx(Attach, { to: 1 }), /Attach には to/);
-  assert.throws(() => jsx(Attach, { to: "#a", present: true }), /Attach に present は付けられません/);
-  assert.throws(() => jsx(Attach, { to: "#a", present: false }), /Attach に present は付けられません/);
-  assert.deepEqual(jsx(Attach, { to: "#a", children: ["x", ["y"]] }), { kind: "attach", to: "#a", children: ["x", "y"] });
-  assert.deepEqual(jsx(Attach, { to: "#a" }), { kind: "attach", to: "#a", children: [] });
 
   assert.throws(() => jsx(Slot, { children: "x" }), /Slot に子要素は書けません/);
   assert.throws(() => jsx(Slot, { present: true }), /Slot に present は付けられません/);
@@ -948,37 +940,6 @@ test("jsx:Island は子を書けず、div の島になる。present は真偽値
   // JSX の外から呼ぶと例外になる、タグ用の関数
   assert.throws(() => (Island as unknown as (p: object) => unknown)({}), /Island は view の中に/);
   assert.throws(() => (Slot as unknown as (p: object) => unknown)({}), /Slot は view の中に/);
-  assert.throws(() => (Attach as unknown as (p: object) => unknown)({}), /Attach/);
-});
-
-// ---------------------------------------------------------------- vite.js
-
-test("Vite プラグイン:名前と順序、config が返す alias と JSX の設定", () => {
-  const plugin = vitePlugin() as any;
-  assert.equal(plugin.name, "poetic");
-  assert.equal(plugin.enforce, "pre");
-  const config = plugin.config();
-  assert.deepEqual(config.oxc, { jsx: { runtime: "automatic", importSource: "poetic" } });
-  assert.deepEqual(Object.keys(config), ["resolve", "oxc"]);
-  const alias = config.resolve.alias as { find: RegExp; replacement: string }[];
-  const resolve = (id: string) => { const a = alias.find(a => a.find.test(id)); return a && id.replace(a.find, a.replacement); };
-  assert.ok(resolve("poetic")!.endsWith("/src/index.ts"));
-  assert.ok(resolve("poetic/jsx-runtime")!.endsWith("/src/jsx-runtime.ts"));
-  assert.ok(resolve("poetic/jsx-dev-runtime")!.endsWith("/src/jsx-dev-runtime.ts"));
-  // 別のパッケージや、別のサブパスは奪わない
-  for (const other of ["poetic/vite", "poetic/other", "poeticx", "xpoetic", "react", "./poetic", "poetic/jsx-runtime/x"]) assert.equal(resolve(other), undefined, other);
-  assert.equal(alias.length, 3);
-});
-
-test("Vite プラグイン:alias の行き先は実在するファイルで、呼ぶたびに新しい設定を返す", async () => {
-  const { existsSync } = await import("node:fs");
-  const plugin = vitePlugin() as any;
-  const a = plugin.config();
-  for (const { replacement } of a.resolve.alias) assert.ok(existsSync(replacement), replacement);
-  const b = plugin.config();
-  assert.notEqual(a, b);
-  assert.deepEqual(a.oxc, b.oxc);
-  assert.notEqual(vitePlugin(), vitePlugin());
 });
 
 // ---------------------------------------------------------------- 仕様と実装の食い違いの疑い
@@ -1090,6 +1051,27 @@ test("イベント名と束縛の属性名:イベントは小文字にして dat
   const out = place(S);
   assert.match(out, /data-on="dblclick:[^ "]+ pointerdown:[^ "]+"/);
   assert.match(out, /data-bind="data-a%26c%3Ad:[^"]+"/);
+});
+
+test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き間違い、React の名前、語の切れ目の違う書き方は例外", () => {
+  const withEvent = (name: string) => stanza(({ useState }) => {
+    const [, actions] = useState({}, { go: (s: any) => s });
+    return { view: html(jsx("button", { [name]: actions.go })) };
+  });
+  assert.match(place(withEvent("onKeyDown")), /data-on="keydown:/);
+  assert.match(place(withEvent("onFocusIn")), /data-on="focusin:/);
+  for (const bad of ["onClik", "onKeydown", "onDblclick", "onFoo"]) {
+    assert.throws(() => place(withEvent(bad)), new RegExp(`${bad} というイベントはありません`), bad);
+  }
+  assert.throws(() => place(withEvent("onDoubleClick")), /onDoubleClick は書けません。onDblClick と書きます/);
+});
+
+test("React の属性名(className、htmlFor、readOnly、tabIndex など)は例外で、HTML の名前を案内する", () => {
+  for (const [name, html_] of [["className", "class"], ["htmlFor", "for"], ["readOnly", "readonly"], ["tabIndex", "tabindex"]] as const) {
+    assert.throws(() => place(plain(jsx("input", { [name]: "x" }))), new RegExp(`${name} は書けません。${html_} と書きます`), name);
+  }
+  // SVG(要素ごとの一覧がない)でも同じ
+  assert.throws(() => place(plain(jsx("svg", { className: "x" }))), /className は書けません。class と書きます/);
 });
 
 test("attrText:オブジェクトや関数は String() で文字列になる(現状の挙動。render は束縛でない値を先に止める)", () => {

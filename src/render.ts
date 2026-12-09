@@ -1,7 +1,8 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
+import { eventName, REACT_NAMES } from "./dom-names.ts";
 import { ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, defOf, dig, HANDLE, RefMarker, ROOT_TAGS, type Def, type FolioComponent, type HandleInfo, type Source } from "./define.ts";
-import type { Child, EachNode, ElementNode, AttachNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
+import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -78,8 +79,8 @@ interface Context {
 
 /** 描いた結果。ブラウザのランタイムが、置き場所に足し、テンプレートと CSS を文書に入れる。 */
 export interface Rendered {
-  /** 置き場所ごとの中身。target が空なら根そのもの(ルートの直下の子、スタンザ 1 つを描いたときの根)、ほかは <Attach to> の順 */
-  mounts: { target: string; nodes: OutNode[] }[];
+  /** 根に足す中身(フォリオの根の直下の子、スタンザ 1 つを描いたときの根)。足すものがなければ空 */
+  mounts: { nodes: OutNode[] }[];
   /** 一覧の行に置くスタンザのテンプレート(ID → 根の要素)。<template data-stanza-template> として文書に入れる */
   templates: Map<string, OutNode>;
   /** 定義ごとの、@scope で包んだ CSS(描いた順) */
@@ -102,7 +103,7 @@ function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
 
 /**
  * フォリオ(根が <html> / <body>)を描く。根の要素は既存のものを引き継ぐので作らず、
- * 直下の子(根の末尾に足す)と、<Attach to> ごとの子のマークアップを作る。ID は ids に続けて振る(ブラウザのランタイムは、mount で先に振った ID を渡す)。
+ * 直下の子(根の末尾に足す)のマークアップを作る。ID は ids に続けて振る(ブラウザのランタイムは、mount で先に振った ID を渡す)。
  */
 export function renderFolio(root: FolioComponent, ids?: Map<string, Def>): Rendered {
   const def = defOf(root);
@@ -111,18 +112,17 @@ export function renderFolio(root: FolioComponent, ids?: Map<string, Def>): Rende
   const ctx = newContext();
   visitDef(def, ctx);
   writeRootValues(def, ctx);
+  // view のないフォリオ(置き場所だけ):根も中身もない。チャネルの初期値だけ
+  if (def.tree === undefined) return finish(ctx, []);
   const children = (rootElement(def)!.children as Child[]).flat(Infinity as 1) as Child[];
-  const isAttach = (n: Child): n is AttachNode => typeof n === "object" && n !== null && (n as AttachNode).kind === "attach";
-  // 根の直下の、Attach でない子は、根そのものの末尾に足す(target は空)
-  const direct = children.filter(n => !isAttach(n) && !(typeof n === "string" && n.trim() === ""));
-  const mounts: Rendered["mounts"] = direct.length ? [{ target: "", nodes: renderChildren(direct, def, ctx, undefined) }] : [];
-  for (const node of children.filter(isAttach)) mounts.push({ target: node.to, nodes: renderChildren(node.children, def, ctx, undefined) });
-  return finish(ctx, mounts);
+  // 根の直下の子は、根そのものの末尾に足す
+  const direct = children.filter(n => !(typeof n === "string" && n.trim() === ""));
+  return finish(ctx, direct.length ? [{ nodes: renderChildren(direct, def, ctx, undefined) }] : []);
 }
 
-/** フォリオの根のタグ(html / body) */
-export function rootTag(def: Def): string {
-  return rootElement(def)!.tag;
+/** フォリオの根のタグ(html / body)。view のないフォリオは undefined */
+export function rootTag(def: Def): string | undefined {
+  return def.tree === undefined ? undefined : rootElement(def)!.tag;
 }
 
 /**
@@ -136,7 +136,7 @@ export function renderStanza(def: Def): Rendered {
   ctx.templating++;
   const root = withNeeds(def, null, () => renderElement(stanzaRoot(def), def, ctx, { stanza: def.id }));
   ctx.templating--;
-  return finish(ctx, [{ target: "", nodes: [root] }]);
+  return finish(ctx, [{ nodes: [root] }]);
 }
 
 function visitDef(def: Def, ctx: Context) {
@@ -146,7 +146,7 @@ function visitDef(def: Def, ctx: Context) {
 /** フォリオのチャネルの初期値。 */
 function writeRootValues(def: Def, ctx: Context) {
   for (const write of def.writes) {
-    const values = write.map(def.states[write.state]!.initial);
+    const values = write.map("live" in write.source ? write.source.live.get() : def.states[write.source.state]!.initial);
     for (const [key, domain] of Object.entries(write.channel.shape)) {
       const slot = write.channel.slot(key);
       const text = domain.format(values[key]);
@@ -165,8 +165,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
   if (typeof child === "string" || typeof child === "number") return [textNode(String(child))];
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
-  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode | AttachNode;
-  if (node.kind === "attach") throw new Error(`${owner.id}: Attach はフォリオの根(<html> / <body>)の直下にだけ書けます`);
+  const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return [renderSlot(node, owner, ctx)];
   if (node.kind === "place") {
     if (row) throw new Error(`${owner.id}: 一覧の行の中にはスタンザを置けません。行そのものをスタンザにします(rows.map(() => <X />))`);
@@ -478,7 +477,7 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
 
 function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { stanza?: string; row?: Row; key?: string; extra?: Map<string, string> }): OutNode {
   if (node.island) return renderIsland(node, owner, options);
-  if ((ROOT_TAGS as readonly string[]).includes(node.tag)) throw new Error(`${owner.id}: <${node.tag}> はフォリオの根にだけ書けます(既存の要素を引き継ぐ。createRoot(document.${node.tag === "html" ? "documentElement" : "body"}, App))`);
+  if ((ROOT_TAGS as readonly string[]).includes(node.tag)) throw new Error(`${owner.id}: <${node.tag}> はフォリオの根にだけ書けます(既存の要素を引き継ぐ。createRoot(App, document.${node.tag === "html" ? "documentElement" : "body"}))`);
   const row = options.row;
   const binds: string[] = [];
   checkRawText(node, owner);
@@ -512,11 +511,15 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       attrs.set("data-ref", value.name);
       continue;
     }
+    // React の名前は、知らない属性として黙って書かれる(className → classname 属性)。型と同じく止める
+    if (Object.hasOwn(REACT_NAMES, name)) throw new Error(`${owner.id}: ${name} は書けません。${REACT_NAMES[name]} と書きます`);
     if (/^on[A-Z]/.test(name)) {
+      const type = eventName(name.slice(2));
+      if (!type) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名を語の切れ目で大文字にします(onClick、onKeyDown、onDblClick)`);
       if (!(value instanceof ActionRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルを渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
       if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
-      events.push(`${name.slice(2).toLowerCase()}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
+      events.push(`${type}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
       continue;
     }
     if (name === "focus") {

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ActionRef, applyTest, argBindings, argPath, Attach, Binding, collectDefs, createStore, defOf, dig, folio, html, Island, parsePath, Slot, stanza,
+  ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, createStore, defOf, dig, folio, html, Island, parsePath, Slot, stanza,
   type Def, type PropsHandle, type StanzaComponent, type StanzaTools,
 } from "./define.ts";
 import { createChannel, oneOf } from "./channel.ts";
@@ -13,7 +13,7 @@ import { jsx } from "./jsx-runtime.ts";
 const p = () => html(jsx("p", {}));
 /** 束縛の持ち主になる定義 */
 const owner = (): Def => defOf(stanza(() => ({ view: p() })));
-const doc = (...children: unknown[]) => jsx("body", { children: jsx(Attach, { to: "#app", children }) });
+const doc = (...children: unknown[]) => jsx("body", { children });
 
 // ---- Binding ----
 
@@ -260,12 +260,27 @@ test("ActionRef.with:束縛か名前付きの値を渡す。元の参照は変�
   }));
 });
 
+test("束縛は文字列や数値にできない(`${b}`、\"t\" + b、String(b) は例外)。黙って [object Object] にならない", () => {
+  defOf(stanza(({ useState }) => {
+    const [state] = useState({ title: "a", n: 1 }, {});
+    const b = state.bind.title as unknown;
+    assert.throws(() => `${b}`, /束縛\(0\.title\)は値ではないので、文字列や数値にできません/);
+    assert.throws(() => "t" + (b as string), /文字列や数値にできません/);
+    assert.throws(() => String(b), /文字列や数値にできません/);
+    assert.throws(() => +(state.bind.n as unknown as number), /束縛\(0\.n\)は値ではない/);
+    assert.throws(() => `${state.bind.title.is("x")}`, /束縛\(0\.title=%22x%22\)/);
+    // 比べるのは is(…)、等しいかの判定はオブジェクトとしての同一性(文字列にしない)
+    assert.equal(state.bind.title === state.bind.title, false);
+    return { view: html(jsx("p", {})) };
+  }));
+});
+
 test("ActionRef.with の誤用:束縛でも欄のオブジェクトでもない値、欄に書けない値は例外", () => {
   defOf(stanza(({ useState }) => {
     const [state, actions] = useState({ id: "" }, { pick: (st, _id: unknown) => st });
     const pick = actions.pick as ActionRef<[unknown]>;
     for (const bad of ["x", 1, null, undefined, true, [], [state.bind.id]]) {
-      assert.throws(() => pick.with(bad as never), /束縛か、欄ごとの値のオブジェクトを渡します/, String(bad));
+      assert.throws(() => pick.with(bad as never), /束縛か、欄ごとの値のオブジェクトを渡します/, typeof bad);
     }
     assert.throws(() => pick.with({ f: undefined } as never), /with の f に書けるのは/);
     assert.throws(() => pick.with({ f: {} } as never), /with の f に書けるのは/);
@@ -564,12 +579,11 @@ test("defOf:スタンザかフォリオ以外は例外", () => {
   assert.equal(defOf(stanza(() => ({ view: p() }))).kind, "stanza");
 });
 
-test("スタンザの関数そのものは呼べない(JSX に置くための印)。Slot / Island / Attach も同じ", () => {
+test("スタンザの関数そのものは呼べない(JSX に置くための印)。Slot / Island も同じ", () => {
   const S = stanza(() => ({ view: p() }));
   assert.throws(() => (S as unknown as (p: unknown) => unknown)({}), /view の JSX に <X \/> と置きます/);
   assert.throws(() => (Slot as unknown as (p: unknown) => unknown)({}), /Slot は view の中に/);
   assert.throws(() => (Island as unknown as (p: unknown) => unknown)({}), /Island は view の中に/);
-  assert.throws(() => (Attach as unknown as (p: unknown) => unknown)({ to: "#x" }), /Attach はフォリオの根の直下/);
 });
 
 // ---- collectDefs ----
@@ -594,10 +608,10 @@ test("collectDefs:ID は 0 から木を辿る順(深さ優先)で、呼び直し
   assert.equal(defOf(again.C).id, "4");
 });
 
-test("collectDefs:一覧の行・条件・Attach・スロットの子に置いたスタンザも辿る", () => {
+test("collectDefs:根の直下・一覧の行・条件・スロットの子に置いたスタンザも辿る", () => {
   const InRow = stanza(() => ({ view: p() }));
   const InWhen = stanza(() => ({ view: p() }));
-  const InAttach = stanza(() => ({ view: p() }));
+  const InRoot = stanza(() => ({ view: p() }));
   const InSlot = stanza(() => ({ view: p() }));
   const Inside = stanza(() => ({ view: p() }));
   const Panel = stanza(() => ({ view: html(jsx("section", { children: [jsx(Inside, {}), jsx(Slot, {})] })) }));
@@ -605,7 +619,7 @@ test("collectDefs:一覧の行・条件・Attach・スロットの子に置い�
     const [state] = useState({ items: [] as { id: string }[], on: true }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("body", { children: [
-      jsx(Attach, { to: "#a", children: jsx(InAttach, {}) }),
+      jsx(InRoot, {}),
       jsx("ul", { children: rows.map(() => jsx("li", { children: jsx(InRow, {}) })) }),
       jsx("div", { present: state.bind.on, children: jsx(InWhen, {}) }),
       jsx(Panel, { children: jsx(InSlot, {}) }),
@@ -613,7 +627,7 @@ test("collectDefs:一覧の行・条件・Attach・スロットの子に置い�
   });
   const ids = collectDefs(defOf(App));
   const order = [...ids.values()];
-  assert.deepEqual(order, [defOf(App), defOf(InAttach), defOf(InRow), defOf(InWhen), defOf(Panel), defOf(Inside), defOf(InSlot)]);
+  assert.deepEqual(order, [defOf(App), defOf(InRoot), defOf(InRow), defOf(InWhen), defOf(Panel), defOf(Inside), defOf(InSlot)]);
 });
 
 test("collectDefs:相互に置き合うスタンザでも、無限に辿らず 1 つずつ数える", () => {
@@ -667,8 +681,7 @@ test("StoreContract.from:状態とアクションを持つ提供を返す。フ�
   }));
   assert.equal(def.provides.length, 1);
   assert.equal(def.provides[0]!.store, store);
-  assert.equal(def.provides[0]!.state, 0);
-  assert.equal(def.provides[0]!.actions, 0);
+  assert.deepEqual(def.provides[0]!.source, { state: 0, actions: 0 });
 });
 
 test("stores の誤用:提供でない値、2 回の提供(render.test.ts にも同じ確認がある)、別のスタンザの状態・アクション、状態でない取っ手は例外", () => {
@@ -687,7 +700,13 @@ test("stores の誤用:提供でない値、2 回の提供(render.test.ts にも
   assert.throws(make(s => [store.from(s, foreign.actions)]), /別のスタンザ\(.+\)のハンドルを使っています/);
   assert.throws(make(s => [store.from(s, s)]), /actions のハンドルではありません/);
   assert.throws(make((_, a) => [store.from(a, a)]), /state のハンドルではありません/);
-  assert.throws(make(() => [store.from({} as never, {} as never)]), /state のハンドルではありません/);
+  assert.throws(make(() => [store.from({} as never, {} as never)]), /c2\.from には、useState の状態か、get と subscribe を持つ値を渡します/);
+  // 外の値には、アクションを関数で渡す(フォリオのアクションのハンドルや、関数でない欄は例外)
+  const outside = { get: () => ({ n: 0 }), subscribe: () => {} };
+  assert.throws(make((_, a) => [store.from(outside, a)]), /アクションを契約の名前ごとの関数で渡します/);
+  assert.throws(make(() => [store.from(outside, { add: 1 } as never)]), /アクションを契約の名前ごとの関数で渡します/);
+  assert.throws(make(() => [store.from(outside, null as never)]), /アクションを契約の名前ごとの関数で渡します/);
+  assert.equal(make(() => [store.from(outside, { add: () => {} })])().provides.length, 1);
   // 別々の契約なら、複数提供できる
   const other = createStore<{ n: number }, { add(n: number): void }>("c3");
   assert.equal(make((s, a) => [store.from(s, a), other.from(s, a)])().provides.length, 2);
@@ -718,7 +737,7 @@ test("channels 欄:フォリオが 1 つのチャネルを書くと、定義に�
   }));
   assert.equal(def.writes.length, 1);
   assert.equal(def.writes[0]!.channel, ch);
-  assert.equal(def.writes[0]!.state, 1);
+  assert.deepEqual(def.writes[0]!.source, { state: 1 });
   assert.deepEqual(def.writes[0]!.map({ mode: "b" }), { mode: "b" });
 });
 

@@ -2,7 +2,8 @@
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "./testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Attach, createRoot, createStore, folio, html, mount, provideStore, stanza } from "./index.ts";
+import { createStore, folio, html, stanza } from "./index.ts";
+import { createRoot, mount, provide } from "./testing/mount.ts";
 import { jsx } from "./jsx-runtime.ts";
 
 /** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
@@ -41,12 +42,12 @@ test("stop すると DOM から外れ、クリックしても動かない", () =
   assert.equal(place.children.length, 0);
 });
 
-const App = () => folio(() => ({ view: html(jsx("body", { children: jsx(Attach, { to: "#app", children: jsx(Counter, {}) }) })) }));
-const withApp = () => document.body.replaceChildren(Object.assign(document.createElement("div"), { id: "app" }));
+const App = () => folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Counter, {}) }) })) }));
+const withApp = () => document.body.replaceChildren();
 
-test("createRoot はフォリオの <Attach> にスタンザを置き、stop で外す", () => {
+test("createRoot はフォリオの根の直下にスタンザを置き、stop で外す", () => {
   withApp();
-  const root = track(createRoot(document.body, App()));
+  const root = track(createRoot(App(), document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "0");
   assert.equal(document.body.hasAttribute("data-stanza"), true);
   root.stop();
@@ -57,7 +58,7 @@ test("createRoot はフォリオの <Attach> にスタンザを置き、stop で
 // createRoot は文書に 1 つ。前のテストが止め忘れた root を track が止めるので、ここで createRoot が通る
 test("止め忘れた root は track が afterEach で止める(1/2:止めずに終わる)", () => {
   withApp();
-  track(createRoot(document.body, App()));
+  track(createRoot(App(), document.body));
   assert.equal(document.body.hasAttribute("data-stanza"), true);
 });
 
@@ -65,7 +66,7 @@ test("止め忘れた root は track が afterEach で止める(2/2:前のテス
   assert.equal(document.body.hasAttribute("data-stanza"), false);
   assert.equal(document.body.children.length, 0);
   withApp();
-  track(createRoot(document.body, App()));
+  track(createRoot(App(), document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "0");
 });
 
@@ -132,9 +133,9 @@ const Show = stanza(({ useStore }) => {
   return { view: html(jsx("div", { children: [jsx("output", { children: c.bind.n }), jsx("button", { onClick: c.actions.bump })] })) };
 });
 
-test("provideStore:外の状態を提供し、useStore するスタンザが読み、操作でき、変わると描き直す", () => {
+test("外の値のストア(provide):外の状態を提供し、useStore するスタンザが読み、操作でき、変わると描き直す", () => {
   const state = live({ n: 5 });
-  track(provideStore(counterStore, state, { bump: () => state.set({ n: state.get().n + 1 }) }));
+  track(provide(counterStore, state, { bump: () => state.set({ n: state.get().n + 1 }) }));
   const place = host();
   track(mount(Show, place));
   assert.equal(place.querySelector("output")?.textContent, "5");
@@ -144,18 +145,18 @@ test("provideStore:外の状態を提供し、useStore するスタンザが読�
   assert.equal(place.querySelector("output")?.textContent, "10");
 });
 
-test("provideStore を止めた後は、提供されていない mount が落ちる(提供が戻っている)", () => {
+test("外の値のストア(provide)を止めた後は、提供されていない mount が落ちる(提供が戻っている)", () => {
   assert.throws(() => mount(Show, host()), /提供されていません/);
 });
 
 // 最後に置く:ここまでに useStore するスタンザの定義が溜まっているので、フォリオは同じストアを提供する
-test("フォリオの stores:createRoot が提供し、<Attach> のスタンザが useStore で読む", () => {
+test("フォリオの stores:createRoot が提供し、根の直下のスタンザが useStore で読む", () => {
   withApp();
   const Store = folio(({ useState }) => {
     const [state, actions] = useState({ n: 7 }, { bump: st => ({ n: st.n + 1 }) });
-    return { view: html(jsx("body", { children: jsx(Attach, { to: "#app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
+    return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
   });
-  track(createRoot(document.body, Store));
+  track(createRoot(Store, document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "7");
   click(document.querySelector("#app button")!);
   assert.equal(document.querySelector("#app output")?.textContent, "8");
@@ -168,7 +169,7 @@ test("createRoot が start の中で失敗しても、次の createRoot が動�
   const provide = (Child: ReturnType<typeof stanza>) => folio(({ useState }) => {
     const [state, actions] = useState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("body", { children: jsx(Attach, { to: "#app", children: jsx(Child, {}) }) })),
+      view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Child, {}) }) })),
       stores: [counterStore.from(state, actions)],
     };
   });
@@ -176,9 +177,9 @@ test("createRoot が start の中で失敗しても、次の createRoot が動�
     view: html(jsx("div", {})),
     connect: () => { throw new Error("connect 失敗"); },
   }));
-  assert.throws(() => createRoot(document.body, provide(Boom)), /connect 失敗/);
+  assert.throws(() => createRoot(provide(Boom), document.body), /connect 失敗/);
   withApp();
-  track(createRoot(document.body, provide(Counter)));
+  track(createRoot(provide(Counter), document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "0");
 });
 

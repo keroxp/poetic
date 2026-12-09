@@ -21,8 +21,10 @@
   </main>
   <script type="module">
     import { createRoot } from "poetic";
-    import { App } from "./app.folio.tsx";
-    createRoot(document.body, App);
+    import { App } from "./app.tsx";
+    import { NoteList } from "./note-list.tsx";
+    const app = createRoot(App, document.body);
+    app.mount(NoteList, document.querySelector("#notes"));
   </script>
 </body>
 </html>

@@ -20,27 +20,34 @@ export const DEF = Symbol("poetic.stanza.def");
  * - "s0":ストアの値(`editor.bind.x`、useStore の番号)
  */
 /** 束縛に当てる比べ方。eq は固定の値、bind は相手の束縛(行と状態を比べる選択:`row.bind.id.is(state.bind.cursor)`)。 */
-export interface BindingTest { not: boolean; eq?: unknown; bind?: Binding }
+export interface BindingTest { not: boolean; eq?: unknown; set?: true; bind?: Binding }
 
 export class Binding<T = unknown> {
   declare readonly __value?: T;
   readonly owner: Def;
   readonly source: string;
   readonly key: string | undefined;
-  /** 値をそのまま使わず、比べた結果(真偽値)にする。is(…) と not() が作る */
+  /** 値をそのまま使わず、比べた結果(真偽値)にする。is(…) と not() が作る。set は「null / undefined でない」(present(…) が作る) */
   readonly test: BindingTest | undefined;
   constructor(owner: Def, source: string, key?: string, test?: BindingTest) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
   /**
    * data-bind などに書く場所。比べるときは "!" と "=値" を付ける(値は JSON を URI の形に):
-   * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"
+   * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"、"0.doc=?"(null / undefined でない)
    */
   get path(): string {
     // undefined は JSON にないので、そのまま "undefined" と書く(parsePath が読み戻す)
-    // 相手の束縛は "=@場所" と書く(固定の値は JSON なので "@" で始まらない)
-    const eq: string = this.test?.bind ? `=@${this.test.bind.path}`
+    // 相手の束縛は "=@場所" と書く(固定の値は JSON なので "@" で始まらない)。set は "=?"
+    const eq: string = this.test?.set ? "=?" : this.test?.bind ? `=@${this.test.bind.path}`
       : this.test && "eq" in this.test ? `=${this.test.eq === undefined ? "undefined" : encodeURIComponent(JSON.stringify(this.test.eq))}` : "";
     const field = this.key === undefined ? "" : `.${this.key}`;
     return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}`;
+  }
+  /**
+   * 束縛は値ではない。`${b}` や "t" + b で文字列にすると、黙って "[object Object]" になるので、例外にする(W21)。
+   * テキストは要素のただ 1 つの子に書き(<span>{x.bind.a}</span>)、組み合わせた値は useDerive で作る
+   */
+  [Symbol.toPrimitive](): never {
+    throw new Error(`${this.owner.id}: 束縛(${this.path})は値ではないので、文字列や数値にできません。テキストは <span>{x.bind.a}</span> のように要素のただ 1 つの子に書き、組み合わせた値は useDerive で作ります`);
   }
   /**
    * 値が value と等しいか:`<DocView present={props.bind.kind.is("doc")} />`。
@@ -66,6 +73,20 @@ export class Binding<T = unknown> {
       get: (_, field) => typeof field === "string" ? new Binding(this.owner, this.source, this.key === undefined ? field : `${this.key}.${field}`) : undefined,
     }) as never;
   }
+  /**
+   * 値が null / undefined でない間だけ、render が返した要素かスタンザを DOM ごと置く。render には、同じ場所を指し、型から null を外した束縛を渡す:
+   * `{cur.bind.doc.present(doc => <DocEditor doc={doc} />)}`。render は定義のときに 1 回だけ呼ぶ
+   */
+  present(render: (value: Binding<NonNullable<T>>) => JSX.Element): JSX.Element {
+    if (this.test) throw new Error(`${this.owner.id}: present(…) は束縛そのものに付けます(比べた束縛 ${this.path} には付けられません)`);
+    if (typeof render !== "function") throw new TypeError(`${this.owner.id}: present には、束縛を受け取って要素かスタンザを返す関数を渡します(doc => <X doc={doc} />)`);
+    const node = render(this as unknown as Binding<NonNullable<T>>) as { kind?: string; when?: unknown; island?: boolean } | null;
+    const condition = new Binding<boolean>(this.owner, this.source, this.key, { not: false, set: true });
+    if (node && node.kind === "place" && node.when === undefined) return { ...node, when: condition } as JSX.Element;
+    if (node && node.kind === "element" && !node.island) return { kind: "when", condition, child: node } as unknown as JSX.Element;
+    if (node && (node.kind === "when" || node.kind === "place")) throw new Error(`${this.owner.id}: present(…) が返す要素に present 属性は付けられません(条件は 1 つにします)`);
+    throw new Error(`${this.owner.id}: present(…) の関数は、要素かスタンザを 1 つ返します(Island、一覧、文字列、配列は返せません)`);
+  }
   /** 真偽を反転する:`hidden={props.bind.active.not()}` */
   not(): Binding<boolean> {
     return new Binding(this.owner, this.source, this.key, { ...this.test, not: !this.test?.not });
@@ -73,10 +94,10 @@ export class Binding<T = unknown> {
 }
 
 /** 束縛の生の値に、is(…) / not() の比較を当てる。 */
-export function applyTest(binding: { test?: { not: boolean; eq?: unknown; bind?: unknown } }, raw: unknown, other?: unknown): unknown {
+export function applyTest(binding: { test?: { not: boolean; eq?: unknown; set?: true; bind?: unknown } }, raw: unknown, other?: unknown): unknown {
   const test = binding.test;
   if (!test) return raw;
-  const value = test.bind !== undefined ? raw === other : "eq" in test ? raw === test.eq : raw;
+  const value = test.set ? raw !== null && raw !== undefined : test.bind !== undefined ? raw === other : "eq" in test ? raw === test.eq : raw;
   return test.not ? !value : value;
 }
 
@@ -100,15 +121,15 @@ export function dig(root: unknown, key: string | undefined): unknown {
 }
 
 /** Binding.path を読み戻す(ランタイムが使う)。 */
-export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; bind?: string } }
+export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; set?: true; bind?: string } }
 export function parsePath(path: string): ParsedPath {
   const not = path.startsWith("!");
   let rest = not ? path.slice(1) : path;
-  let test: { not: boolean; eq?: unknown; bind?: string } | undefined = not ? { not } : undefined;
+  let test: { not: boolean; eq?: unknown; set?: true; bind?: string } | undefined = not ? { not } : undefined;
   const at = rest.indexOf("=");
   if (at >= 0) {
     const text = rest.slice(at + 1);
-    test = text.startsWith("@") ? { not, bind: text.slice(1) } : { not, eq: text === "undefined" ? undefined : JSON.parse(decodeURIComponent(text)) };
+    test = text === "?" ? { not, set: true } : text.startsWith("@") ? { not, bind: text.slice(1) } : { not, eq: text === "undefined" ? undefined : JSON.parse(decodeURIComponent(text)) };
     rest = rest.slice(0, at);
   }
   const dot = rest.indexOf(".");
@@ -247,10 +268,13 @@ export class StoreContract<S extends object = object, A extends StoreActions<A> 
   readonly name: string;
   constructor(name: string) { this.name = name; }
   /**
-   * フォリオの状態とアクションでストアを提供する(フォリオの stores 欄に並べる):
-   * `stores: [editorStore.from(state, actions)]`。状態の型と、アクションの引数の型が契約と合わなければ型エラー
+   * ストアを提供する(フォリオの stores 欄に並べる)。状態の型と、アクションの引数の型が契約と合わなければ型エラー。
+   * - フォリオの状態とアクション:`stores: [editorStore.from(state, actions)]`
+   * - 外の変わる値(LiveValue:既存のコードが持つ状態)と、契約の名前ごとの関数:`editorStore.from(app.editorLive, { open: id => app.open(id), save: () => app.save() })`
    */
-  from(state: StateHandle<S>, actions: { readonly [K in keyof A]: ActionRef<Parameters<A[K]>> }): StoreProvide {
+  from(state: StateHandle<S>, actions: { readonly [K in keyof A]: ActionRef<Parameters<A[K]>> }): StoreProvide;
+  from(source: LiveValue<S>, actions: A): StoreProvide;
+  from(state: unknown, actions: unknown): StoreProvide {
     return new StoreProvide(this as StoreContract, state, actions);
   }
 }
@@ -518,7 +542,7 @@ export interface StanzaTools {
    */
   useTask<A = void, R = void>(fn: (arg: A, context: { signal: AbortSignal }) => Promise<R> | R, options?: TaskOptions<R>): TaskHandle<A>;
   /**
-   * フォリオ(または provideStore)が提供するストアを読む。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。
+   * フォリオが提供するストアを読む。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。
    * 間のスタンザは何も中継しない。ストアが変わると、useStore したスタンザを描き直す
    */
   useStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>): StoreHandle<S, A>;
@@ -568,7 +592,12 @@ export interface StanzaDefinition {
  * フォリオの定義関数が返すもの(`folio(…)`)。view の根は既存の <html> か <body> で、
  * スタンザの欄に加えて、文書全体に効く欄を書ける。
  */
-export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "stores"> {
+export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "stores" | "view"> {
+  /**
+   * 引き継ぐ根(<html> / <body>)と、そこに足す中身:`view: html(<body><Sidebar /></body>)`。createRoot(App, document.body) で起動する。
+   * 書かなければ、根を持たない「置き場所だけのフォリオ」になり、createRoot(App) で起動して handle.mount で置く
+   */
+  view?: View;
   /** 状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
   channels?: readonly ChannelWrite[];
   /** 状態とアクションをストアとして提供する:`stores: [editorStore.from(state, actions)]`。どの深さのスタンザも useStore で読める */
@@ -577,24 +606,6 @@ export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "st
 
 /** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す。N は受け取る props の型(mount の型に使う) */
 export type StanzaComponent<P, N = unknown> = ((props: P) => never) & { readonly [DEF]: Def; readonly __needs?: N };
-
-// ---- 静的な HTML への置き場所 ----
-
-/**
- * フォリオの根(<html> / <body>)の直下に書く置き場所:`<Attach to="#outline"><Outline … /></Attach>`。
- * to の要素(根の中にちょうど 1 つ)の中に、子を描いて足す。根の直下の、Attach でない子は根の末尾に足す。
- * どちらも、足したもの以外の DOM は管理しない
- */
-export const ATTACH = Symbol("poetic.attach");
-export interface AttachProps {
-  /** 置き場所の要素の CSS セレクタ。根の要素の中に 1 つだけあること */
-  to: string;
-  children?: JSX.Element;
-}
-export const Attach = Object.assign(
-  (_props: AttachProps): never => { throw new Error("Attach はフォリオの根の直下に <Attach to=\"…\"> と書きます"); },
-  { [ATTACH]: true as const },
-);
 
 /** フォリオの根に書けるタグ。既存の要素を引き継ぎ、作らない */
 export const ROOT_TAGS = ["html", "body"] as const;
@@ -608,9 +619,23 @@ export type FolioComponent = { readonly [DEF]: Def; readonly [FOLIO]: true };
 
 export interface WriteEntry {
   channel: ChannelValue<Shape>;
-  state: number;
+  /** 写す元:フォリオの useState の番号か、外の変わる値(LiveValue) */
+  source: { state: number } | { live: LiveValue<unknown> };
   map: (state: any) => Record<string, unknown>;
 }
+
+/**
+ * 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形)。
+ * subscribe は options.signal の中断で外れるのが望ましい。解除関数を返せば、ランタイムが中断のときにそれも 1 回だけ呼ぶ
+ * (signal を見ないアダプタでも漏れない)。何も返さなくてもよい
+ */
+export interface LiveValue<T> {
+  get(): T;
+  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): (() => void) | void;
+}
+
+export const isLive = (value: unknown): value is LiveValue<unknown> =>
+  typeof value === "object" && value !== null && typeof (value as LiveValue<unknown>).get === "function" && typeof (value as LiveValue<unknown>).subscribe === "function";
 
 /** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props か、ストア("s" と番号)。 */
 export type Source = number | "needs" | `s${number}`;
@@ -636,8 +661,8 @@ export interface Def {
   connects: ((tools: ConnectTools) => void)[];
   /** useStore したストア(番号は束縛の場所 "s0" の番号) */
   stores: StoreContract[];
-  /** フォリオが stores 欄で提供したストア。state / actions は自分の useState の番号 */
-  provides: { store: StoreContract; state: number; actions: number }[];
+  /** フォリオが stores 欄で提供したストア。元は自分の useState の番号か、外の変わる値と関数のアクション */
+  provides: { store: StoreContract; source: { state: number; actions: number } | { live: LiveValue<object>; actions: Readonly<Record<string, (...args: any[]) => void>> } }[];
   sealed: boolean;
 }
 
@@ -694,7 +719,6 @@ function walkPlacements(child: unknown, visit: (def: Def) => void): void {
   else if (node.kind === "element") walkPlacements(node.children, visit);
   else if (node.kind === "each") walkPlacements(node.row, visit);
   else if (node.kind === "when") walkPlacements(node.child, visit);
-  else if (node.kind === "attach") walkPlacements(node.children, visit);
 }
 
 // ハンドルが内部に持つ情報
@@ -854,9 +878,16 @@ function applyDefinition(def: Def, value: unknown): void {
       throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})${hint}`);
     }
   }
-  if (!record.view || typeof record.view !== "object") throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
+  const viewless = def.kind === "folio" && record.view === undefined;
+  if (!viewless && (!record.view || typeof record.view !== "object")) throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
   if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
   if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
+  if (viewless) {
+    // 置き場所だけのフォリオ:根がないので、style の範囲もない
+    if (record.style !== undefined) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
+    applyFields(def, record);
+    return;
+  }
   const tree = record.view;
   const nodes = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const top = nodes.length === 1 ? nodes[0] as { kind?: unknown; tag?: unknown; props?: Record<string, unknown>; children?: unknown[] } : undefined;
@@ -867,17 +898,36 @@ function applyDefinition(def: Def, value: unknown): void {
     if (Object.keys(top!.props ?? {}).length) throw new Error(`${def.id}: フォリオの <${top!.tag}> には属性を書けません(既存の要素を引き継ぐだけで、書き換えない)`);
   }
   def.tree = tree as JSX.Element;
+  applyFields(def, record);
+}
+
+/** view 以外の欄(style、connect、channels、stores)を定義に写す */
+function applyFields(def: Def, record: Partial<FolioDefinition>) {
   if (record.style !== undefined) def.css.push(record.style);
   if (record.connect) def.connects.push(record.connect);
   for (const entry of record.channels ?? []) {
     if (!(entry instanceof ChannelWrite)) throw new TypeError(`${def.id}: channels には channel.from(state, …) を並べます`);
     if (def.writes.some(w => w.channel.name === entry.channel.name)) throw new Error(`${def.id}: チャネル ${entry.channel.name} を channels に 2 回書いています`);
-    def.writes.push({ channel: entry.channel, state: handleInfo(entry.state, "state", def).index, map: entry.map });
+    // フォリオの useState の状態か、外の変わる値(get / subscribe)。ハンドルは get を持たないので、先にハンドルかを見る
+    const isHandle = typeof entry.state === "object" && entry.state !== null && HANDLE in entry.state;
+    if (!isHandle && !isLive(entry.state)) throw new TypeError(`${def.id}: ${entry.channel.name}.from には、useState の状態か、get と subscribe を持つ値を渡します`);
+    const source = isHandle ? { state: handleInfo(entry.state, "state", def).index } : { live: entry.state as LiveValue<unknown> };
+    def.writes.push({ channel: entry.channel, source, map: entry.map });
   }
   for (const entry of record.stores ?? []) {
     if (!(entry instanceof StoreProvide)) throw new TypeError(`${def.id}: stores には store.from(state, actions) を並べます`);
     if (def.provides.some(p => p.store === entry.store)) throw new Error(`${def.id}: ストア ${entry.store.name} を stores に 2 回書いています`);
-    def.provides.push({ store: entry.store, state: handleInfo(entry.state, "state", def).index, actions: handleInfo(entry.actions, "actions", def).index });
+    // フォリオの useState の状態か、外の変わる値(get / subscribe)。ハンドルは get を持たないので、先にハンドルかを見る
+    const isHandle = typeof entry.state === "object" && entry.state !== null && HANDLE in entry.state;
+    if (isHandle) {
+      def.provides.push({ store: entry.store, source: { state: handleInfo(entry.state, "state", def).index, actions: handleInfo(entry.actions, "actions", def).index } });
+      continue;
+    }
+    if (!isLive(entry.state)) throw new TypeError(`${def.id}: ${entry.store.name}.from には、useState の状態か、get と subscribe を持つ値を渡します`);
+    const fns = entry.actions;
+    const plain = typeof fns === "object" && fns !== null && !(HANDLE in fns) && Object.values(fns).every(f => typeof f === "function");
+    if (!plain) throw new TypeError(`${def.id}: ${entry.store.name}.from に外の値を渡すときは、アクションを契約の名前ごとの関数で渡します({ save: () => … })`);
+    def.provides.push({ store: entry.store, source: { live: entry.state as LiveValue<object>, actions: Object.freeze({ ...(fns as Record<string, (...args: any[]) => void>) }) } });
   }
 }
 
@@ -927,7 +977,7 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
 
 /**
  * フォリオを定義する。view の根は既存の <html> か <body>(作らずに引き継ぐ)で、
- * 直下の子は根の末尾に、<Attach to> の子はその要素に足す。スタンザの欄に加えて channels を書ける。
+ * 直下の子は根の末尾に足す。離れた場所には createRoot の戻り値の mount で置く。スタンザの欄に加えて channels と stores を書ける。
  *
  * ```tsx
  * export const App = folio(({ useState }) => {
@@ -937,7 +987,7 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
  *     channels: [layout.from(state, st => ({ open: st.open }))],
  *   };
  * });
- * createRoot(document.body, App);
+ * createRoot(App, document.body);
  * ```
  */
 export function folio(setup: (tools: StanzaTools) => FolioDefinition): FolioComponent {

@@ -1,15 +1,16 @@
 /// <reference path="./trusted-types.d.ts" />
 // ブラウザでの実体。静的な index.html に、スタンザを置いて動かす。
-// - createRoot(el, App):文書に 1 つのルート(シングルトン)。既存の <html> / <body> を根として引き継ぎ、<Attach to> にスタンザを置く
-// - mount(X, el, { props }):既存の DOM の要素の中に、スタンザを 1 つ置く(命令的なコードからの入口)
+// - createRoot(App, el?):文書に 1 つのルート(シングルトン)。view があれば既存の <html> / <body> を根として引き継ぎ、根の直下にスタンザを足す
+// - handle.mount(X, el, { props }):フォリオに属するスタンザを、既存の DOM の要素の中に 1 つ置く(離れた場所、後からできる要素)
 // 要素は定義ごとに 1 回だけ createElement で作り(render.ts の toDOM)、インスタンスは cloneNode で複製して置く。HTML は解析しない。
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, type ParsedPath, collectDefs, reachableDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, type ParsedPath, collectDefs, reachableDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView, type LiveValue, type WriteEntry, isLive } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 import { DEV } from "./env.ts";
+export type { LiveValue } from "./define.ts";
 import { renderFolio, renderStanza, rootTag, toDOM, type Rendered } from "./render.ts";
 
 interface Instance {
@@ -46,8 +47,6 @@ interface Instance {
   inputs: unknown[] | undefined;
   /** useStore したストアの実体(番号は def.stores と同じ) */
   stores: StoreEntry[];
-  /** このインスタンスを含む、いちばん外の単位(mount かルート)。読んでいるストアの提供が終わったら、単位ごと止める */
-  unit: Unit;
   stop(): void;
 }
 
@@ -63,9 +62,6 @@ interface EachSite {
   unstarted: Element[];
 }
 
-/** 外から止められる単位:mount() 1 回分か、ルート(フォリオ)。stop は何度呼んでもよい */
-interface Unit { stop(): void }
-
 const instances = new WeakMap<Element, Instance>();
 
 /** 提供されたストアの実体:読むだけの状態と、呼べるアクション */
@@ -75,37 +71,20 @@ interface StoreEntry {
   actions: Readonly<Record<string, (...args: unknown[]) => void>>;
   /** 提供した側(エラーの文面に使う) */
   by: string;
-  /** いま useStore で読んでいるインスタンス。提供が終わったら、それぞれの単位(mount かルート)を止める */
-  readers: Set<Instance>;
 }
 /** 文書に提供されたストア(契約 → 実体)。ストアごとに 1 つ */
 const provided = new Map<StoreContract, StoreEntry>();
-/** 一度提供されて、いまは提供が終わっているストア(エラーの文面で、提供されたことがないのと区別する) */
-const ended = new WeakSet<StoreContract>();
 
 function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
   const current = provided.get(store);
   if (current) throw new Error(`ストア ${store.name} はもう提供されています(${current.by})。ストアは文書に 1 つです`);
   provided.set(store, entry);
+  // 提供はフォリオの stop で終わる。読んでいるスタンザもフォリオに属するので、同じ stop で止まっている
   signal.addEventListener("abort", () => {
-    if (provided.get(store) === entry) { provided.delete(store); ended.add(store); }
-    // 読んでいるスタンザを DOM に残すと、表示は古いまま、操作は黙って何もしない。読むインスタンスを含む単位(mount かルート)を、まるごと止めて外す。
-    // 止めるのは中断(abort)だけで、ここでは投げない。もう止まっている単位(止めている最中のフォリオ自身など)には何も起きない
-    const units = new Set([...entry.readers].map(inst => inst.unit));
-    entry.readers.clear();
-    for (const unit of units) unit.stop();
+    if (provided.get(store) === entry) provided.delete(store);
   }, { once: true });
 }
 
-/**
- * フォリオを書かずに、既存のコードがストアを提供する(導入の初期)。状態は get / subscribe(LiveValue と同じ形)、
- * アクションは契約の名前ごとの関数。後でフォリオの stores 欄に移せば、useStore する側は変わらない。戻り値で提供をやめる
- */
-export function provideStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>, state: LiveValue<S>, actions: A): () => void {
-  const own = new AbortController();
-  provide(store as StoreContract, { get: state.get, subscribe: adoptSubscribe(state) as StoreEntry["subscribe"], actions: Object.freeze({ ...actions }) as StoreEntry["actions"], by: "provideStore", readers: new Set() }, AbortSignal.any([app.signal, own.signal]));
-  return () => own.abort();
-}
 
 /** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
 const defs = new Map<string, Def>();
@@ -113,7 +92,7 @@ const defs = new Map<string, Def>();
 const app = new AbortController();
 /** createRoot で引き継いだ根の要素(文書に 1 つ) */
 let rootElement: Element | null = null;
-/** ルートが <Attach> に足したノード。ルートの根の中で、見張るのはこの中だけ */
+/** ルートが根の直下に足したノード。ルートの根の中で、見張るのはこの中だけ */
 let rootPlaced: Node[] = [];
 let watching = false;
 
@@ -158,45 +137,51 @@ function install(rendered: Rendered) {
 }
 
 export interface RootHandle {
-  /** 引き継いだ根の要素(<html> / <body>) */
-  readonly element: Element;
-  /** 止めて、<Attach> に置いたスタンザと、<html> に書いたチャネルの値を外す(根の要素と静的な DOM はそのまま) */
+  /** 引き継いだ根の要素(<html> / <body>)。view のないフォリオは null */
+  readonly element: Element | null;
+  /**
+   * スタンザを 1 つ、要素の中に置く。置いたスタンザはこのフォリオに属し、フォリオのストアとチャネルを読む。
+   * 置けるのは、どのスタンザも描いていない要素(静的な HTML、既存のコードの要素、フォリオの根)か、島(Island)の中だけ。
+   * フォリオの stop で一緒に止まる
+   */
+  mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...options: MountArgs<N>): Mounted;
+  /** 止めて、置いたスタンザ(根の直下、mount)と、<html> に書いたチャネルの値を外す(根の要素と静的な DOM はそのまま) */
   stop(): void;
 }
 
 /**
- * ルート(文書に 1 つのシングルトン)を作る。el は既存の <html> か <body> で、App の根と同じタグにする。
- * 根の要素は作らずに引き継ぎ、view の根の直下の子を根の末尾に、<Attach to> の子をその要素に足す。それ以外の DOM は管理しない。
- * App のチャネルは <html> に書く。
+ * ルート(文書に 1 つのシングルトン)を作る。
+ * - view のあるフォリオ:el は既存の <html> か <body> で、App の根と同じタグにする。根の要素は作らずに引き継ぎ、
+ *   view の根の直下の子を根の末尾に足す。それ以外の DOM は管理しない。
+ * - view のないフォリオ(置き場所だけ):el は渡さない。戻り値の mount で、要素ごとにスタンザを置く。
+ * どちらも、App のチャネルは <html> に書く。
  */
-export function createRoot(el: Element, App: FolioComponent): RootHandle {
+export function createRoot(App: FolioComponent, el?: Element): RootHandle {
   const def = defOf(App);
   if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
-  if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には mount で置きます");
+  if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には、戻り値の mount で置きます");
   const tag = rootTag(def);
-  if (el.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(渡されたのは <${el.localName}>)`);
+  if (tag === undefined && el) throw new Error(`${def.id}: view のないフォリオには根を渡しません(createRoot(App))。スタンザは戻り値の mount で置きます`);
+  if (tag !== undefined && el?.localName !== tag) throw new Error(`${def.id}: 根は <${tag}> なので、createRoot には document.${tag === "html" ? "documentElement" : "body"} を渡します(${el ? `渡されたのは <${el.localName}>` : "渡されていません"})`);
+  // view のないフォリオの根は、文書の外の要素(インスタンスの置き場所。中身は持たない)
+  const root = el ?? document.createElement("poetic-folio");
   ensureWatch();
   const rendered = renderFolio(App, defs);
-  // 子孫が useStore するストアを、フォリオ(か、先に provideStore したもの)が提供しているか
+  // 子孫が useStore するストアを、フォリオが提供しているか
   const offered = new Set(def.provides.map(p => p.store));
   for (const d of reachableDefs(def)) {
     for (const store of d.stores) {
-      if (!offered.has(store) && !provided.has(store)) throw new Error(`${d.id}: ストア ${store.name} を使っていますが、フォリオ ${def.id} が提供していません。stores に ${store.name}.from(state, actions) を書きます`);
+      if (!offered.has(store)) throw new Error(`${d.id}: ストア ${store.name} を使っていますが、フォリオ ${def.id} が提供していません。stores に ${store.name}.from(state, actions) を書きます`);
     }
   }
-  const targets = rendered.mounts.map(({ target }) => {
-    // 空なら根そのもの(根の直下の子)。to は根の中の要素か、根そのもの(<Attach to="body">)
-    const found = target === "" || el.matches(target) ? [el] : [...el.querySelectorAll(target)];
-    if (found.length !== 1) throw new Error(`${def.id}: Attach の to「${target}」に当たる要素が <${tag}> の中に ${found.length} 個あります(1 つにします)`);
-    return found[0]!;
-  });
-  rootElement = el;
+  rootElement = root;
   const placed: Node[] = [];
   rootPlaced = placed;
   const own = new AbortController();
+  const signal = AbortSignal.any([app.signal, own.signal]);
   const remove = () => runtimeWrite(() => {
     for (const node of placed) (node as ChildNode).remove();
-    el.removeAttribute("data-stanza");
+    root.removeAttribute("data-stanza");
     clearSlots(document.documentElement);
     rootElement = null;
     rootPlaced = [];
@@ -207,30 +192,27 @@ export function createRoot(el: Element, App: FolioComponent): RootHandle {
   try {
     install(rendered);
     runtimeWrite(() => {
-      rendered.mounts.forEach(({ nodes }, i) => {
+      for (const { nodes } of rendered.mounts) {
         const fragment = toDOM(nodes);
         listenFor(fragment);
         placed.push(...fragment.childNodes);
-        targets[i]!.append(fragment);
-      });
-      el.setAttribute("data-stanza", def.id);
+        root.append(fragment);
+      }
+      root.setAttribute("data-stanza", def.id);
     });
-    start(def, el, AbortSignal.any([app.signal, own.signal]), undefined, { stop: () => own.abort() });
+    start(def, root, signal, undefined);
   } catch (error) {
     own.abort();   // 置いたものを外し(remove)、起動した分のインスタンスと、提供したストアを片付ける
     throw error;
   }
-  return { element: el, stop: () => own.abort() };
-}
-
-/**
- * 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形)。
- * subscribe は options.signal の中断で外れるのが望ましい。解除関数を返せば、ランタイムが中断のときにそれも 1 回だけ呼ぶ
- * (signal を見ないアダプタでも漏れない)。何も返さなくてもよい
- */
-export interface LiveValue<T> {
-  get(): T;
-  subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): (() => void) | void;
+  return {
+    element: el ?? null,
+    mount: (stanza, element, ...options) => {
+      if (signal.aborted) throw new Error(`${def.id}: 止めたフォリオには mount できません。createRoot し直します`);
+      return place(stanza, element, options[0] ?? {}, signal);
+    },
+    stop: () => own.abort(),
+  };
 }
 
 /**
@@ -262,7 +244,7 @@ export interface MountOptions<N> {
   signal?: AbortSignal;
 }
 /** mount の第 3 引数。props に必須の欄があれば、options と props を省けない */
-type MountArgs<N> = {} extends N
+export type MountArgs<N> = {} extends N
   ? [options?: MountOptions<N>]
   : [options: MountOptions<N> & { props: MountProps<N> }];
 export interface Mounted {
@@ -272,19 +254,18 @@ export interface Mounted {
   stop(): void;
 }
 
-const isLive = (value: unknown): value is LiveValue<unknown> =>
-  typeof value === "object" && value !== null && typeof (value as LiveValue<unknown>).get === "function" && typeof (value as LiveValue<unknown>).subscribe === "function";
-
 /** 定義ごとの mount のテンプレート(1 回だけ作る) */
 const mountTemplates = new Map<Def, DocumentFragment>();
 
 /**
- * 既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
+ * フォリオの handle.mount の中身:既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
  * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
+ * フォリオが止まったら一緒に止まる
  */
-export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...[options = {}]: MountArgs<N>): Mounted {
+function place<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N>, folio: AbortSignal): Mounted {
   const def = defOf(stanza, false);
   if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
+  checkPlacement(def, element);
   ensureWatch();
   collectDefs(def, defs);
   let template = mountTemplates.get(def);
@@ -297,7 +278,7 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...[
   }
   const root = (template.firstElementChild!.cloneNode(true)) as Element;
   const own = new AbortController();
-  const signal = AbortSignal.any([app.signal, own.signal, ...(options.signal ? [options.signal] : [])]);
+  const signal = AbortSignal.any([app.signal, own.signal, folio, ...(options.signal ? [options.signal] : [])]);
   const props = (options.props ?? {}) as Record<string, unknown>;
   if (!def.needs && Object.keys(props).length) throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
   // もう中断されている signal なら、置かない(abort のリスナーは呼ばれないので、置くと残る)
@@ -321,9 +302,22 @@ export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...[
   // 起動の途中で止まることがある(connect が、読んでいるストアの提供を終わらせる、など)。外す処理は起動の前に付ける
   signal.addEventListener("abort", () => root.remove(), { once: true });
   // 起動に失敗したら(ストアが提供されていない、など)、足した要素を外して投げ直す
-  try { inst = start(def, root, signal, deps, { stop: () => own.abort() }); }
+  try { inst = start(def, root, signal, deps); }
   catch (error) { own.abort(); runtimeWrite(() => root.remove()); throw error; }
   return { element: root, stop: () => own.abort() };
+}
+
+/**
+ * mount の置き先は、どのスタンザも描いていない要素(静的な HTML、既存のコードの要素、フォリオの根)か、島(Island)の中だけ。
+ * スタンザが描いた要素の中に置くと、描き直しで消されたり、持ち主の判定が二重になったりする
+ */
+function checkPlacement(def: Def, element: Element) {
+  if (element === rootElement) return;
+  const owner = ownerElement(element);
+  if (!owner) return;
+  const island = element.closest("[data-island]");
+  if (island && owner.contains(island)) return;   // 持ち主のスタンザの島の中(中身はスタンザの外)
+  throw new Error(`${def.id}: mount の置き先 <${element.localName}> は、スタンザ ${owner.getAttribute("data-stanza")} が描いた要素の中です。置けるのは、静的な HTML か既存のコードの要素、フォリオの根、島(Island)の中だけです`);
 }
 
 interface StateCell<S> extends StateView<S> {
@@ -393,13 +387,13 @@ function ownerElement(el: Element): Element | null {
   return host && placementOwner(host);
 }
 
-/** el が、フォリオが置いたノード(根の直下と <Attach> の中身)の中にあるか。 */
+/** el が、フォリオが置いたノード(根の直下の中身)の中にあるか。 */
 function placedByRoot(el: Element): boolean {
   return rootPlaced.some(node => node === el || node.contains(el));
 }
 
 /**
- * フォリオが根の直下か <Attach> の直下に書いた条件(present)は、テンプレートの隣に、後から要素を置く。
+ * フォリオが根の直下に書いた条件(present)は、テンプレートの隣に、後から要素を置く。
  * その要素もフォリオが置いたノードに数える(持ち主の判定、見張り、stop で外す対象)。
  */
 function adoptPlaced(template: Element, el: Element) {
@@ -412,7 +406,7 @@ function forgetPlaced(el: Element) {
 
 /** スタンザの根の要素を置いた側(親)のスタンザの根の要素。差し込み口の直下なら、中身の持ち主。 */
 function placementOwner(stanzaRoot: Element): Element | null {
-  if (rootElement && rootPlaced.includes(stanzaRoot)) return rootElement;   // 置き先(<Attach to> の要素)が静的でも、置いたのはフォリオ
+  if (rootElement && rootPlaced.includes(stanzaRoot)) return rootElement;   // 根の直下に置いたのはフォリオ
   const parent = stanzaRoot.parentElement;
   if (!parent) return null;
   if (parent.hasAttribute("data-slot")) {
@@ -422,10 +416,10 @@ function placementOwner(stanzaRoot: Element): Element | null {
   return ownerElement(parent);
 }
 
-function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, unit: Unit): Instance {
+function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined): Instance {
   const own = new AbortController();
   const inst: Instance = {
-    def, root, deps, unit,
+    def, root, deps,
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
     states: [], actions: [], children: new Map(), rows: [], eachSites: [], eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
@@ -443,20 +437,30 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   // フォリオが提供するストア(子が起動する前に)
   for (const p of def.provides) {
-    const cell = inst.states[p.state]!;
-    provide(p.store, { get: cell.get, subscribe: cell.subscribe as StoreEntry["subscribe"], actions: Object.freeze(inst.actions[p.actions]!), by: `フォリオ ${def.id}`, readers: new Set() }, inst.signal);
+    const by = `フォリオ ${def.id}`;
+    if ("live" in p.source) {
+      // 外の値:get はメソッドとして呼び、subscribe は解除関数も中断のときに呼ぶ
+      const live = p.source.live;
+      provide(p.store, { get: () => live.get(), subscribe: adoptSubscribe(live) as StoreEntry["subscribe"], actions: p.source.actions as StoreEntry["actions"], by }, inst.signal);
+      continue;
+    }
+    const cell = inst.states[p.source.state]!;
+    provide(p.store, { get: cell.get, subscribe: cell.subscribe as StoreEntry["subscribe"], actions: Object.freeze(inst.actions[p.source.actions]!), by }, inst.signal);
+  }
+  // 外の値(LiveValue)を写すチャネル。変わったら、そのチャネルだけを書き直す(フォリオは描き直さない)
+  for (const write of def.writes) {
+    if (!("live" in write.source)) continue;
+    adoptSubscribe(write.source.live)(() => {
+      if (!inst.signal.aborted) runtimeWrite(() => writeChannel(inst, write));
+    }, { signal: inst.signal });
   }
   // useStore したストア。変わったら描き直す
   inst.stores = def.stores.map(store => {
     const entry = provided.get(store);
     if (!entry) {
-      throw new Error(ended.has(store)
-        ? `${def.id}: ストア ${store.name} が提供されていません。一度提供されましたが、その提供は終わっています(フォリオの stop、provideStore の解除)。提供し直してから、このスタンザを置き直します`
-        : `${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書くか、provideStore で提供します`);
+      throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書きます`);
     }
     entry.subscribe(() => update(inst), { signal: inst.signal });
-    entry.readers.add(inst);
-    inst.signal.addEventListener("abort", () => entry.readers.delete(inst), { once: true });
     return entry;
   });
   instances.set(root, inst);
@@ -471,7 +475,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     if (inst.signal.aborted) break;   // 子の connect が単位を止めた。残りの子は起動しない
     if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);
-    inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), inst.unit));
+    inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
     trackChild(inst, el);
   }
 
@@ -896,6 +900,13 @@ function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, val
   const text = channel.shape[key]!.format(value);
   if (slot.target === "attr") root.setAttribute(slot.name, text);
   else (root as HTMLElement).style.setProperty(slot.name, text);
+}
+
+/** チャネル 1 つを、元(フォリオの状態か、外の LiveValue)のいまの値で <html> に書く(呼ぶ側が runtimeWrite で囲む) */
+function writeChannel(inst: Instance, write: WriteEntry) {
+  const source = "live" in write.source ? write.source.live.get() : inst.states[write.source.state]!.get();
+  const values = write.map(source);
+  for (const key of Object.keys(write.channel.shape)) writeSlot(document.documentElement, write.channel, key, values[key]);
 }
 
 /** フォリオが書いたチャネルの値を外す。もとからあった属性と、ほかの style の宣言は残す(呼ぶ側が runtimeWrite で囲む)。 */
@@ -1332,7 +1343,7 @@ function reconcile(inst: Instance) {
       const el = site.unstarted[0]!;
       if (el.isConnected && !inst.attached.has(el)) {
         const id = el.getAttribute("data-stanza")!;
-        const started = start(defById(id), el, inst.signal, resolveDeps(inst, el), inst.unit);
+        const started = start(defById(id), el, inst.signal, resolveDeps(inst, el));
         inst.attached.set(el, started);
         trackChild(inst, el);
       }
@@ -1414,7 +1425,7 @@ function evalWhen(inst: Instance, rec: Rec) {
       if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
       if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
       const childDef = defById(childEl.getAttribute("data-stanza")!);
-      inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), inst.unit));
+      inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl)));
       trackChild(inst, childEl);
     }
   } else if (!want && shown) {
@@ -1460,13 +1471,13 @@ function lifecycle(inst: Instance): boolean {
       adoptPlaced(template, el);
       ensureUnit(inst, el);
       registerSubtree(inst, el);
-      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), inst.unit));
+      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
       trackChild(inst, el);
       // 差し込み口の中身にある、自分が置いたスタンザと条件
       for (const childEl of el.querySelectorAll("[data-stanza]")) {
         if (inst.signal.aborted) return false;
         if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
-        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl), inst.unit));
+        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl)));
         trackChild(inst, childEl);
       }
       placed = true;
@@ -1596,12 +1607,7 @@ function render(inst: Instance) {
     runWhens(inst);
     // 子を起動した先(connect)で、この単位が止まることがある。止まったら、外したチャネルの値を書き戻さず、続きも描かない
     if (inst.signal.aborted) return;
-    for (const write of inst.def.writes) {
-      const values = write.map(inst.states[write.state]!.get());
-      for (const key of Object.keys(write.channel.shape)) {
-        writeSlot(document.documentElement, write.channel, key, values[key]);
-      }
-    }
+    for (const write of inst.def.writes) writeChannel(inst, write);
     flushPending(inst, "bind");
     if (inst.signal.aborted) return;
     // 差し込み口の中身を置いたら、その束縛と一覧も描く
@@ -1706,7 +1712,7 @@ function report(records: MutationRecord[]) {
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
     // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ルートの根(<html> / <body>)の中で
-    // ルートが持つのは <Attach> に置いたスタンザだけで、静的な部分は見ない。<html> の属性はチャネルが書く
+    // ルートが持つのは根の直下に置いたものだけで、静的な部分は見ない。<html> の属性はチャネルが書く
     if (record.type === "attributes" && target === document.documentElement && target !== rootElement) {
       if (rootElement && channelAttrs.has(record.attributeName!)) report1(rootElement.getAttribute("data-stanza")!, record, target);
       continue;
