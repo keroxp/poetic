@@ -6,7 +6,7 @@
 // その後に書くのは data-bind の属性と、チャネルの属性・CSS 変数だけ。
 // 描き直しは同期:アクションから戻った時点で DOM は新しい状態に揃っている。
 
-import { applyTest, collectDefs, reachableDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView } from "./define.ts";
+import { applyTest, type ParsedPath, collectDefs, reachableDefs, defOf, dig, HANDLE, parsePath, type Def, type StanzaComponent, type Source, type ElementHandle, type HandleInfo, type RefMarker, type FolioComponent, type StoreContract, type StoreActions, type RowsLive, type StateView } from "./define.ts";
 import type { ChannelValue, Shape } from "./channel.ts";
 import { attrText } from "./attr.ts";
 import { DEV } from "./env.ts";
@@ -25,6 +25,16 @@ interface Instance {
   children: Map<Element, Instance>;
   /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
   rows: Map<string, object>[];
+  /** 一覧ごとの索引(テンプレート・コンテナ・キー → 行の要素)。querySelector で探さずに引く */
+  eachSites: (EachSite | undefined)[];
+  /** 置かれていなかった一覧を探した時の table.version(構造が変わるまで探し直さない) */
+  eachAbsent: number[];
+  /** 一覧ごとの、前に作った項目の表の元(出どころ・項目の配列・キーの並び) */
+  eachState: ({ source: unknown; items: readonly object[]; keys: string[] } | undefined)[];
+  /** 束縛・条件・子の記録と、出どころの欄の索引(W34) */
+  table: Table;
+  /** 1 回の描き直しの間だけ覚えておく派生の値(番号 → 値) */
+  deriveRound: Map<number, object> | undefined;
   /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
   attached: Map<Element, Instance>;
   /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
@@ -39,6 +49,18 @@ interface Instance {
   /** このインスタンスを含む、いちばん外の単位(mount かルート)。読んでいるストアの提供が終わったら、単位ごと止める */
   unit: Unit;
   stop(): void;
+}
+
+/** 一覧 1 つぶんの索引。テンプレートが DOM から外れたら(present で外された)作り直す。 */
+interface EachSite {
+  template: HTMLTemplateElement;
+  container: Element;
+  /** data-key → 行の要素。reconcile が行を足し引きするときに保つ */
+  byKey: Map<string, Element>;
+  /** 最後に行を合わせたキーの並び(いまのと同じ配列なら、並べ直しを飛ばす) */
+  applied: string[] | undefined;
+  /** まだインスタンスを作っていない、スタンザの行 */
+  unstarted: Element[];
 }
 
 /** 外から止められる単位:mount() 1 回分か、ルート(フォリオ)。stop は何度呼んでもよい */
@@ -406,7 +428,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     def, root, deps, unit,
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
-    states: [], actions: [], children: new Map(), rows: [], attached: new Map(),
+    states: [], actions: [], children: new Map(), rows: [], eachSites: [], eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stores: [],
@@ -440,12 +462,17 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
+  // 束縛・条件の表を作る(子を動かす前に。子の記録が、置いた単位に載る)
+  inst.deriveRound = new Map();   // 表を作る間は、派生を 1 回だけ計算する
+  try { registerSubtree(inst, root); } finally { inst.deriveRound = undefined; }
+
   // 1. 子を動かす。一覧の行のスタンザは描画時に動かす。
   for (const el of ownedStanzas(root)) {
     if (inst.signal.aborted) break;   // 子の connect が単位を止めた。残りの子は起動しない
     if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);
     inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), inst.unit));
+    trackChild(inst, el);
   }
 
   // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と条件の子もここで動く
@@ -739,11 +766,9 @@ function handleOf(el: Element): ElementHandle {
 
 /** use(rows):一覧の行の要素と、行の中の ref を引く。 */
 function rowsLive(inst: Instance, index: number): RowsLive {
-  const container = () => {
-    // 一覧が present の付いた要素の中にあって、いまは置かれていないなら、行はない(空の一覧と同じに扱う)
-    return owned(inst.root, `template[data-each="${index}"]`)[0]?.parentElement ?? undefined;
-  };
-  const rowElement = (key: string) => [...(container()?.children ?? [])].find(el => el.getAttribute("data-key") === key);
+  // 一覧が present の付いた要素の中にあって、いまは置かれていないなら、行はない(空の一覧と同じに扱う)
+  const container = () => eachSite(inst, index)?.container;
+  const rowElement = (key: string) => eachSite(inst, index)?.byKey.get(key);
   const checkRef = (ref: RefMarker) => {
     if (ref.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザの ref です`);
   };
@@ -756,8 +781,7 @@ function rowsLive(inst: Instance, index: number): RowsLive {
       checkRef(ref);
       const row = rowElement(key);
       if (!row) return undefined as never;
-      const el = [row, ...row.querySelectorAll(`[data-ref="${ref.name}"]`)]
-        .find(e => e.getAttribute("data-ref") === ref.name && ownerElement(e) === inst.root);
+      const el = rowRef(inst, row, ref.name);
       if (el && ref.tag === "island") return islandOf(el) as never;   // 島は生の要素
       return (el && handleOf(el)) as never;
     },
@@ -788,6 +812,7 @@ const pendingFocus: Element[] = [];
  * 描き終えてから、変わった状態の subscribe の関数を、最後の値で呼ぶ。
  */
 function update(inst: Instance) {
+  inst.deriveRound?.clear();   // 状態が変わったので、覚えた派生の値は古い
   if (inst.signal.aborted) return;
   if (inst.rendering) { inst.dirty = true; return; }
   inst.rendering = true;
@@ -798,13 +823,16 @@ function update(inst: Instance) {
       inst.dirty = false;
       runtimeWrite(() => render(inst));
     } while (inst.dirty);
+  } catch (error) {
+    inst.deriveRound = undefined;
+    throw error;
   } finally {
     inst.rendering = false;
   }
   flushFocus();
   if (DEV) renders[inst.def.id] = (renders[inst.def.id] ?? 0) + 1;
   // subscribe の関数が状態を変えると、ここに入れ子で戻ってくる。変え続けるなら、スタックが溢れる前に知らせる
-  if (++notifying > 100) { notifying = 0; throw new Error(`${inst.def.id}: subscribe の中で状態が変わり続けています`); }
+  if (++notifying > 100) { notifying = 0; inst.deriveRound = undefined; throw new Error(`${inst.def.id}: subscribe の中で状態が変わり続けています`); }
   try {
     for (const state of inst.states) if (state.changed) state.notify();
     // 購読された派生の値は、浅く比べて変わったときだけ知らせる
@@ -817,6 +845,7 @@ function update(inst: Instance) {
     });
   } finally {
     if (notifying > 0) notifying--;
+    inst.deriveRound = undefined;
   }
 }
 
@@ -836,8 +865,13 @@ function sourceAt(inst: Instance, source: Source): object {
 }
 
 function deriveAt(inst: Instance, index: number): object {
+  const cache = inst.deriveRound;
+  const hit = cache?.get(index);
+  if (hit) return hit;
   const derive = inst.def.derives[index]!;
-  return derive.fn(sourceAt(inst, derive.state));
+  const value = derive.fn(sourceAt(inst, derive.state));
+  cache?.set(index, value);
+  return value;
 }
 
 function flushFocus() {
@@ -875,74 +909,434 @@ function clearSlots(root: Element) {
   written.styleAdded = false;
 }
 
-/**
- * 一覧を項目に合わせる。キーが同じ行は同じ要素を使い回し(フォーカスや入力中の値が残る)、
- * 新しいキーだけ <template data-each> を複製し、なくなったキーの行は外す。並びは moveBefore で直す。
- */
+// ---- 束縛の表と索引(W34) ----
+// 束縛(data-bind)、条件(present / &&)、束縛を受け取る子を「記録(Rec)」にして、インスタンスごとに持つ。
+// 記録は、場所(出どころと欄)から引ける索引に載る。状態が変わったら、変わった欄の記録だけを当て直す。
+// 記録は、構造が変わるとき(行の複製・取り外し、条件で置く・外す)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
+
+type RecKind = "bind" | "when" | "stanza-when" | "child";
+const NONE = Symbol("none");
+
+interface UnitNode {
+  /** 行・条件で置いた要素・子のスタンザの根。インスタンスの根の単位は root が根の要素 */
+  root: Element;
+  recs: Set<Rec>;
+  kids: Set<UnitNode>;
+  parent: UnitNode | undefined;
+  /** この単位の中にある、inst が置いた子のインスタンスの根(止めるときに引く) */
+  childEls: Set<Element>;
+}
+
+interface EqGroup {
+  /** 相手の側の、前に見た値 */
+  last: unknown;
+  /** こちら側の値 → その値の記録(相手が変わったら、前と後の値の記録だけ当て直す) */
+  byValue: Map<unknown, Set<Rec>>;
+}
+
+interface Watch {
+  /** 欄(最初の段)→ その欄を読む記録 */
+  fields: Map<string, Set<Rec>>;
+  /** 欄ごとの、前に見た値 */
+  last: Map<string, unknown>;
+  /** 出どころそのものを読む記録 */
+  whole: Set<Rec>;
+  lastWhole: unknown;
+  /** 場所(key)→ 「行の値と比べる」束縛 */
+  eq: Map<string, EqGroup>;
+}
+
+interface Rec {
+  kind: RecKind;
+  el: Element;
+  /** bind の属性名 */
+  name: string;
+  /** bind / when / stanza-when の場所(Binding.path)。child は "" */
+  path: string;
+  parsed: ParsedPath | undefined;
+  unit: UnitNode | undefined;
+  dead: boolean;
+  unlinks: (() => void)[];
+  /** 行の項目だけを読む記録の、読む欄(最初の段)と前の値。変わっていない行の記録は当て直さない */
+  row: { top: string | undefined; last: unknown } | undefined;
+  /** 「行の値と比べる」束縛の、こちら側の値と、載せた群 */
+  eq: { group: EqGroup; value: unknown } | undefined;
+}
+
+interface Table {
+  root: UnitNode;
+  units: Map<Element, UnitNode>;
+  pending: Record<RecKind, Set<Rec>>;
+  watch: Map<string, Watch>;
+  /** "一覧の番号:行のキー" → その行の項目を読む記録 */
+  rowRecs: Map<string, Set<Rec>>;
+  /** 単位を足し引きした数(置かれていない一覧を、構造が変わるまで探し直さないために数える) */
+  version: number;
+}
+
+function createTable(root: Element): Table {
+  const rootUnit: UnitNode = { root, recs: new Set(), kids: new Set(), parent: undefined, childEls: new Set() };
+  return {
+    root: rootUnit, units: new Map(),
+    pending: { bind: new Set(), when: new Set(), "stanza-when": new Set(), child: new Set() },
+    watch: new Map(), rowRecs: new Map(), version: 0,
+  };
+}
+
+/** 単位の根になる要素か(行、条件で置いた要素、inst が置いた子のスタンザの根)。持ち主は呼ぶ側が確かめる。 */
+function unitRootCandidate(el: Element): boolean {
+  return el.hasAttribute("data-key") || el.hasAttribute("data-when-shown") || el.hasAttribute("data-stanza");
+}
+
+function unitFor(inst: Instance, el: Element | null): UnitNode {
+  const { units, root } = inst.table;
+  for (let e = el; e && e !== inst.root; e = e.parentElement) {
+    const unit = units.get(e);
+    if (unit) return unit;
+  }
+  return root;
+}
+
+function ensureUnit(inst: Instance, el: Element): UnitNode {
+  const { units } = inst.table;
+  if (el === inst.root) return inst.table.root;
+  let unit = units.get(el);
+  if (unit) return unit;
+  inst.table.version++;
+  const parent = unitFor(inst, el.parentElement);
+  unit = { root: el, recs: new Set(), kids: new Set(), parent, childEls: new Set() };
+  parent.kids.add(unit);
+  units.set(el, unit);
+  return unit;
+}
+
+/** 単位(とその中の単位)の記録を外す。 */
+function dropUnit(inst: Instance, el: Element) {
+  const unit = inst.table.units.get(el);
+  if (!unit) return;
+  inst.table.version++;
+  unit.parent?.kids.delete(unit);
+  const drop = (u: UnitNode) => {
+    for (const rec of u.recs) unlinkRec(inst, rec);
+    for (const kid of u.kids) drop(kid);
+    inst.table.units.delete(u.root);
+    u.recs.clear();
+    u.kids.clear();
+  };
+  drop(unit);
+}
+
+function unlinkRec(inst: Instance, rec: Rec) {
+  rec.dead = true;
+  for (const unlink of rec.unlinks) unlink();
+  rec.unlinks.length = 0;
+  inst.table.pending[rec.kind].delete(rec);
+}
+
+function watchOf(inst: Instance, source: string): Watch {
+  let watch = inst.table.watch.get(source);
+  if (!watch) inst.table.watch.set(source, watch = { fields: new Map(), last: new Map(), whole: new Set(), lastWhole: NONE, eq: new Map() });
+  return watch;
+}
+
+/** 場所の最初の段(状態 "0.doc.title" なら "doc")。 */
+function topOf(key: string): string {
+  const dot = key.indexOf(".");
+  return dot < 0 ? key : key.slice(0, dot);
+}
+
+/** 記録が読む場所を、索引に載せる。 */
+function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean) {
+  const { source, key } = parsed;
+  if (source.startsWith("r")) {
+    const rowKey = rec.el.closest("[data-key]")?.getAttribute("data-key");
+    if (rowKey == null) return;
+    const id = `${source.slice(1)}:${rowKey}`;
+    let set = inst.table.rowRecs.get(id);
+    if (!set) inst.table.rowRecs.set(id, set = new Set());
+    set.add(rec);
+    rec.unlinks.push(() => { set.delete(rec); if (!set.size) inst.table.rowRecs.delete(id); });
+    if (single && !rec.row) rec.row = { top: key === undefined ? undefined : topOf(key), last: NONE };
+    return;
+  }
+  const watch = watchOf(inst, source);
+  if (key === undefined) {
+    if (!watch.whole.size) watch.lastWhole = rawValueAt(inst, inst.root, source, undefined, "");
+    watch.whole.add(rec);
+    rec.unlinks.push(() => { watch.whole.delete(rec); });
+    return;
+  }
+  const top = topOf(key);
+  let set = watch.fields.get(top);
+  if (!set) {
+    watch.fields.set(top, set = new Set());
+    watch.last.set(top, rawValueAt(inst, inst.root, source, top, ""));
+  }
+  set.add(rec);
+  rec.unlinks.push(() => { set.delete(rec); if (!set.size) { watch.fields.delete(top); watch.last.delete(top); } });
+}
+
+/** 「行の値と比べる」束縛の相手の側を、値で引ける群に載せる。相手が行の項目なら、ふつうの場所として載せる。 */
+function linkEq(inst: Instance, rec: Rec, other: ParsedPath) {
+  if (other.source.startsWith("r")) { linkPath(inst, rec, other, false); return; }
+  const watch = watchOf(inst, other.source);
+  const id = other.key ?? "";
+  let group = watch.eq.get(id);
+  if (!group) watch.eq.set(id, group = { last: rawValueAt(inst, inst.root, other.source, other.key, ""), byValue: new Map() });
+  rec.eq = { group, value: NONE };
+  // 群は空になっても残す(まだ当て直していない記録が、この群に載る)
+  rec.unlinks.push(() => {
+    const e = rec.eq;
+    if (!e) return;
+    const bucket = e.group.byValue.get(e.value);
+    bucket?.delete(rec);
+    if (bucket && !bucket.size) e.group.byValue.delete(e.value);
+  });
+}
+
+function addRec(inst: Instance, rec: Rec, pending: boolean) {
+  const unit = unitFor(inst, rec.el);
+  rec.unit = unit;
+  unit.recs.add(rec);
+  const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
+  const single = paths.length === 1;
+  for (const path of paths) {
+    const parsed = parsePath(path);
+    if (rec.kind !== "child") rec.parsed = parsed;
+    linkPath(inst, rec, parsed, single);
+    if (parsed.test?.bind !== undefined) {
+      const other = parsePath(parsed.test.bind);
+      if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
+      else linkEq(inst, rec, other);
+    }
+  }
+  if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
+  if (pending) inst.table.pending[rec.kind].add(rec);
+}
+
+/** 子の根の data-stanza-needs にある、束縛(props)の場所。 */
+function childPaths(el: Element): string[] {
+  const text = el.getAttribute("data-stanza-needs");
+  if (text === null) return [];
+  return Object.values(JSON.parse(text) as Record<string, NeedSpec>).flatMap(need => need.bind !== undefined ? [need.bind] : []);
+}
+
+const TABLE_SELECTOR = "[data-bind],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
+
+/** scope(とその中)にある、inst の束縛・条件・単位を表に足す。起動時と、行や条件で要素を置いたときに呼ぶ。 */
+function registerSubtree(inst: Instance, scope: Element) {
+  const all = [...(scope.matches(TABLE_SELECTOR) ? [scope] : []), ...scope.querySelectorAll(TABLE_SELECTOR)];
+  for (const el of all) {
+    // 子のスタンザの根は、置いた側(placementOwner)の単位に数える。それ以外は、要素の持ち主が inst のものだけ
+    if (el.hasAttribute("data-stanza")) {
+      if (placementOwner(el) === inst.root && unitRootCandidate(el)) ensureUnit(inst, el);
+    }
+    if (ownerElement(el) !== inst.root || islandInside(inst.root, el)) continue;
+    if (el.hasAttribute("data-key") || el.hasAttribute("data-when-shown")) ensureUnit(inst, el);
+    if (el.localName === "template") {
+      if (el.hasAttribute("data-when")) addRec(inst, newRec("when", el, "", el.getAttribute("data-when")!), true);
+      if (el.hasAttribute("data-stanza-when")) addRec(inst, newRec("stanza-when", el, "", el.getAttribute("data-stanza-when")!), true);
+      continue;
+    }
+    const bind = el.getAttribute("data-bind");
+    if (bind === null) continue;
+    for (const entry of bind.split(" ")) {
+      const separator = entry.indexOf(":");
+      if (separator < 0) continue;
+      addRec(inst, newRec("bind", el, decodeURIComponent(entry.slice(0, separator)), entry.slice(separator + 1)), true);
+    }
+  }
+}
+
+function newRec(kind: RecKind, el: Element, name: string, path: string): Rec {
+  return { kind, el, name, path, parsed: undefined, unit: undefined, dead: false, unlinks: [], row: undefined, eq: undefined };
+}
+
+/** inst が置いた子のインスタンスを、表に足す(止める単位と、束縛を受け取る子の記録)。 */
+function trackChild(inst: Instance, el: Element) {
+  const unit = unitFor(inst, el);
+  unit.childEls.add(el);
+  if (childPaths(el).length) addRec(inst, newRec("child", el, "", ""), false);
+}
+
+/** 変わった出どころの欄を読む記録を、当て直す対象に積む。描き直しの最初に呼ぶ。 */
+function detectChanges(inst: Instance) {
+  const { pending } = inst.table;
+  const mark = (recs: Iterable<Rec>) => { for (const rec of recs) pending[rec.kind].add(rec); };
+  for (const [source, watch] of inst.table.watch) {
+    if (watch.whole.size) {
+      const now = rawValueAt(inst, inst.root, source, undefined, "");
+      if (!Object.is(now, watch.lastWhole)) { watch.lastWhole = now; mark(watch.whole); }
+    }
+    for (const [top, recs] of watch.fields) {
+      const now = rawValueAt(inst, inst.root, source, top, "");
+      if (!Object.is(now, watch.last.get(top))) { watch.last.set(top, now); mark(recs); }
+    }
+    for (const [key, group] of watch.eq) {
+      const now = rawValueAt(inst, inst.root, source, key === "" ? undefined : key, "");
+      if (Object.is(now, group.last)) continue;
+      const before = group.last;
+      group.last = now;
+      // 相手が前の値から今の値に変わった。比べる値がそのどちらかの記録だけが、答えが変わる
+      const a = group.byValue.get(before);
+      const b = group.byValue.get(now);
+      if (a) mark(a);
+      if (b) mark(b);
+    }
+  }
+}
+
+/** 項目の変わった行の、項目を読む記録を、当て直す対象に積む。 */
+function markRow(inst: Instance, index: number, key: string, item: object) {
+  const recs = inst.table.rowRecs.get(`${index}:${key}`);
+  if (!recs) return;
+  for (const rec of recs) {
+    if (rec.row) {
+      const now = rec.row.top === undefined ? item : (item as Record<string, unknown>)[rec.row.top];
+      if (Object.is(now, rec.row.last)) continue;
+    }
+    inst.table.pending[rec.kind].add(rec);
+  }
+}
+
+/** 記録の行の項目の、いまの値(行の項目だけを読む記録が、当て直したあとに覚える)。 */
+function rememberRow(inst: Instance, rec: Rec) {
+  if (!rec.row || !rec.parsed) return;
+  const row = rec.el.closest("[data-key]");
+  const item = row && inst.rows[Number(rec.parsed.source.slice(1))]?.get(row.getAttribute("data-key")!);
+  rec.row.last = item === undefined ? NONE : rec.row.top === undefined ? item : (item as Record<string, unknown>)[rec.row.top];
+}
+
+// ---- 一覧 ----
+
 /**
  * 一覧ごとに、キーから項目への表を作る。行の中の条件(present)と束縛がこの表を引くので、描き直しの最初に作る。
+ * 出どころが前と同じ(状態とストア)なら項目も同じなので、一覧ごと飛ばす。項目が前と違う行は、その行の記録を当て直す対象に積む。
  */
 function collectRows(inst: Instance) {
   inst.def.eaches.forEach((each, index) => {
+    const source = sourceAt(inst, each.state);
+    const prev = inst.eachState[index];
+    if (prev && each.state !== "needs" && Object.is(prev.source, source)) return;
+    const items = each.items(source);
+    if (prev && Object.is(prev.items, items)) { prev.source = source; return; }
     const rows = new Map<string, object>();
-    for (const item of each.items(sourceAt(inst, each.state))) {
+    for (const item of items) {
       const key = each.key(item);
       if (rows.has(key)) throw new Error(`${inst.def.id}: 一覧のキー ${key} が重複しています`);
       rows.set(key, item);
     }
+    const before = inst.rows[index];
     inst.rows[index] = rows;
+    // 並びと数が前と同じなら、キーの配列は前のものを使い回す(reconcile が、同じ配列なら飛ばす)
+    const keys = [...rows.keys()];
+    const same = prev !== undefined && prev.keys.length === keys.length && prev.keys.every((k, i) => k === keys[i]);
+    inst.eachState[index] = { source, items, keys: same ? prev.keys : keys };
+    for (const [key, item] of rows) if (!before || before.get(key) !== item) markRow(inst, index, key, item);
   });
 }
 
+/** 一覧の索引を返す。テンプレートが外れていたら引き直し、行の表は 1 度だけ子を走査して作る。置かれていなければ undefined。 */
+function eachSite(inst: Instance, index: number): EachSite | undefined {
+  let site = inst.eachSites[index];
+  if (site && inst.root.contains(site.template)) return site;
+  if (inst.eachAbsent[index] === inst.table.version) return undefined;
+  const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
+  if (!template) { inst.eachSites[index] = undefined; inst.eachAbsent[index] = inst.table.version; return undefined; }
+  const container = template.parentElement!;
+  const byKey = new Map<string, Element>();
+  const unstarted: Element[] = [];
+  for (const el of container.children) {
+    const key = el.getAttribute("data-key");
+    if (key === null) continue;
+    byKey.set(key, el);
+    if (el.hasAttribute("data-stanza")) unstarted.push(el);
+  }
+  site = { template, container, byKey, applied: undefined, unstarted };
+  inst.eachSites[index] = site;
+  return site;
+}
+
+/** 行ごとの、ref 名 → 要素の索引(最初に引いたときに作る。要素が外れていたら作り直す)。 */
+const rowRefs = new WeakMap<Element, Map<string, Element | undefined>>();
+
+function rowRef(inst: Instance, row: Element, name: string): Element | undefined {
+  let refs = rowRefs.get(row);
+  if (!refs) rowRefs.set(row, refs = new Map());
+  const cached = refs.get(name);
+  if (cached && row.contains(cached)) return cached;
+  // 行の中に後から置かれた要素(行の中の present)があるので、見つからなかったときも毎回探し直す
+  const el = [row, ...row.querySelectorAll(`[data-ref="${name}"]`)]
+    .find(e => e.getAttribute("data-ref") === name && ownerElement(e) === inst.root);
+  if (el) refs.set(name, el); else refs.delete(name);
+  return el;
+}
+
+/**
+ * 一覧を項目に合わせる。キーが同じ行は同じ要素を使い回し(フォーカスや入力中の値が残る)、
+ * 新しいキーだけ <template data-each> を複製し、なくなったキーの行は外す。並びは moveBefore で直す。
+ * キーの並びが前に合わせたときと同じなら、何もしない。
+ */
 function reconcile(inst: Instance) {
   inst.def.eaches.forEach((_, index) => {
-    const template = owned(inst.root, `template[data-each="${index}"]`)[0] as HTMLTemplateElement | undefined;
+    const site = eachSite(inst, index);
     // 一覧が present の付いた要素の中にあって、いまは置かれていない
-    if (!template) return;
-    const rows = inst.rows[index]!;
-    const container = template.parentElement!;
-    // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)を複製する
-    const rowStanza = template.getAttribute("data-row-stanza");
-    const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
-    const needs = template.getAttribute("data-stanza-needs");
-    const existing = new Map<string, Element>();
-    for (const el of container.children) {
-      const key = el.getAttribute("data-key");
-      if (key !== null) existing.set(key, el);
-    }
-    let cursor: Element = template;
-    for (const key of rows.keys()) {
-      let el = existing.get(key);
-      existing.delete(key);
-      if (!el) {
-        el = (source.content.firstElementChild!.cloneNode(true)) as Element;
-        el.setAttribute("data-key", key);
-        if (needs !== null) el.setAttribute("data-stanza-needs", needs);
-        container.insertBefore(el, cursor.nextSibling);
-        whens(inst, el);   // 新しい行の中の条件(行がスタンザなら、その条件は行のスタンザが見る)
-      } else if (cursor.nextElementSibling !== el) {
-        // moveBefore は要素の状態(フォーカスなど)を保ったまま動かす。ない環境では insertBefore
-        const move = (container as unknown as { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
-        if (move) move.call(container, el, cursor.nextSibling);
-        else container.insertBefore(el, cursor.nextSibling);
+    if (!site) return;
+    const state = inst.eachState[index]!;
+    const { template, container, byKey: existing } = site;
+    if (site.applied !== state.keys) {
+      const rows = inst.rows[index]!;
+      // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)を複製する
+      const rowStanza = template.getAttribute("data-row-stanza");
+      const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
+      const needs = template.getAttribute("data-stanza-needs");
+      const kept = new Set<string>();
+      const created: Element[] = [];
+      let cursor: Element = template;
+      for (const key of rows.keys()) {
+        let el = existing.get(key);
+        kept.add(key);
+        if (!el) {
+          el = (source.content.firstElementChild!.cloneNode(true)) as Element;
+          el.setAttribute("data-key", key);
+          if (needs !== null) el.setAttribute("data-stanza-needs", needs);
+          container.insertBefore(el, cursor.nextSibling);
+          existing.set(key, el);
+          created.push(el);
+          registerSubtree(inst, el);   // 新しい行の束縛と条件(行がスタンザなら、その条件は行のスタンザが見る)
+          ensureUnit(inst, el);
+        } else if (cursor.nextElementSibling !== el) {
+          // moveBefore は要素の状態(フォーカスなど)を保ったまま動かす。ない環境では insertBefore
+          const move = (container as unknown as { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+          if (move) move.call(container, el, cursor.nextSibling);
+          else container.insertBefore(el, cursor.nextSibling);
+        }
+        cursor = el;
       }
-      cursor = el;
+      if (existing.size !== kept.size) {
+        for (const [key, el] of existing) {
+          if (kept.has(key)) continue;
+          stopInside(inst, el);
+          dropUnit(inst, el);
+          el.remove();
+          existing.delete(key);
+        }
+      }
+      site.unstarted.push(...created.filter(el => el.hasAttribute("data-stanza")));
+      if (created.length) runWhens(inst);   // 新しい行の中の条件
+      site.applied = state.keys;   // 例外で止まったら、次の描き直しでやり直す(作った行は表に載っている)
     }
-    for (const el of existing.values()) {
-      stopInside(inst, el);
-      el.remove();
-    }
-    // 行がスタンザなら、キーごとにインスタンスを作る。props の束縛が変わったら描き直す
-    for (const el of container.children) {
+    // 行がスタンザなら、キーごとにインスタンスを作る(作ったあとは、束縛が変わったときに記録が描き直す)。起動できた行だけ待ちから外す
+    while (site.unstarted.length) {
       if (inst.signal.aborted) return;   // 行の connect が単位を止めた
-      const key = el.getAttribute("data-key");
-      const id = el.getAttribute("data-stanza");
-      if (key === null || id === null) continue;
-      const child = inst.attached.get(el);
-      if (child) { updateIfChanged(child); continue; }
-      const childDef = defById(id);
-      const started = start(childDef, el, inst.signal, resolveDeps(inst, el), inst.unit);
-      inst.attached.set(el, started);
+      const el = site.unstarted[0]!;
+      if (el.isConnected && !inst.attached.has(el)) {
+        const id = el.getAttribute("data-stanza")!;
+        const started = start(defById(id), el, inst.signal, resolveDeps(inst, el), inst.unit);
+        inst.attached.set(el, started);
+        trackChild(inst, el);
+      }
+      site.unstarted.shift();
     }
   });
 }
@@ -961,42 +1355,73 @@ function stanzaTemplate(id: string): HTMLTemplateElement {
 
 /** el(とその中)にある、inst が置いたインスタンスを止めて忘れる。 */
 function stopInside(inst: Instance, el: Element) {
-  for (const [rowEl, child] of inst.attached) {
-    if (el.contains(rowEl)) { child.stop(); inst.attached.delete(rowEl); }
-  }
-  for (const [childEl, child] of inst.children) {
-    if (el.contains(childEl)) { child.stop(); inst.children.delete(childEl); }
-  }
+  const unit = inst.table.units.get(el);
+  const stop = (u: UnitNode) => {
+    for (const childEl of u.childEls) {
+      inst.attached.get(childEl)?.stop();
+      inst.attached.delete(childEl);
+      inst.children.get(childEl)?.stop();
+      inst.children.delete(childEl);
+    }
+    u.childEls.clear();
+    for (const kid of u.kids) stop(kid);
+  };
+  if (unit) stop(unit);
 }
+
+// ---- 記録の当て直し ----
 
 /**
  * present={束縛}:条件を見て、要素を複製して置く・外す。置いた要素の中に固定で置いたスタンザは、ここで動かす
  * (一覧の行は、続く reconcile が作る)。置いた要素の中の条件も、続けて見る。
  */
-function whens(inst: Instance, scope: Element = inst.root) {
-  const templates = [...scope.querySelectorAll("template[data-when]")].filter(t => ownerElement(t) === inst.root) as HTMLTemplateElement[];
-  for (const template of templates) {
-    const next = template.nextElementSibling;
-    const shown = next?.hasAttribute("data-when-shown") ? next : null;
-    const path = template.getAttribute("data-when")!;
-    if (inGoneRow(inst, template, path)) continue;   // なくなった行は、続く reconcile が外す
-    const want = Boolean(valueAt(inst, template, path));
-    if (want && !shown) {
-      const el = template.content.firstElementChild!.cloneNode(true) as Element;
-      template.after(el);
-      adoptPlaced(template, el);
-      for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
-        if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
-        if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
-        const childDef = defById(childEl.getAttribute("data-stanza")!);
-        inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), inst.unit));
+function runWhens(inst: Instance) {
+  const set = inst.table.pending.when;
+  const deferred: Rec[] = [];
+  while (set.size) {
+    const batch = [...set];
+    set.clear();
+    let at = 0;
+    try {
+      for (; at < batch.length; at++) {
+        const rec = batch[at]!;
+        if (rec.dead) continue;
+        if (inGoneRow(inst, rec.el, rec.path)) { deferred.push(rec); continue; }   // なくなった行は、続く reconcile が外す
+        evalWhen(inst, rec);
+        if (inst.signal.aborted) return;
       }
-      whens(inst, el);
-    } else if (!want && shown) {
-      stopInside(inst, shown);
-      shown.remove();
-      forgetPlaced(shown);
+    } catch (error) {
+      for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まった記録と残りは、次の描き直しでやり直す
+      for (const rec of deferred) set.add(rec);
+      throw error;
     }
+  }
+  for (const rec of deferred) set.add(rec);
+}
+
+function evalWhen(inst: Instance, rec: Rec) {
+  const template = rec.el as HTMLTemplateElement;
+  const next = template.nextElementSibling;
+  const shown = next?.hasAttribute("data-when-shown") ? next : null;
+  const want = Boolean(valueAt(inst, template, rec.path, rec));
+  if (want && !shown) {
+    const el = template.content.firstElementChild!.cloneNode(true) as Element;
+    template.after(el);
+    adoptPlaced(template, el);
+    ensureUnit(inst, el);
+    registerSubtree(inst, el);
+    for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
+      if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
+      if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
+      const childDef = defById(childEl.getAttribute("data-stanza")!);
+      inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl), inst.unit));
+      trackChild(inst, childEl);
+    }
+  } else if (!want && shown) {
+    stopInside(inst, shown);
+    dropUnit(inst, shown);
+    shown.remove();
+    forgetPlaced(shown);
   }
 }
 
@@ -1014,39 +1439,71 @@ function inGoneRow(inst: Instance, el: Element, path: string): boolean {
  */
 function lifecycle(inst: Instance): boolean {
   let placed = false;
-  for (const template of owned(inst.root, "template[data-stanza-when]") as HTMLTemplateElement[]) {
+  const set = inst.table.pending["stanza-when"];
+  const batch = [...set];
+  set.clear();
+  let at = 0;
+  try {
+  for (; at < batch.length; at++) {
+    const rec = batch[at]!;
     if (inst.signal.aborted) return false;   // 置いた子の connect が単位を止めた
+    if (rec.dead) continue;
+    const template = rec.el as HTMLTemplateElement;
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
     const next = template.nextElementSibling;
     const current = next?.getAttribute("data-stanza") === id ? instances.get(next!) : undefined;
-    const want = Boolean(valueAt(inst, template, template.getAttribute("data-stanza-when")!));
+    const want = Boolean(valueAt(inst, template, rec.path, rec));
     const childDef = defById(id);
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
       adoptPlaced(template, el);
+      ensureUnit(inst, el);
+      registerSubtree(inst, el);
       inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), inst.unit));
+      trackChild(inst, el);
       // 差し込み口の中身にある、自分が置いたスタンザと条件
       for (const childEl of el.querySelectorAll("[data-stanza]")) {
         if (inst.signal.aborted) return false;
         if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
         inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl), inst.unit));
+        trackChild(inst, childEl);
       }
-      whens(inst, el);
       placed = true;
     } else if (!want && current) {
       stopInside(inst, next!);   // 差し込み口の中身に自分が置いたスタンザ
+      dropUnit(inst, next!);
       next!.remove();
       forgetPlaced(next!);
     }
+  }
+  } catch (error) {
+    for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まった記録と残りは、次の描き直しでやり直す
+    throw error;
   }
   return placed;
 }
 
 /** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */
-function valueAt(inst: Instance, el: Element, path: string): unknown {
-  const parsed = parsePath(path);
-  return applyTest(parsed, rawValueAt(inst, el, parsed.source, parsed.key, path));
+function valueAt(inst: Instance, el: Element, path: string, rec?: Rec): unknown {
+  const parsed = rec?.parsed ?? parsePath(path);
+  const raw = rawValueAt(inst, el, parsed.source, parsed.key, path);
+  if (parsed.test?.bind === undefined) return applyTest(parsed, raw);
+  const other = parsePath(parsed.test.bind);
+  if (rec?.eq) moveBucket(rec, raw);
+  return applyTest({ test: { not: parsed.test.not, bind: true } }, raw, rawValueAt(inst, el, other.source, other.key, parsed.test.bind));
+}
+
+/** 「行の値と比べる」束縛を、こちら側の値の群に載せ替える。 */
+function moveBucket(rec: Rec, value: unknown) {
+  const eq = rec.eq!;
+  if (Object.is(eq.value, value)) return;
+  const old = eq.group.byValue.get(eq.value);
+  if (old) { old.delete(rec); if (!old.size) eq.group.byValue.delete(eq.value); }
+  let bucket = eq.group.byValue.get(value);
+  if (!bucket) eq.group.byValue.set(value, bucket = new Set());
+  bucket.add(rec);
+  eq.value = value;
 }
 
 /** 操作の引数の値。束縛の場所か、名前付きの値(argPath が "%7B" で始めて書いたもの) */
@@ -1075,52 +1532,85 @@ function rawValueAt(inst: Instance, el: Element, source: string, key: string | u
   return dig(inst.states[Number(source)]!.get(), key);
 }
 
+/** bind の記録を当て直す:束縛の値を DOM に書く。 */
+function evalBind(inst: Instance, rec: Rec) {
+  const { el, name } = rec;
+  const value = valueAt(inst, el, rec.path, rec);
+  rememberRow(inst, rec);
+  if (name === "#text") {
+    const text = value === undefined || value === null ? "" : String(value);
+    if (el.textContent !== text) el.textContent = text;
+    return;
+  }
+  if (name === "focus") {
+    // false から true になったときだけ動かす。最初の描画にある要素は動かさない(新しく複製した行は動かす)
+    const want = Boolean(value);
+    const before = focused.get(el) ?? (inst.mounted ? false : want);
+    focused.set(el, want);
+    if (want && !before) pendingFocus.push(el);
+    return;
+  }
+  const text = attrText(el.localName, name, value);
+  if (el.namespaceURI === "http://www.w3.org/2000/svg" && name.toLowerCase() === "xlink:href") {
+    const namespace = "http://www.w3.org/1999/xlink";
+    if (text === null) el.removeAttributeNS(namespace, "href");
+    else if (el.getAttributeNS(namespace, "href") !== text) el.setAttributeNS(namespace, "xlink:href", text);
+    return;
+  }
+  if (text === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+  else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
+}
+
+/** 溜まった記録を当て直す。当て直しの途中で増えた記録も、続けて当て直す。 */
+function flushPending(inst: Instance, kind: "bind" | "child") {
+  const set = inst.table.pending[kind];
+  while (set.size) {
+    const batch = [...set];
+    set.clear();
+    let at = 0;
+    try {
+      for (; at < batch.length; at++) {
+        const rec = batch[at]!;
+        if (rec.dead) continue;
+        if (kind === "bind") evalBind(inst, rec);
+        else {
+          const child = inst.children.get(rec.el) ?? inst.attached.get(rec.el);
+          if (child) updateIfChanged(child);
+        }
+        if (inst.signal.aborted) return;
+      }
+    } catch (error) {
+      for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まった記録と残りは、次の描き直しでやり直す
+      throw error;
+    }
+  }
+}
+
 function render(inst: Instance) {
+  inst.deriveRound = new Map();
+  detectChanges(inst);
   collectRows(inst);
-  whens(inst);
+  runWhens(inst);
   reconcile(inst);
-  // 子を起動した先(connect)で、この単位が止まることがある。止まったら、外したチャネルの値を書き戻さず、続きも描かない
-  if (inst.signal.aborted) return;
-  for (const write of inst.def.writes) {
-    const values = write.map(inst.states[write.state]!.get());
-    for (const key of Object.keys(write.channel.shape)) {
-      writeSlot(document.documentElement, write.channel, key, values[key]);
+  for (;;) {
+    runWhens(inst);
+    // 子を起動した先(connect)で、この単位が止まることがある。止まったら、外したチャネルの値を書き戻さず、続きも描かない
+    if (inst.signal.aborted) return;
+    for (const write of inst.def.writes) {
+      const values = write.map(inst.states[write.state]!.get());
+      for (const key of Object.keys(write.channel.shape)) {
+        writeSlot(document.documentElement, write.channel, key, values[key]);
+      }
     }
+    flushPending(inst, "bind");
+    if (inst.signal.aborted) return;
+    // 差し込み口の中身を置いたら、その束縛と一覧も描く
+    if (!lifecycle(inst)) break;
+    if (inst.signal.aborted) return;
+    reconcile(inst);
   }
-  for (const el of owned(inst.root, "[data-bind]")) {
-    for (const entry of el.getAttribute("data-bind")!.split(" ")) {
-      const separator = entry.indexOf(":");
-      if (separator < 0) continue;
-      const name = decodeURIComponent(entry.slice(0, separator));
-      const path = entry.slice(separator + 1);
-      const value = valueAt(inst, el, path);
-      if (name === "#text") {
-        const text = value === undefined || value === null ? "" : String(value);
-        if (el.textContent !== text) el.textContent = text;
-        continue;
-      }
-      if (name === "focus") {
-        // false から true になったときだけ動かす。最初の描画にある要素は動かさない(新しく複製した行は動かす)
-        const want = Boolean(value);
-        const before = focused.get(el) ?? (inst.mounted ? false : want);
-        focused.set(el, want);
-        if (want && !before) pendingFocus.push(el);
-        continue;
-      }
-      const text = attrText(el.localName, name, value);
-      if (el.namespaceURI === "http://www.w3.org/2000/svg" && name.toLowerCase() === "xlink:href") {
-        const namespace = "http://www.w3.org/1999/xlink";
-        if (text === null) el.removeAttributeNS(namespace, "href");
-        else if (el.getAttributeNS(namespace, "href") !== text) el.setAttributeNS(namespace, "xlink:href", text);
-        continue;
-      }
-      if (text === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
-      else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
-    }
-  }
-  if (lifecycle(inst)) { render(inst); return; }   // 差し込み口の中身を置いたので、その束縛と一覧を描く
-  // 親の束縛を受け取っている子は、その値が変わったときだけ描き直す(一覧の行の子は reconcile が見ている)
-  for (const child of inst.children.values()) if (boundNeeds(child.root).length) updateIfChanged(child);
+  // 親の束縛を受け取っている子は、その値が変わったときだけ描き直す(一覧の行の子も、ここで描き直す)
+  flushPending(inst, "child");
 }
 
 /** focus の束縛の、前の値。 */

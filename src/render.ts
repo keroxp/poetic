@@ -202,7 +202,10 @@ function sourceValue(owner: Def, source: Source): object | null {
 /** 束縛の、ビルド時の値。null はテンプレートを描いているとき(値を書かない)。is(…) / not() の比較も当てる。 */
 function valueOf(binding: Binding, owner: Def, row: Row | undefined): { value: unknown } | null {
   const raw = rawValueOf(binding, owner, row);
-  return raw && { value: applyTest(binding, raw.value) };
+  if (!raw) return null;
+  if (!binding.test?.bind) return { value: applyTest(binding, raw.value) };
+  const other = rawValueOf(binding.test.bind, owner, row);
+  return other && { value: applyTest(binding, raw.value, other.value) };
 }
 
 function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value: unknown } | null {

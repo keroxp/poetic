@@ -19,27 +19,41 @@ export const DEF = Symbol("poetic.stanza.def");
  * - "n":置き場所で受け取った値(`props.bind.x`)
  * - "s0":ストアの値(`editor.bind.x`、useStore の番号)
  */
+/** 束縛に当てる比べ方。eq は固定の値、bind は相手の束縛(行と状態を比べる選択:`row.bind.id.is(state.bind.cursor)`)。 */
+export interface BindingTest { not: boolean; eq?: unknown; bind?: Binding }
+
 export class Binding<T = unknown> {
   declare readonly __value?: T;
   readonly owner: Def;
   readonly source: string;
   readonly key: string | undefined;
   /** 値をそのまま使わず、比べた結果(真偽値)にする。is(…) と not() が作る */
-  readonly test: { not: boolean; eq?: unknown } | undefined;
-  constructor(owner: Def, source: string, key?: string, test?: { not: boolean; eq?: unknown }) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
+  readonly test: BindingTest | undefined;
+  constructor(owner: Def, source: string, key?: string, test?: BindingTest) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
   /**
    * data-bind などに書く場所。比べるときは "!" と "=値" を付ける(値は JSON を URI の形に):
    * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"
    */
-  get path() {
+  get path(): string {
     // undefined は JSON にないので、そのまま "undefined" と書く(parsePath が読み戻す)
-    const eq = this.test && "eq" in this.test ? `=${this.test.eq === undefined ? "undefined" : encodeURIComponent(JSON.stringify(this.test.eq))}` : "";
+    // 相手の束縛は "=@場所" と書く(固定の値は JSON なので "@" で始まらない)
+    const eq: string = this.test?.bind ? `=@${this.test.bind.path}`
+      : this.test && "eq" in this.test ? `=${this.test.eq === undefined ? "undefined" : encodeURIComponent(JSON.stringify(this.test.eq))}` : "";
     const field = this.key === undefined ? "" : `.${this.key}`;
     return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}`;
   }
-  /** 値が value と等しいか:`<DocView present={props.bind.kind.is("doc")} />` */
-  is(value: T): Binding<boolean> {
+  /**
+   * 値が value と等しいか:`<DocView present={props.bind.kind.is("doc")} />`。
+   * 相手に別の束縛を渡すこともできる(選択の印:`<li data-active={row.bind.id.is(state.bind.cursor)}>`)。
+   * 相手の束縛が変わっても、描き直すのは、変わる前と後の値を持つ行だけ。
+   */
+  is(value: T | Binding<T>): Binding<boolean> {
     if (this.test) throw new Error(`${this.owner.id}: is(…) は束縛そのものに付けます(${this.key})`);
+    if (value instanceof Binding) {
+      if (value.owner !== this.owner) throw new Error(`${this.owner.id}: is(…) の相手に、別のスタンザの束縛は渡せません`);
+      if (value.test) throw new Error(`${this.owner.id}: is(…) の相手に、比べた束縛(is / not)は渡せません`);
+      return new Binding(this.owner, this.source, this.key, { not: false, bind: value });
+    }
     return new Binding(this.owner, this.source, this.key, { not: false, eq: value });
   }
   /**
@@ -59,10 +73,10 @@ export class Binding<T = unknown> {
 }
 
 /** 束縛の生の値に、is(…) / not() の比較を当てる。 */
-export function applyTest(binding: { test?: { not: boolean; eq?: unknown } }, raw: unknown): unknown {
+export function applyTest(binding: { test?: { not: boolean; eq?: unknown; bind?: unknown } }, raw: unknown, other?: unknown): unknown {
   const test = binding.test;
   if (!test) return raw;
-  const value = "eq" in test ? raw === test.eq : raw;
+  const value = test.bind !== undefined ? raw === other : "eq" in test ? raw === test.eq : raw;
   return test.not ? !value : value;
 }
 
@@ -86,14 +100,15 @@ export function dig(root: unknown, key: string | undefined): unknown {
 }
 
 /** Binding.path を読み戻す(ランタイムが使う)。 */
-export function parsePath(path: string): { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown } } {
+export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; bind?: string } }
+export function parsePath(path: string): ParsedPath {
   const not = path.startsWith("!");
   let rest = not ? path.slice(1) : path;
-  let test: { not: boolean; eq?: unknown } | undefined = not ? { not } : undefined;
+  let test: { not: boolean; eq?: unknown; bind?: string } | undefined = not ? { not } : undefined;
   const at = rest.indexOf("=");
   if (at >= 0) {
     const text = rest.slice(at + 1);
-    test = { not, eq: text === "undefined" ? undefined : JSON.parse(decodeURIComponent(text)) };
+    test = text.startsWith("@") ? { not, bind: text.slice(1) } : { not, eq: text === "undefined" ? undefined : JSON.parse(decodeURIComponent(text)) };
     rest = rest.slice(0, at);
   }
   const dot = rest.indexOf(".");
