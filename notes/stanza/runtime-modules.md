@@ -1,6 +1,6 @@
 # runtime のモジュールと、テストの対応
 
-2026-12-11。1731 行の `src/runtime.ts` を `src/runtime/` の 24 モジュールに分けた。振る舞いは変えていない(テストは 731 件のまま、失敗 0)。公開の入口は `src/runtime/index.ts`(`createRoot` と型だけ)。
+2026-12-11。1731 行の `src/runtime.ts` を `src/runtime/` の 25 モジュールに分けた。振る舞いは変えていない(分けた時点のテストは 731 件のまま、失敗 0。その後 main の W5 を取り込んで `error.ts` を足した)。公開の入口は `src/runtime/index.ts`(`createRoot` と型だけ。`ErrorInfo`・`RootOptions` を含む)。
 
 ## 分け方
 
@@ -29,6 +29,7 @@
 | | `operation.ts` / `deps.ts` | 操作の名前の解決 / 子に渡す依存と、子の描き直しの判定 |
 | | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `useState` の実体 / ストアの提供の表 / `useTask` / 外の購読の包み |
 | 開発時 | `watch.ts` | 見張り(違反と描き直しの数え上げ) |
+| 例外 | `error.ts` | 例外の境界(`guard` / `fail`)と `onError`(W5)。`update` / `start`(`startChild`)/ `state` / `connect` / `events` から呼ぶ |
 | 共有 | `context.ts` | `Instance` などの型と、文書に 1 つの状態 |
 
 ## テストの対応
@@ -60,6 +61,7 @@
 | `task.ts` | `task.test.ts`(36)、`task.cross.test.ts`(2) |
 | `live.ts` | `live.test.ts`(8) |
 | `watch.ts` | `watch.test.ts`(22)、`watch.state.test.ts`(2) |
+| `error.ts` | `error.test.ts`(旧 `runtime-error.test.ts`。W5 で main に入った分) |
 | `context.ts` | 専用なし(型と置き場だけ) |
 | テストの小道具 `src/testing/` | `src/testing/harness.test.ts`(16。旧 `runtime.test.ts`) |
 

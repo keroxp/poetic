@@ -1,10 +1,9 @@
 // 一覧:キーから項目への表、行の索引、行の複製・並べ替え・取り外し。
 
 import type { EachSite, Instance } from "./context.ts";
-import { resolveDeps } from "./deps.ts";
 import { stanzaTemplate } from "./install.ts";
+import { startChild } from "./start.ts";
 import { owned, ownerElement } from "./ownership.ts";
-import { defById, start } from "./start.ts";
 import { type UnitNode, dropUnit, ensureUnit, markRow, registerSubtree, trackChild } from "./table.ts";
 import { sourceAt } from "./values.ts";
 import { runWhens } from "./when.ts";
@@ -133,10 +132,11 @@ export function reconcile(inst: Instance) {
       if (inst.signal.aborted) return;   // 行の connect が単位を止めた
       const el = site.unstarted[0]!;
       if (el.isConnected && !inst.attached.has(el)) {
-        const id = el.getAttribute("data-stanza")!;
-        const started = start(defById(id), el, inst.signal, resolveDeps(inst, el));
-        inst.attached.set(el, started);
-        trackChild(inst, el);
+        const started = startChild(inst, el);
+        if (started) {
+          inst.attached.set(el, started);
+          trackChild(inst, el);
+        }
       }
       site.unstarted.shift();
     }

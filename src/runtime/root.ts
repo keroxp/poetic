@@ -9,6 +9,7 @@ import { install } from "./install.ts";
 import { type MountArgs, type Mounted, place } from "./mount.ts";
 import { start } from "./start.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
+import { type RootOptions, setErrorSink } from "./error.ts";
 
 export interface RootHandle {
   /** 引き継いだ根の要素(<html> / <body>)。view のないフォリオは null */
@@ -30,7 +31,12 @@ export interface RootHandle {
  * - view のないフォリオ(置き場所だけ):el は渡さない。戻り値の mount で、要素ごとにスタンザを置く。
  * どちらも、App のチャネルは <html> に書く。
  */
-export function createRoot(App: FolioComponent, el?: Element): RootHandle {
+export function createRoot(App: FolioComponent, options?: RootOptions): RootHandle;
+export function createRoot(App: FolioComponent, el: Element, options?: RootOptions): RootHandle;
+export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOptions, maybeOptions?: RootOptions): RootHandle {
+  const el = typeof Element !== "undefined" && elOrOptions instanceof Element ? elOrOptions : undefined;
+  const options = (el ? maybeOptions : elOrOptions as RootOptions | undefined) ?? {};
+  if (options.onError !== undefined && typeof options.onError !== "function") throw new TypeError("createRoot の onError には関数を渡します");
   const def = defOf(App);
   if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
   if (docRoot.element) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には、戻り値の mount で置きます");
@@ -49,6 +55,7 @@ export function createRoot(App: FolioComponent, el?: Element): RootHandle {
     }
   }
   docRoot.element = root;
+  setErrorSink(options.onError);
   const placed: Node[] = [];
   docRoot.placed = placed;
   const own = new AbortController();
@@ -58,6 +65,7 @@ export function createRoot(App: FolioComponent, el?: Element): RootHandle {
     root.removeAttribute("data-stanza");
     clearSlots(document.documentElement);
     docRoot.element = null;
+    setErrorSink(undefined);
     docRoot.placed = [];
   });
   // 起動の途中で止まることがある(子の connect が、読んでいるストアの提供を終わらせる、など)。後片付けは起動の前に付ける

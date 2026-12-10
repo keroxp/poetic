@@ -5,7 +5,7 @@
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
 import { html, stanza, type Props } from "../index.ts";
-import { mount } from "../testing/mount.ts";
+import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -200,7 +200,9 @@ test("一覧の関数は、出どころが変わらなければ呼ばない。�
   assert.deepEqual([...el.querySelectorAll("li")], lis);   // 同じ行の要素を使い回す
 });
 
-test("描き直しの途中で子の connect が投げても、待っていた条件は次の描き直しで置かれる", () => {
+// ---- 例外と派生の古い値(レビューの指摘) ----
+
+test("描き直しの途中で子の connect が投げても、閉じ込めて知らせ、同じ描き直しの残りの条件は置かれる", () => {
   let fail = true;
   const control = { open() {}, bump() {} };
   const Boom = stanza(() => ({ view: html(jsx("i", {})), connect: () => { if (fail) { fail = false; throw new Error("boom"); } } }));
@@ -212,10 +214,17 @@ test("描き直しの途中で子の connect が投げても、待っていた�
     };
   });
   const el = host();
+  const errors = collectErrors();
   track(mount(View, el));
-  assert.throws(() => control.open(), /boom/);
-  control.bump();
+  control.open();
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0]!.error), /boom/);
+  assert.equal(errors[0]!.info.phase, "start");
   assert.ok(el.querySelector("p"));
+  // 起動に失敗した子は置いたまま、親の描き直しで起動し直さない
+  control.bump();
+  assert.equal(errors.length, 1);
+  assert.ok(el.querySelector("section > i"));
 });
 
 test("同じ描き直しの中で親の状態が変わったら、あとから起動する兄弟の子は新しい派生の値を読む", () => {

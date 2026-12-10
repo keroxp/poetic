@@ -10,9 +10,10 @@
 //   描き直し  update(状態 → 描き直し)/ table(束縛の表)/ bind / each / when / values
 //   境界      ownership(持ち主)/ events(委譲)/ install(テンプレートと CSS)/ channel-write(<html> への書き込み)
 //   書き手の口 connect / handle / rows-live / operation / deps / state / store / task / live
-//   開発時    watch(見張り)
+//   開発時    watch(見張り)/ error(例外の境界。onError)
 //   共有      context(型と、文書に 1 つの状態)
 
 export { createRoot, type RootHandle } from "./root.ts";
+export type { ErrorInfo, ErrorPhase, RootOptions } from "./error.ts";
 export type { MountArgs, MountOptions, MountProps, Mounted } from "./mount.ts";
 export type { LiveValue } from "../define.ts";

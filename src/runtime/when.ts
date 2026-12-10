@@ -2,12 +2,11 @@
 
 import { parsePath } from "../define.ts";
 import { type Instance, instances } from "./context.ts";
-import { resolveDeps } from "./deps.ts";
 import { stopInside } from "./each.ts";
 import { adoptPlaced, forgetPlaced, placementOwner } from "./ownership.ts";
-import { defById, start } from "./start.ts";
 import { type Rec, dropUnit, ensureUnit, registerSubtree, trackChild } from "./table.ts";
 import { valueAt } from "./values.ts";
+import { failed, startChild } from "./start.ts";
 
 // ---- 記録の当て直し ----
 
@@ -53,8 +52,9 @@ function evalWhen(inst: Instance, rec: Rec) {
     for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
       if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
       if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
-      const childDef = defById(childEl.getAttribute("data-stanza")!);
-      inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl)));
+      const child = startChild(inst, childEl);
+      if (!child) continue;
+      inst.children.set(childEl, child);
       trackChild(inst, childEl);
     }
   } else if (!want && shown) {
@@ -91,23 +91,28 @@ export function lifecycle(inst: Instance): boolean {
     const template = rec.el as HTMLTemplateElement;
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
     const next = template.nextElementSibling;
-    const current = next?.getAttribute("data-stanza") === id ? instances.get(next!) : undefined;
+    // 置いた子(起動に失敗して動いていない子も、置いたものに数える)
+    const current = next?.getAttribute("data-stanza") === id && (instances.has(next!) || failed.has(next!)) ? next : undefined;
     const want = Boolean(valueAt(inst, template, rec.path, rec));
-    const childDef = defById(id);
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
       adoptPlaced(template, el);
       ensureUnit(inst, el);
       registerSubtree(inst, el);
-      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
-      trackChild(inst, el);
-      // 差し込み口の中身にある、自分が置いたスタンザと条件
-      for (const childEl of el.querySelectorAll("[data-stanza]")) {
-        if (inst.signal.aborted) return false;
-        if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
-        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl)));
-        trackChild(inst, childEl);
+      const child = startChild(inst, el);
+      if (child) {
+        inst.children.set(el, child);
+        trackChild(inst, el);
+        // 差し込み口の中身にある、自分が置いたスタンザと条件
+        for (const childEl of el.querySelectorAll("[data-stanza]")) {
+          if (inst.signal.aborted) return false;
+          if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
+          const inner = startChild(inst, childEl);
+          if (!inner) continue;
+          inst.children.set(childEl, inner);
+          trackChild(inst, childEl);
+        }
       }
       placed = true;
     } else if (!want && current) {

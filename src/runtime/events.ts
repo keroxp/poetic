@@ -4,6 +4,7 @@ import { app, instances } from "./context.ts";
 import { operation } from "./operation.ts";
 import { ownerElement } from "./ownership.ts";
 import { argValue } from "./values.ts";
+import { guard } from "./error.ts";
 
 /** data-on の操作を、document に付けた 1 つのリスナーで配る。イベントの種類ごとに 1 回だけ付ける */
 const listening = new Set<string>();
@@ -36,9 +37,12 @@ export function listenFor(source: Document | DocumentFragment | Element) {
         const spec = entry.slice(type.length + 1);
         const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
         const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
-        const action = operation(inst, name);
-        if (arg) action(argValue(inst, el, arg));
-        else action();
+        // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
+        guard(inst.def.id, "event", () => {
+          const action = operation(inst, name);
+          if (arg) action(argValue(inst, el, arg));
+          else action();
+        });
         return;
       }
     }, { signal: app.signal, capture });

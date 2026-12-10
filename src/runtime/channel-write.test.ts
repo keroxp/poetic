@@ -306,7 +306,7 @@ test("チャネルの値が定義域の外のとき、起動が例外になる",
   track(createRoot(folioOf(), document.body));
 });
 
-test("操作で状態が定義域の外になると、例外が報告される(現状は属性が前の値のまま残る)", () => {
+test("操作で状態が定義域の外になると、例外が onError に知らされる(属性は前の値のまま残る)", () => {
   const App = folio(({ useState }) => {
     const [state, actions] = useState({ mode: "list" }, { bad: () => ({ mode: "wide" }) });
     return {
@@ -314,20 +314,12 @@ test("操作で状態が定義域の外になると、例外が報告される(�
       channels: [layout.from(state, st => ({ mode: st.mode as never, gap: 1, dense: false }))],
     };
   });
-  track(createRoot(App, document.body));
-  const reported: string[] = [];
-  const onError = (e: Event) => {
-    reported.push(String((e as ErrorEvent).error?.message ?? (e as ErrorEvent).message));
-    e.preventDefault();
-  };
-  window.addEventListener("error", onError);
-  try {
-    click(document.querySelector("button")!);
-  } finally {
-    window.removeEventListener("error", onError);
-  }
+  const reported: { message: string; stanza: string; phase: string }[] = [];
+  track(createRoot(App, document.body, { onError: (error, info) => { reported.push({ message: (error as Error).message, ...info }); } }));
+  click(document.querySelector("button")!);
   assert.equal(reported.length, 1);
-  assert.match(reported[0]!, /oneOf の候補にない値です: wide/);
-  // 仕様未定: 例外で描き直しが止まるので、属性は前の値のまま残る
+  assert.match(reported[0]!.message, /oneOf の候補にない値です: wide/);
+  assert.equal(reported[0]!.phase, "render");
+  // 描き直しは例外の所で止まるので、属性は前の値のまま残る(状態は進んでいる)
   assert.equal(document.documentElement.getAttribute("data-lay-mode"), "list");
 });

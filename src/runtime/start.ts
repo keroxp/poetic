@@ -13,6 +13,7 @@ import { createTable, registerSubtree, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
 import { update } from "./update.ts";
 import { runtimeWrite } from "./watch.ts";
+import { fail, guard } from "./error.ts";
 
 export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined): Instance {
   const own = new AbortController();
@@ -26,13 +27,20 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     stores: [],
     stop: () => own.abort(),
   };
-  inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
+  inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
   inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
+  // 起動に失敗したら、ここまでに付けた購読と提供を外す(親が生きていても残らない)
+  try { boot(inst); } catch (error) { own.abort(); throw error; }
+  return inst;
+}
+
+function boot(inst: Instance) {
+  const { def, root } = inst;
   // フォリオが提供するストア(子が起動する前に)
   for (const p of def.provides) {
     const by = `フォリオ ${def.id}`;
@@ -49,7 +57,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
   for (const write of def.writes) {
     if (!("live" in write.source)) continue;
     adoptSubscribe(write.source.live)(() => {
-      if (!inst.signal.aborted) runtimeWrite(() => writeChannel(inst, write));
+      if (!inst.signal.aborted) guard(def.id, "channel", () => runtimeWrite(() => writeChannel(inst, write)));
     }, { signal: inst.signal });
   }
   // useStore したストア。変わったら描き直す
@@ -58,7 +66,8 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     if (!entry) {
       throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書きます`);
     }
-    entry.subscribe(() => update(inst), { signal: inst.signal });
+    // 外の値のストアなら、外の subscribe に例外を返さない
+    entry.subscribe(() => guard(def.id, "subscribe", () => update(inst)), { signal: inst.signal });
     return entry;
   });
   instances.set(root, inst);
@@ -84,7 +93,21 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
 
   // 3. connect は最初の描画後に動かす
   connectInstance(inst);
-  return inst;
+}
+
+/** 起動に失敗した、後から置いたスタンザの根の要素。行や条件が外すまで、起動し直さない */
+export const failed = new WeakSet<Element>();
+
+/**
+ * 描き直しの中で子のスタンザを起動する。親が起動を終えていれば(一覧の行、条件、差し込み口の中身)、子の失敗は子で閉じ込める:
+ * 知らせて、要素は置いたまま動かさない(親の描き直しのたびに起動し直さない)。親の起動の中なら、呼び出し元に投げる
+ */
+export function startChild(inst: Instance, el: Element): Instance | undefined {
+  const def = defById(el.getAttribute("data-stanza")!);
+  if (!inst.mounted) return start(def, el, inst.signal, resolveDeps(inst, el));
+  if (failed.has(el)) return undefined;
+  try { return start(def, el, inst.signal, resolveDeps(inst, el)); }
+  catch (error) { failed.add(el); fail(def.id, "start", error); return undefined; }
 }
 
 export function defById(id: string): Def {

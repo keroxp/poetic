@@ -3,9 +3,10 @@
 import type { StateView } from "../define.ts";
 import type { StateCell } from "./context.ts";
 import { userCode } from "./watch.ts";
+import { guard } from "./error.ts";
 
 /** 状態。set するとその場で描き直し(update)、描き終えてから subscribe の関数を呼ぶ。 */
-export function createState<S extends object>(initial: S, onChange: () => void): StateCell<S> {
+export function createState<S extends object>(owner: string, initial: S, onChange: () => void): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();
   const cell: StateCell<S> = {
@@ -26,7 +27,8 @@ export function createState<S extends object>(initial: S, onChange: () => void):
     },
     notify() {
       cell.changed = false;
-      for (const listener of [...listeners]) userCode(() => listener(value));
+      // 1 つが投げても、残りの知らせる先(ストアを読むほかのスタンザを含む)には届ける
+      for (const listener of [...listeners]) guard(owner, "subscribe", () => userCode(() => listener(value)));
     },
   };
   cell.view = Object.freeze({ get: cell.get, subscribe: cell.subscribe });

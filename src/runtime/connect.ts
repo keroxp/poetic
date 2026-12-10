@@ -8,6 +8,8 @@ import { owned } from "./ownership.ts";
 import { rowsLive } from "./rows-live.ts";
 import { deriveAt } from "./values.ts";
 import { userCode } from "./watch.ts";
+import { guard } from "./error.ts";
+import type { StoreEntry } from "./context.ts";
 
 /** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
 export function connectInstance(inst: Instance) {
@@ -34,7 +36,10 @@ function useIn(inst: Instance, handle: unknown): never {
     case "needs": return inst.deps as never;
     case "store": {
       const entry = inst.stores[info.index]!;
-      return Object.freeze({ get: entry.get, subscribe: entry.subscribe, actions: entry.actions }) as never;
+      // 知らせる関数が投げたら、読んでいるこのスタンザの例外として知らせる(外の値のストアなら、外の subscribe に返さない)
+      const subscribe: StoreEntry["subscribe"] = (listener, options) =>
+        entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), options);
+      return Object.freeze({ get: entry.get, subscribe, actions: entry.actions }) as never;
     }
     case "task": {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;

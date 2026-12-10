@@ -5,9 +5,9 @@
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
 import { type StanzaComponent, Slot, createStore, folio, html, stanza, type Props } from "../index.ts";
-import { createRoot, mount, provide } from "../testing/mount.ts";
+import { collectErrors, createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
-import { type ElementHandle, type PlacementProps, type PropsHandle } from "../define.ts";
+import type { ElementHandle, PlacementProps, PropsHandle } from "../define.ts";
 import assert from "node:assert/strict";
 
 interface Item { id: string; label: string; done: boolean }
@@ -376,10 +376,14 @@ test("キーが重複すると、描くときに例外になる", () => {
   assert.throws(() => mount(List, host()), /一覧のキー a が重複しています/);
 });
 
-test("更新で重複したキーが入ると、例外になる", () => {
+test("更新で重複したキーが入ると、例外が onError に知らされる", () => {
   const { List, control } = elementList([item("a")]);
+  const errors = collectErrors();
   track(mount(List, host()));
-  assert.throws(() => control.set([item("a"), item("b"), item("b")]), /一覧のキー b が重複しています/);
+  control.set([item("a"), item("b"), item("b")]);
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0]!.error), /一覧のキー b が重複しています/);
+  assert.equal(errors[0]!.info.phase, "render");
 });
 
 test("行がスタンザなら、行ごとにインスタンスができ、状態は行ごとに独立する", () => {

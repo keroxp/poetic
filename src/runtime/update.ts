@@ -9,6 +9,7 @@ import { detectChanges } from "./table.ts";
 import { deriveAt, shallowEqual } from "./values.ts";
 import { renders, runtimeWrite, userCode } from "./watch.ts";
 import { lifecycle, runWhens } from "./when.ts";
+import { fail, guard } from "./error.ts";
 
 /**
  * 状態が変わったら、その場で描き直す。描き直しの最中に変わったら、終わってからもう一度描く。
@@ -28,7 +29,10 @@ export function update(inst: Instance) {
     } while (inst.dirty);
   } catch (error) {
     inst.deriveRound = undefined;
-    throw error;
+    // 最初の描画(起動の中)は呼び出し元に投げる。起動した後は、このスタンザで閉じ込める:
+    // 描きかけの DOM はそのまま、止まった記録は次の描き直しでやり直し、変わった状態の知らせは続けて配る
+    if (!inst.mounted) throw error;
+    fail(inst.def.id, "render", error);
   } finally {
     inst.rendering = false;
   }
@@ -41,10 +45,11 @@ export function update(inst: Instance) {
     // 購読された派生の値は、浅く比べて変わったときだけ知らせる
     inst.derived.forEach((cell, index) => {
       if (!cell.listeners.size) return;
-      const next = deriveAt(inst, index);
+      let next: object;
+      try { next = deriveAt(inst, index); } catch (error) { fail(inst.def.id, "render", error); return; }
       if (cell.last && shallowEqual(cell.last, next)) return;
       cell.last = next;
-      for (const listener of [...cell.listeners]) userCode(() => listener(next));
+      for (const listener of [...cell.listeners]) guard(inst.def.id, "subscribe", () => userCode(() => listener(next)));
     });
   } finally {
     if (notifying > 0) notifying--;
