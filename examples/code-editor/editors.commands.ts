@@ -1,0 +1,9 @@
+// アクティブなエディタへの命令。型と名前だけ(ストアやチャネルと同じく、契約をファイルに置く)。
+// 書式バーとアウトラインが送り、各エディタが受けて、自分がアクティブなときだけ実行する。命令は状態に残らない。
+import { createCommand } from "poetic";
+
+export const bold = createCommand("bold");
+export const heading = createCommand("heading");
+export const undoEdit = createCommand("undo");
+/** 指定の行へ移る(アウトラインから) */
+export const jump = createCommand<number>("jump");

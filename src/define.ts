@@ -286,6 +286,41 @@ export function createStore<S extends object, A extends StoreActions<A>>(name: s
   return new StoreContract<S, A>(name);
 }
 
+/**
+ * 命令の契約。型と名前だけを持ち、ファイルに置いて送る側と受ける側が import する(ストアやチャネルと同じ)。
+ * 命令は一度きりの出来事で、状態には残らない。送ると、いま受けているスタンザの関数がその場で呼ばれる。
+ * 宛先は受ける側が決める(「自分がアクティブなら実行する」)。
+ *
+ * ```ts
+ * export const bold = createCommand("bold");
+ * export const jump = createCommand<{ line: number }>("jump");
+ * ```
+ */
+export class CommandContract<A = void> {
+  declare readonly __arg?: (arg: A) => void;
+  readonly name: string;
+  constructor(name: string) { this.name = name; }
+}
+
+export function createCommand<A = void>(name: string): CommandContract<A> {
+  if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`命令の名前は英数字とハイフンにします(createCommand("bold"))`);
+  return new CommandContract<A>(name);
+}
+
+/** connect で use(command) すると受け取る実体 */
+export interface CommandLive<A> {
+  /** 命令を送る。受けているスタンザの関数を、受けた順にその場で呼ぶ(受け手がなければ何もしない) */
+  send(...args: TaskArgs<A>): void;
+  /** 命令を受ける。connect の signal で外れる(signal は必須) */
+  handle(fn: (arg: A) => void, options: { signal: AbortSignal }): () => void;
+}
+/** defineCommand の戻り値 */
+export type CommandHandle<A> = Live<CommandLive<A>> & {
+  readonly kind: "command";
+  /** マークアップに書く送信:`onClick={bold.send}`、引数があれば `onClick={jump.send.with({ line: row.bind.line })}` */
+  readonly send: ActionRef<TaskArgs<A>>;
+};
+
 /** フォリオの stores 欄に並べる、ストアの提供。 */
 export class StoreProvide {
   readonly store: StoreContract;
@@ -552,6 +587,11 @@ export interface StanzaTools {
    * 間のスタンザは何も中継しない。ストアが変わると、defineStore したスタンザを描き直す
    */
   defineStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>): StoreHandle<S, A>;
+  /**
+   * 命令(createCommand の契約)を送る・受ける欄を定義する。送るのはマークアップの `onClick={bold.send}` か
+   * connect の `use(bold).send()`、受けるのは connect の `use(bold).handle(fn, { signal })`
+   */
+  defineCommand<A>(command: CommandContract<A>): CommandHandle<A>;
 }
 
 declare const STYLE: unique symbol;
@@ -667,6 +707,8 @@ export interface Def {
   connects: ((tools: ConnectTools) => void)[];
   /** defineStore したストア(番号は束縛の場所 "s0" の番号) */
   stores: StoreContract[];
+  /** defineCommand した命令(番号は操作の名前 $cmd<番号>) */
+  commands: CommandContract<any>[];
   /** フォリオが stores 欄で提供したストア。元は自分の defineState の番号か、外の変わる値と関数のアクション */
   provides: { store: StoreContract; source: { state: number; actions: number } | { live: LiveValue<object>; actions: Readonly<Record<string, (...args: any[]) => void>> } }[];
 }
@@ -736,7 +778,8 @@ export type HandleInfo =
   | { kind: "each"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number }
   | { kind: "task"; owner: Def; index: number }
-  | { kind: "store"; owner: Def; index: number };
+  | { kind: "store"; owner: Def; index: number }
+  | { kind: "command"; owner: Def; index: number };
 
 
 function createProps(def: Def): PropsHandle<unknown> {
@@ -776,6 +819,7 @@ export const defineEach = ((source: never, items: never, key: never) => toolsFor
 export const defineName: StanzaTools["defineName"] = label => toolsFor("defineName").defineName(label);
 export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
 export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
+export const defineCommand: StanzaTools["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
 
 /** defineName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
 let nameSerial = 0;
@@ -882,7 +926,14 @@ function createTools(def: Def) {
     return { kind: "store", bind, actions, [HANDLE]: { kind: "store", owner: def, index } };
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineName, defineTask, defineStore } as unknown as StanzaTools;
+  function defineCommand(command: CommandContract) {
+    if (!(command instanceof CommandContract)) throw new TypeError(`${def.id}: defineCommand には createCommand(…) で作った契約を渡します`);
+    if (def.commands.includes(command)) throw new Error(`${def.id}: 命令 ${command.name} を 2 回 defineCommand しています`);
+    const index = def.commands.push(command) - 1;
+    return { kind: "command", send: new ActionRef(def, `$cmd${index}`), [HANDLE]: { kind: "command", owner: def, index } };
+  }
+
+  return { defineState, defineRef, defineEach, defineDerived, defineName, defineTask, defineStore, defineCommand } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -961,7 +1012,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], provides: [],
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

@@ -11,6 +11,7 @@ import { createState } from "./state.ts";
 import { provide, provided } from "./store.ts";
 import { createTable, registerSubtree, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
+import { sendCommand } from "./command.ts";
 import { update } from "./update.ts";
 import { runtimeWrite } from "./watch.ts";
 import { fail, guard } from "./error.ts";
@@ -32,7 +33,11 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
-  inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
+  // 名前のない操作:defineTask の実行($task番号)と、defineCommand の送信($cmd番号)
+  inst.actions.push(Object.fromEntries([
+    ...def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)]),
+    ...def.commands.map((command, i) => [`$cmd${i}`, (...args: unknown[]) => { if (!inst.signal.aborted) sendCommand(command, args[0]); }]),
+  ]));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
   // 起動に失敗したら、ここまでに付けた購読と提供を外す(親が生きていても残らない)
   try { boot(inst); } catch (error) { own.abort(); throw error; }

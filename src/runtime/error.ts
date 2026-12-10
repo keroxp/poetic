@@ -1,8 +1,8 @@
 // 例外の境界:起動した後の知らせの中で書き手のコードが投げた例外を、スタンザごとに閉じ込めて onError(なければ reportError)に送る。
 // createRoot と mount の中で投げられた例外は、ここに来ずに呼び出し元に投げる。
 
-/** 例外が起きた場所。start は一覧の行や条件で後から置いたスタンザの起動(connect を含む) */
-export type ErrorPhase = "render" | "subscribe" | "event" | "channel" | "start";
+/** 例外が起きた場所。start は一覧の行や条件で後から置いたスタンザの起動(connect を含む)、command は命令の受け手の関数 */
+export type ErrorPhase = "render" | "subscribe" | "event" | "channel" | "start" | "command";
 export interface ErrorInfo {
   /** 例外が起きたスタンザ(フォリオを含む)の ID */
   readonly stanza: string;

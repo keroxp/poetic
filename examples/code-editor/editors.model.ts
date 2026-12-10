@@ -29,19 +29,11 @@ export interface Pane {
   stats: Stats;
 }
 
-/** 外からエディタに送る命令。エディタは seq が前と違い、target が自分のときだけ動く */
-export type Command =
-  | { seq: number; target: string; name: "bold" | "heading" | "undo" }
-  | { seq: number; target: string; name: "jump"; line: number };
-
-export type CommandName = "bold" | "heading" | "undo";
-
 export interface EditorsState {
   panes: Pane[];
   /** アクティブなエディタ。ステータスバー・アウトライン・書式バーが共有する */
   activeId: string;
   readOnly: boolean;
-  command: Command | null;
   /** 条件(present)で置く下書きのエディタを置いているか */
   scratchOpen: boolean;
   nextId: number;
@@ -58,7 +50,6 @@ export const initial: EditorsState = {
   ],
   activeId: "a",
   readOnly: false,
-  command: null,
   scratchOpen: false,
   nextId: 1,
 };
@@ -111,14 +102,6 @@ export const actions = {
     mapPane(st, id, p => ({ ...p, saved: text, revision: p.revision + 1 })),
 
   toggleReadOnly: (st: EditorsState): EditorsState => ({ ...st, readOnly: !st.readOnly }),
-
-  /** アクティブなエディタに命令を送る */
-  run: (st: EditorsState, { name }: { name: CommandName }): EditorsState =>
-    ({ ...st, command: { seq: (st.command?.seq ?? 0) + 1, target: st.activeId, name } }),
-
-  /** アクティブなエディタの行へ移る(アウトラインから) */
-  jump: (st: EditorsState, line: number): EditorsState =>
-    ({ ...st, command: { seq: (st.command?.seq ?? 0) + 1, target: st.activeId, name: "jump", line } }),
 
   split: (st: EditorsState): EditorsState => {
     const id = `n${st.nextId}`;

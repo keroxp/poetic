@@ -1293,3 +1293,17 @@ open-questions.md で、作業で解消したのに開いたままだった項�
   - 読み取り専用は `EditorState.readOnly` だけにする(`EditorView.editable.of(false)` だとフォーカスを受けず、アクティブを切り替えられない)。
   - 1 つの定数を引数にする `.with("bold")` は書けない(束縛か名前付きの値だけ)。`.with({ name: "bold" })` にした(A3)。
 - `npm test` は 754 件、失敗 0。`npm run typecheck`、`npm run build` も通る。
+
+## 命令の契約を足した(W36)
+
+> 問い:書式バーの「太字」やアウトラインの「この行へ」を、アクティブなエディタ(島)に送る経路が、命令を状態に置く形しかない(W36)。
+
+- **状態に置く形の不便。**`{ seq, target, name }` を状態に書き、全エディタが `subscribe` して `seq` を比べ、自分宛てなら実行していた。命令は一度きりの出来事なのに状態に残り続け、全エディタの props が変わり、命令を足すたびにモデルの型・アクション・受け側の分岐の 3 か所が増えた。
+- **命令の契約にした(案 c)。**`createCommand<A>(name)` は型と名前だけの契約(ストアやチャネルと同じく、ファイルに置いて両側が import する)。`defineCommand(契約)` で送る・受ける欄を定義し(define-use)、送るのはマークアップの `onClick={b.send}`(引数は `.with(…)`。子に props で渡せる)か `use(b).send(arg)`、受けるのは `connect` の `use(b).handle(fn, { signal })`(signal は必須)。
+  - 送ると、受けているスタンザの関数を受けた順にその場で呼ぶ。受け手がなければ何もしない。宛先は受ける側が決める(「自分がアクティブなら実行する」)。送る側はどのスタンザが受けるかを知らない。
+  - 受け手が投げても残りは呼び、受けたスタンザの例外として `onError` に送る(`phase` に `command` を足した)。送った側には投げない。
+  - 受け手の表は文書に 1 組(フォリオは文書に 1 つ)。受け手は `connect` の `signal` で外れるので、フォリオの `stop` で残らない。複数フォリオを入れるときは、表をフォリオごとに持つ。
+  - 送信は操作の名前 `$cmd番号` で、`defineTask` の `$task番号` と同じ道を通る(`data-on`、子の props、`operation`)。
+- **退けた案。**(a)状態に置く形を書き方にする:上の不便が残る。(b)ストアのアクションを外の関数で提供する:`defineState` のアクションと外の関数を 1 つのストアに混ぜられず、エディタを登録して外す仕組みを別に書くことになる。
+- サンプル `examples/code-editor` の `command` 状態・`run` / `jump` アクションを、`editors.commands.ts` の 4 つの命令に置き換えた。エディタは `use(props).current` が真のときだけ実行する。状態からエディタへの経路は `revision` と `readOnly` だけになった。
+- テスト:`src/runtime/command.test.ts`(7 本。送る・引数・`use(…).send`・props で渡す・止まると外れる・例外の境界・誤用)と、`jsx-types.check.tsx` に引数の型の検査。`npm test` は 761 件、失敗 0。

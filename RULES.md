@@ -95,6 +95,7 @@ export const ThemeSwitch = stanza((props: Props<{
 | `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `defineStore` | `const editor = defineStore(editorStore)` | フォリオが提供するストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`defineEach` / `defineDerived` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
+| `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onClick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
 | `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
 返す欄:
@@ -406,7 +407,33 @@ return {
 - **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作るなど)。島の外の要素は、これまでどおり書いてはいけない。
 - **外のライブラリに渡すときは `unsafeElement(use(body))`。**`use(body)` の型(`IslandElement`)は HTML の書き込みの口を外してあるので、`Element` / `HTMLElement` を受け取る API(`new EditorView({ parent })`、地図、`mount` の置き先)にはそのまま渡せない。`unsafeElement` で `HTMLElement` にして渡す。型の守りはそこで終わり、中で何を書くかはライブラリが受け持つ。ライブラリは `connect` で作り、`signal` の中断で破棄する(`signal.addEventListener("abort", () => view.destroy(), { once: true })`)。例は `examples/code-editor`(CodeMirror 6)。
 - **ライブラリ → 状態は結果だけ、状態 → ライブラリは `subscribe` で。**本文そのものはライブラリが持ち、状態には読んだ結果(文字数、カーソルの位置、見出し)と確定した値(保存した本文)を入れる。状態からライブラリへ戻すもの(本文の入れ直し、読み取り専用、命令)は、それだけを `defineDerived` で取り出して `subscribe` し、前の値と違うときだけライブラリに渡す。結果を入れるアクションがこの派生を変えない形にしておけば、往復しない。外から本文を入れ直すときは、本文を比べる代わりに番号(`revision`)を増やす。
-- **外からライブラリに命令を送る(書式バー → アクティブなエディタ)には、命令を状態に置く。**`{ seq, target, name }` をアクションで書き、エディタは `subscribe` で `seq` が変わって `target` が自分のときだけ実行する。
+- **外からライブラリに命令を送る(書式バー → アクティブなエディタ)には、命令(`createCommand`)を使う。**命令は状態の写しではなく一度きりの出来事なので、状態に置かない。
+
+```ts
+// editor.commands.ts — 契約。型と名前だけ(ストアやチャネルと同じ)
+export const bold = createCommand("bold");
+export const jump = createCommand<number>("jump");   // 引数の型
+```
+
+```tsx
+// 送る側(書式バー、アウトライン)
+const b = defineCommand(bold);
+const j = defineCommand(jump);
+view: html(<nav>
+  <button onClick={b.send}>B</button>
+  <button onClick={j.send.with(row.bind.line)}>{row.bind.text}</button>
+</nav>)
+
+// 受ける側(エディタ)。宛先は受ける側が決める
+connect: ({ use, signal }) => {
+  use(b).handle(() => { if (use(props).current) toggleBold(view); }, { signal });
+}
+```
+
+  - 送ると、いま受けているスタンザの関数を、受けた順にその場で呼ぶ。受け手がなければ何もしない。送る側は、どのスタンザが受けるかを知らない。
+  - `handle` には `connect` の `signal` を渡す(必須)。スタンザが止まると受けなくなる。
+  - 受け手の関数が投げても残りの受け手は呼ばれ、例外は受けたスタンザのものとして `onError` に送る(`phase` は `command`)。送った側には投げない。
+  - 状態の写し(本文の入れ直し、読み取り専用)は今まで通り状態に置き、`subscribe` で渡す。命令にするのは、選択やカーソルに対する一度きりの操作だけ。
 - 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーか描画エラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
 - **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`<div present={x}>…</div>`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`<Editor present={open} />`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
@@ -605,6 +632,7 @@ createRoot(Editor, { onError });   // view のないフォリオは、根の代�
   - `event`:宣言したイベント(`onClick` など)の操作。アクションの関数が投げたら、状態は変わらない。
   - `channel`:外の値(`LiveValue`)から書くチャネルの関数。
   - `start`:一覧の行、条件(`present`)、差し込み口の中身として後から置いたスタンザの起動(`connect` を含む)。その子の要素は置いたまま動かさず、親の描き直しでは起動し直さない。行や条件が外して置き直すと、起動し直す。
+  - `command`:命令(`defineCommand`)を受けた関数。投げても残りの受け手は呼ばれる。受けたスタンザの例外として知らせる。
 - **`info.stanza` は、例外が起きたスタンザ(フォリオを含む)の ID。**
 - **`defineTask` の関数の例外は、ここに来ない。**状態の `error` に入り、`fail` の操作に渡る(4 章)。
 

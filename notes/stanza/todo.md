@@ -91,7 +91,7 @@
 - [x] 外のライブラリ(CodeMirror)を島に置き、大域の CSS と破棄(`signal` で `destroy()`)を確かめる(`examples/code-editor`、log.md「CodeMirror を島に置いた」)。地図は未確認。
   - [x] 島の要素を外のライブラリと `mount` に渡す型(`unsafeElement(island)`)。
   - [x] 並べ替えで行の中の選択範囲とフォーカスが崩れる(`moveRow`)。
-  - [ ] 状態から島へ命令を送る経路(W36)。書式バー・校正を Poem に移すときに決める。(M)
+  - [x] 状態から島へ命令を送る経路(W36)。命令の契約 `createCommand` / `defineCommand` を足した。(M)
 - [ ] 外のライブラリが中の DOM を作り直したときに、島の中に `mount` したスタンザを `stop()` する約束を決める。
 - [ ] `document.execCommand` は非推奨。書式の操作を自前で書くか、ライブラリに任せる。
 - [x] Trusted Types を要求する CSP で、CodeMirror と両立するか確かめる(`state` / `view` / `commands` の範囲で動いた。検索・補完のパネルは未確認)。

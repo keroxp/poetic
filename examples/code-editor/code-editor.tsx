@@ -1,9 +1,10 @@
-import { stanza, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState } from "poetic";
+import { stanza, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState, defineCommand } from "poetic";
 import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, undo } from "@codemirror/commands";
 import * as model from "./editors.model.ts";
 import { editorsStore } from "./editors.store.ts";
+import * as commands from "./editors.commands.ts";
 
 // ---- CodeMirror の側 ----
 // CodeMirror が挿すスタイル(EditorView.theme、基本のテーマ)はレイヤーの外にあるので、レイヤー poetic に入るスタンザの CSS より
@@ -71,7 +72,6 @@ interface PaneProps {
   first: boolean;
   only: boolean;
   readOnly: boolean;
-  command: model.Command | null;
   focus: (id: string) => void;
   report: (change: { id: string; stats: model.Stats }) => void;
   commit: (change: { id: string; text: string }) => void;
@@ -83,11 +83,16 @@ interface PaneProps {
 /**
  * 1 枚のエディタ。CodeMirror の EditorView は島の中に connect で作り、signal が切れたら destroy する。
  * 本文はエディタが持つ。状態に入れるのは、読んだ結果(report)と保存した本文(commit)だけ。
- * 状態からエディタへは、revision(本文を入れ直す)、readOnly、command を subscribe で受けて dispatch する。
+ * 状態からエディタへは、revision(本文を入れ直す)と readOnly を subscribe で受けて dispatch する。
+ * 書式バーとアウトラインからの命令(太字、行へ移る)は、状態を経ずに命令(createCommand)で受け、自分がアクティブなときだけ実行する。
  */
 export const EditorPane = stanza((props: Props<PaneProps>) => {
-  // 状態 → エディタの経路。この 3 つが変わったときだけ subscribe が呼ばれる(report で stats が変わっても呼ばれない)
-  const sync = defineDerived(props, p => ({ revision: p.revision, readOnly: p.readOnly, command: p.command }));
+  // 状態 → エディタの経路。この 2 つが変わったときだけ subscribe が呼ばれる(report で stats が変わっても呼ばれない)
+  const sync = defineDerived(props, p => ({ revision: p.revision, readOnly: p.readOnly }));
+  const boldCommand = defineCommand(commands.bold);
+  const headingCommand = defineCommand(commands.heading);
+  const undoCommand = defineCommand(commands.undoEdit);
+  const jumpCommand = defineCommand(commands.jump);
   const view = defineDerived(props, p => ({ mark: p.dirty ? "●" : "" }));
   const save = defineRef("button");
   const body = defineRef(Island);
@@ -136,7 +141,7 @@ export const EditorPane = stanza((props: Props<PaneProps>) => {
             Prec.high(keymap.of([{ key: "Mod-s", run: doSave, preventDefault: true }, { key: "Mod-b", run: bold }])),
             keymap.of([...defaultKeymap, ...historyKeymap]),
             // エディタ → 状態:結果だけをアクションで入れる。この中(CodeMirror の更新の最中)で、
-            // 状態からエディタへ戻す dispatch が起きないようにする(report では sync の 3 つが変わらない)
+            // 状態からエディタへ戻す dispatch が起きないようにする(report では sync の 2 つが変わらない)
             EditorView.updateListener.of(update => {
               if (update.docChanged || update.selectionSet) p.report({ id, stats: statsOf(update.state, p.saved) });
             }),
@@ -149,25 +154,25 @@ export const EditorPane = stanza((props: Props<PaneProps>) => {
       use(save).addEventListener("click", () => doSave(editor), { signal });
 
       // 状態 → エディタ
-      let last = { revision: p.revision, readOnly: p.readOnly, seq: p.command?.seq ?? 0 };
-      use(sync).subscribe(({ revision, readOnly: ro, command }) => {
+      let last = { revision: p.revision, readOnly: p.readOnly };
+      use(sync).subscribe(({ revision, readOnly: ro }) => {
         if (revision !== last.revision) {
           // 保存した本文を入れ直す(戻す、差し替える)。updateListener が結果を入れ直す
           editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: p.saved } });
         }
         if (ro !== last.readOnly) editor.dispatch({ effects: readOnly.reconfigure(readOnlyExtension(ro)) });
-        if (command && command.seq !== last.seq && command.target === id) {
-          if (command.name === "bold") bold(editor);
-          else if (command.name === "heading") heading(editor);
-          else if (command.name === "undo") undo(editor);
-          else if (command.name === "jump") {
-            const line = editor.state.doc.line(Math.min(command.line, editor.state.doc.lines));
-            editor.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
-          }
-          editor.focus();
-        }
-        last = { revision, readOnly: ro, seq: command?.seq ?? last.seq };
+        last = { revision, readOnly: ro };
       }, { signal });
+
+      // 命令:全エディタが受け、自分がアクティブなときだけ実行する(宛先は受ける側が決める)
+      const whenCurrent = (run: () => void) => () => { if (p.current) { run(); editor.focus(); } };
+      use(boldCommand).handle(whenCurrent(() => bold(editor)), { signal });
+      use(headingCommand).handle(whenCurrent(() => heading(editor)), { signal });
+      use(undoCommand).handle(whenCurrent(() => undo(editor)), { signal });
+      use(jumpCommand).handle(n => whenCurrent(() => {
+        const line = editor.state.doc.line(Math.min(n, editor.state.doc.lines));
+        editor.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
+      })(), { signal });
     },
   };
 });
@@ -184,7 +189,7 @@ export const Workbench = stanza(() => {
           <EditorPane
             id={row.bind.id} title={row.bind.title} saved={row.bind.saved} revision={row.bind.revision}
             dirty={row.bind.dirty} current={row.bind.current} first={row.bind.first} only={row.bind.only}
-            readOnly={ed.bind.readOnly} command={ed.bind.command}
+            readOnly={ed.bind.readOnly}
             focus={ed.actions.focus} report={ed.actions.report} commit={ed.actions.commit} revert={ed.actions.revert}
             close={ed.actions.close} moveLeft={ed.actions.moveLeft}
           />
@@ -197,15 +202,18 @@ export const Workbench = stanza(() => {
   };
 });
 
-/** 書式バー:アクティブなエディタに命令を送る。どのエディタかはストアが知っている */
+/** 書式バー:アクティブなエディタに命令を送る。どのエディタが実行するかは、受けたエディタが決める */
 export const FormatBar = stanza(() => {
   const ed = defineStore(editorsStore);
+  const boldCommand = defineCommand(commands.bold);
+  const headingCommand = defineCommand(commands.heading);
+  const undoCommand = defineCommand(commands.undoEdit);
   return {
     view: html(
       <div class="format" role="toolbar" aria-label="書式">
-        <button type="button" onClick={ed.actions.run.with({ name: "bold" })} disabled={ed.bind.readOnly}><b>B</b></button>
-        <button type="button" onClick={ed.actions.run.with({ name: "heading" })} disabled={ed.bind.readOnly}>見出し</button>
-        <button type="button" onClick={ed.actions.run.with({ name: "undo" })} disabled={ed.bind.readOnly}>取り消し</button>
+        <button type="button" onClick={boldCommand.send} disabled={ed.bind.readOnly}><b>B</b></button>
+        <button type="button" onClick={headingCommand.send} disabled={ed.bind.readOnly}>見出し</button>
+        <button type="button" onClick={undoCommand.send} disabled={ed.bind.readOnly}>取り消し</button>
         <button type="button" onClick={ed.actions.replace.with({ id: ed.bind.activeId, text: "# 差し替えた本文\n\nストアから入れ直した。\n" })} disabled={ed.bind.readOnly}>差し替え</button>
         <button type="button" onClick={ed.actions.toggleReadOnly} aria-pressed={ed.bind.readOnly}>読み取り専用</button>
         <span class="sep"></span>
@@ -248,6 +256,7 @@ export const Outline = stanza(() => {
   const ed = defineStore(editorsStore);
   const headings = defineEach(ed, st => model.activePane(st).stats.headings, h => String(h.line));
   const view = defineDerived(ed, st => ({ empty: model.activePane(st).stats.headings.length === 0 }));
+  const jumpCommand = defineCommand(commands.jump);
   return {
     view: html(
       <nav class="outline" aria-label="アウトライン">
@@ -255,7 +264,7 @@ export const Outline = stanza(() => {
         <p hidden={view.bind.empty.not()}>見出しはありません</p>
         <ul>
           {headings.map(row => (
-            <li data-depth={row.bind.depth}><button type="button" onClick={ed.actions.jump.with(row.bind.line)}>{row.bind.text}</button></li>
+            <li data-depth={row.bind.depth}><button type="button" onClick={jumpCommand.send.with(row.bind.line)}>{row.bind.text}</button></li>
           ))}
         </ul>
       </nav>
