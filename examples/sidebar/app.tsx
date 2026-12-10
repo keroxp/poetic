@@ -1,15 +1,16 @@
-import { folio, html, css, defineState, defineDerived } from "poetic";
+import { type FolioDefinition, html, css, defineState, defineDerived } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.tsx";
 import * as model from "./sidebar.model.ts";
 import { Sidebar, Toolbar } from "./sidebar.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const layout = defineDerived(state, st => st.layout);
 
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -67,4 +68,4 @@ export const App = folio(() => {
       resizing: st.drag !== null,
     }))],
   };
-});
+};

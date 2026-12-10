@@ -3,7 +3,7 @@
 
 import { host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, type Props } from "../index.ts";
+import { html, type StanzaDefinition, type Props } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -20,9 +20,11 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- mount の props の型と、実行時の欠け ----
 
-const Labeled = stanza((props: Props<{ label: string; go: () => void }>) => ({
-  view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onClick: props.go, children: "go" })] })),
-}));
+const Labeled = (props: Props<{ label: string; go: () => void }>): StanzaDefinition => {
+  return {
+    view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onClick: props.go, children: "go" })] })),
+  };
+};
 
 // ---- defineTask:replace で捨てた実行と queue の pending ----
 

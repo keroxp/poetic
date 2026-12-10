@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, createChannel, folio, html, oneOf, stanza, defineState, defineRef, defineEach } from "../index.ts";
+import { Island, createChannel, type FolioDefinition, html, oneOf, type StanzaDefinition, defineState, defineRef, defineEach } from "../index.ts";
 import { createRoot, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -27,13 +27,13 @@ const idOf = (m: { element: Element }): string => m.element.getAttribute("data-s
 
 /** connect の中で p を書く(書き方を渡す) */
 function rogue(write: (el: HTMLElement) => void) {
-  return stanza(() => {
+  return (): StanzaDefinition => {
     const p = defineRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
       connect: ({ use, unsafeElement }) => { write(unsafeElement(use(p))); },
     };
-  });
+  };
 }
 
 const watchChannel = createChannel("cwatch", { mode: oneOf(["a", "b"], { default: "a" }) });
@@ -78,7 +78,7 @@ test("見張り:書いた回数だけ数える。スタンザごとに別々に�
 
 test("見張り:イベントのリスナーなど、connect を抜けた後の書き込みも知らせる", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -86,7 +86,7 @@ test("見張り:イベントのリスナーなど、connect を抜けた後の�
         use(b).addEventListener("click", () => { unsafeElement(use(b)).setAttribute("data-clicked", "1"); }, { signal });
       },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   await flush();
   assertDev();
@@ -99,7 +99,7 @@ test("見張り:イベントのリスナーなど、connect を抜けた後の�
 
 test("見張り:書き込みの直後にランタイムが描き直しても、その書き込みは数えられる(取りこぼさず、二重にも数えない)", async () => {
   captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const b = defineRef("button");
     return {
@@ -111,7 +111,7 @@ test("見張り:書き込みの直後にランタイムが描き直しても、�
         }, { signal });
       },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   assertDev();
   click(mounted.element);
@@ -122,7 +122,7 @@ test("見張り:書き込みの直後にランタイムが描き直しても、�
 
 test("見張り:ランタイム自身の描き直し(束縛、属性、行の追加と削除)は数えない", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0, items: [{ id: "a" }] as { id: string }[], on: false }, {
       inc: st => ({ ...st, n: st.n + 1, on: !st.on }),
       more: st => ({ ...st, items: [...st.items, { id: String(st.items.length) + "x" }] }),
@@ -138,7 +138,7 @@ test("見張り:ランタイム自身の描き直し(束縛、属性、行の追
         jsx("ul", { children: rows.map(() => jsx("li", { children: "行" })) }),
       ] })),
     };
-  });
+  };
   const place = host();
   const mounted = track(mount(S, place));
   assertDev();
@@ -156,7 +156,7 @@ test("見張り:ランタイム自身の描き直し(束縛、属性、行の追
 
 test("見張り:島の中の書き込みと島自身の属性は数えない。島の外の書き込みは数える", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const body = defineRef(Island);
     const p = defineRef("p");
     return {
@@ -171,7 +171,7 @@ test("見張り:島の中の書き込みと島自身の属性は数えない。�
         unsafeElement(use(p)).setAttribute("data-outside", "1");
       },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   await flush();
   assertDev();
@@ -182,7 +182,7 @@ test("見張り:島の中の書き込みと島自身の属性は数えない。�
 
 test("見張り:一覧の行の中の島の書き込みも数えない", async () => {
   captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     const body = defineRef(Island);
@@ -190,7 +190,7 @@ test("見張り:一覧の行の中の島の書き込みも数えない", async (
       view: html(jsx("ul", { children: each.map(() => jsx("li", { children: jsx(Island, { ref: body }) })) })),
       connect: ({ use }) => { use(each).ref("a", body)!.append(document.createElement("i")); },
     };
-  });
+  };
   track(mount(S, host()));
   await flush();
   assertDev();
@@ -199,7 +199,7 @@ test("見張り:一覧の行の中の島の書き込みも数えない", async (
 
 test("見張り:<dialog> と <details> の open は数えないが、ほかの属性は数える", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const d = defineRef("dialog");
     const t = defineRef("details");
     return {
@@ -213,7 +213,7 @@ test("見張り:<dialog> と <details> の open は数えないが、ほかの�
         unsafeElement(use(d)).setAttribute("data-x", "1");
       },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   await flush();
   assertDev();
@@ -234,7 +234,9 @@ test("見張り:子のスタンザの書き込みは、親ではなく子の ID 
   captureErrors();
   let childId = "";
   const Child = rogue(el => { childId = el.closest("[data-stanza]")!.getAttribute("data-stanza")!; el.setAttribute("data-child", "1"); });
-  const Parent = stanza(() => ({ view: html(jsx("div", { children: jsx(Child, {}) })) }));
+  const Parent = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: jsx(Child, {}) })) };
+  };
   const mounted = track(mount(Parent, host()));
   await flush();
   assertDev();
@@ -291,13 +293,13 @@ test("見張り:何も書かない connect は、数も console.error も出さ�
 
 test("見張り:入力欄の value を取っ手で書くのは(属性ではなくプロパティなので)数えない", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const f = defineRef("input");
     return {
       view: html(jsx("input", { ref: f })),
       connect: ({ use }) => { use(f).value = "v"; use(f).focus(); },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   await flush();
   assertDev();
@@ -308,10 +310,10 @@ test("見張り:入力欄の value を取っ手で書くのは(属性ではな�
 
 test("見張り:input イベントで入力しても(ブラウザが値を持つ)数えない", async () => {
   captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const f = defineRef("input");
     return { view: html(jsx("input", { ref: f })) };
-  });
+  };
   const mounted = track(mount(S, host()));
   input(mounted.element as HTMLInputElement, "abc");
   await flush();
@@ -322,7 +324,7 @@ test("見張り:input イベントで入力しても(ブラウザが値を持つ
 test("見張り:描き直しの中で動く子の connect の書き込みは数え、直前のランタイムの書き込みは数えない", async () => {
   const errors = captureErrors();
   const Child = rogue(el => el.setAttribute("data-child", "1"));
-  const Parent = stanza(() => {
+  const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: false, n: 0 }, { go: st => ({ open: true, n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
@@ -330,7 +332,7 @@ test("見張り:描き直しの中で動く子の connect の書き込みは数�
         jsx(Child, { present: state.bind.open }),
       ] })),
     };
-  });
+  };
   const place = host();
   const mounted = track(mount(Parent, place));
   assertDev();
@@ -345,7 +347,7 @@ test("見張り:描き直しの中で動く子の connect の書き込みは数�
 
 test("見張り:subscribe のリスナーの中の書き込みも数える", async () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const p = defineRef("p");
     return {
@@ -354,7 +356,7 @@ test("見張り:subscribe のリスナーの中の書き込みも数える", asy
         use(state).subscribe(() => { unsafeElement(use(p)).setAttribute("data-sub", "1"); }, { signal });
       },
     };
-  });
+  };
   const place = host();
   const mounted = track(mount(S, place));
   await flush();
@@ -370,7 +372,7 @@ test("見張り:島の中に mount したスタンザの中は、島の中でも
   const errors = captureErrors();
   const Inner = rogue(el => el.setAttribute("data-inner", "1"));
   let innerId = "";
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const body = defineRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
@@ -379,7 +381,7 @@ test("見張り:島の中に mount したスタンザの中は、島の中でも
         innerId = idOf(m);
       },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   await flush();
   assertDev();
@@ -394,7 +396,9 @@ test("見張り(createRoot):根の直下に置いたスタンザの書き込み�
   const untouched = host("main");   // index.html に手で書かれた、ルートが置いたのではない要素
   untouched.textContent = "静的";
   const Rogue = rogue(el => el.setAttribute("data-rogue", "1"));
-  const App = folio(() => ({ view: html(jsx("body", { children: [jsx("div", { id: "slot", children: jsx(Rogue, {}) })] })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: [jsx("div", { id: "slot", children: jsx(Rogue, {}) })] })) };
+  };
   track(createRoot(App, document.body));
   assertDev();
   await flush();
@@ -409,13 +413,14 @@ test("見張り(createRoot):根の直下に置いたスタンザの書き込み�
 
 test("見張り(createRoot):<html> の属性への書き込みは、チャネルの属性だけを根の ID で数える", async () => {
   captureErrors();
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state] = defineState({ mode: "a" as "a" | "b" }, {});
     return {
+      kind: "folio",
       view: html(jsx("body", { children: jsx("p", { children: "x" }) })),
       channels: [watchChannel.from(state, st => ({ mode: st.mode }))],
     };
-  });
+  };
   track(createRoot(App, document.body));
   assertDev();
   await flush();

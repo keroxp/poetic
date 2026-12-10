@@ -3,7 +3,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, defineState, defineEach } from "../index.ts";
+import { html, type StanzaDefinition, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -51,14 +51,14 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   };
   try {
     let set!: (ids: string[]) => void;
-    const S = stanza(() => {
+    const S = (): StanzaDefinition => {
       const [state, actions] = defineState({ ids: ["a", "b", "c"] }, { set: (_st, ids: string[]) => ({ ids }) });
       const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
       return {
         view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.id })) })),
         connect: ({ use }) => { const a = use(actions); set = ids => a.set(ids); },
       };
-    });
+    };
     const place = host();
     track(mount(S, place));
     const [a, , c] = [...place.querySelectorAll("li")];
@@ -78,14 +78,14 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
 /** 行に contenteditable の段落と入力欄を持つ一覧。set で並びを変える */
 const editableRows = () => {
   let set!: (ids: string[]) => void;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ ids: ["a", "b"] }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: [jsx("p", { contenteditable: "true", children: row.bind.id }), jsx("input", {})] })) })),
       connect: ({ use }) => { const a = use(actions); set = ids => a.set(ids); },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   return { place, set: (ids: string[]) => set(ids) };

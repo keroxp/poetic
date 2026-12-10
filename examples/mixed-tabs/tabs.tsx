@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs.model.ts";
 
@@ -14,7 +14,7 @@ interface DocNeeds {
 }
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
-export const DocView = stanza((props: Props<DocNeeds>) => {
+export const DocView = (props: Props<DocNeeds>): StanzaDefinition => {
   const area = defineRef("textarea");
 
   return {
@@ -39,7 +39,7 @@ export const DocView = stanza((props: Props<DocNeeds>) => {
       }, { signal });
     },
   };
-});
+};
 
 interface ImageNeeds {
   src: string;
@@ -50,7 +50,7 @@ interface ImageNeeds {
 }
 
 /** 画像。拡大状態は親が持つ。画像を置いている間だけ z キーを受け取る。 */
-export const ImageView = stanza((props: Props<ImageNeeds>) => {
+export const ImageView = (props: Props<ImageNeeds>): StanzaDefinition => {
   return {
     view: html(
       <figure class="image" data-zoomed={props.bind.zoomed}>
@@ -75,7 +75,7 @@ export const ImageView = stanza((props: Props<ImageNeeds>) => {
       }, { signal });
     },
   };
-});
+};
 
 interface FontProps {
   fontSize: number;
@@ -84,7 +84,7 @@ interface FontProps {
 }
 
 /** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = stanza((props: Props<FontProps>) => {
+export const SettingsView = (props: Props<FontProps>): StanzaDefinition => {
   return {
     view: html(
       <div class="settings">
@@ -98,7 +98,7 @@ export const SettingsView = stanza((props: Props<FontProps>) => {
       p { margin: 0 8px 0 0; }
     `,
   };
-});
+};
 
 // ---- タブの行 ----
 
@@ -109,7 +109,7 @@ interface BodyProps extends model.TabView, FontProps {
 }
 
 /** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
-export const TabBody = stanza((props: Props<BodyProps>) => {
+export const TabBody = (props: Props<BodyProps>): StanzaDefinition => {
   return {
     view: html(
       <div class="body">
@@ -124,11 +124,11 @@ export const TabBody = stanza((props: Props<BodyProps>) => {
       :scope > section { padding: 12px; }
     `,
   };
-});
+};
 
 // ---- 全体 ----
 
-export const Workspace = stanza((props: Props<FontProps>) => {
+export const Workspace = (props: Props<FontProps>): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const strip = defineEach(state, model.tabs, tab => tab.id);
@@ -191,4 +191,4 @@ export const Workspace = stanza((props: Props<FontProps>) => {
       .empty { color: var(--muted); }
     `,
   };
-});
+};

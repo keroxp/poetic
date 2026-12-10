@@ -1,12 +1,13 @@
-import { folio, html, css, defineState } from "poetic";
+import { type FolioDefinition, html, css, defineState } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { appearanceActions, appearanceInitial } from "./settings.model.ts";
 import { Settings } from "./settings.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   const [appearance, actions] = defineState(appearanceInitial, appearanceActions);
 
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -29,4 +30,4 @@ export const App = folio(() => {
     `,
     channels: [settingsChannel.from(appearance, st => ({ mode: st.mode, fontSize: st.fontSize }))],
   };
-});
+};

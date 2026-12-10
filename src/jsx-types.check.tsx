@@ -1,8 +1,8 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { html, css, stanza, type Props, defineState, createCommand, defineCommand } from "./index.ts";
+import { createRoot, html, css, type FolioDefinition, type StanzaDefinition, type Props, defineState, createCommand, defineCommand } from "./index.ts";
 
-export const Checked = stanza(() => {
+export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
   return {
     view: html(
@@ -49,13 +49,15 @@ export const Checked = stanza(() => {
       </div>
     ),
   };
-});
+};
 
 // 束縛の present(…):関数の引数は型から null / undefined を外した束縛
 type Doc = { id: string; title: string };
-const DocView = stanza((props: Props<{ doc: Doc }>) => ({ view: html(<h2>{props.bind.doc.bind.title}</h2>) }));
+const DocView = (props: Props<{ doc: Doc }>): StanzaDefinition => {
+  return { view: html(<h2>{props.bind.doc.bind.title}</h2>) };
+};
 
-export const Narrowed = stanza(() => {
+export const Narrowed = (): StanzaDefinition => {
   const [state] = defineState({ doc: null as Doc | null, maybe: undefined as Doc | undefined }, {});
   return {
     view: html(
@@ -69,12 +71,12 @@ export const Narrowed = stanza(() => {
       </div>
     ),
   };
-});
+};
 
 // 命令:引数のない命令の send はそのまま書け、引数のある命令は .with(…) が要る。型の合わない束縛は渡せない
 const pinged = createCommand("pinged");
 const moved = createCommand<number>("moved");
-export const Commands = stanza(() => {
+export const Commands = (): StanzaDefinition => {
   const [state] = defineState({ n: 0, label: "x" }, {});
   const ping = defineCommand(pinged);
   const move = defineCommand(moved);
@@ -90,16 +92,22 @@ export const Commands = stanza(() => {
       </div>
     ),
   };
-});
+};
 
 // style:css`…` と css.island`…` を 1 つか配列で。素の文字列は渡せない
-export const Styled = stanza(() => ({ view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] }));
-export const IslandOnly = stanza(() => ({ view: html(<div></div>), style: css.island`.cm-line { color: red; }` }));
-// @ts-expect-error 素の文字列は css`…` で包む
-export const RawString = stanza(() => ({ view: html(<div></div>), style: [css`a {}`, "b {}"] }));
+export const Styled = (): StanzaDefinition => {
+  return { view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] };
+};
+export const IslandOnly = (): StanzaDefinition => {
+  return { view: html(<div></div>), style: css.island`.cm-line { color: red; }` };
+};
+export const RawString = (): StanzaDefinition => {
+  // @ts-expect-error 素の文字列は css`…` で包む
+  return { view: html(<div></div>), style: [css`a {}`, "b {}"] };
+};
 
 // イベントの扱い:.on は定義関数の中で変種を作る。.with と順を問わず組める。知らない欄は書けない
-export const Handled = stanza(() => {
+export const Handled = (): StanzaDefinition => {
   const [state, actions] = defineState({ id: "a" }, { save: st => st, pick: (st, _id: string) => st });
   const submit = actions.save.on({ prevent: true });
   const pick = actions.pick.on({ bubble: true });
@@ -116,4 +124,38 @@ export const Handled = stanza(() => {
       </div>
     ),
   };
+};
+
+// フォリオとスタンザを置ける場所は型で分かれる。
+const App = (): FolioDefinition => {
+  return { kind: "folio", view: html(<body><Checked /></body>) };
+};
+
+const Text = (props: Props<{ text: string }>): StanzaDefinition => ({
+  view: html(<p>{props.bind.text}</p>),
+});
+const Count = (props: Props<{ count: number }>): StanzaDefinition => ({
+  view: html(<p>{props.bind.count}</p>),
+});
+
+void (() => {
+  const root = createRoot(App, document.body);
+  root.mount(Checked, document.body);
+
+  // @ts-expect-error フォリオは JSX に置けない
+  void <App />;
+  // @ts-expect-error フォリオは mount できない
+  root.mount(App, document.body);
+  // @ts-expect-error スタンザは createRoot に渡せない
+  createRoot(Checked, document.body);
+  // @ts-expect-error JSX の置き場所では doc が必須
+  void <DocView />;
+
+  const Selected = Math.random() < 0.5 ? Text : Count;
+  void <Selected text="a" count={1} />;
+  root.mount(Selected, document.body, { props: { text: "a", count: 1 } });
+  // @ts-expect-error Count が選ばれる場合にも count が必要
+  void <Selected text="a" />;
+  // @ts-expect-error Text が選ばれる場合にも text が必要
+  root.mount(Selected, document.body, { props: { count: 1 } });
 });

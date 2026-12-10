@@ -4,10 +4,10 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type StanzaComponent, Slot, createStore, folio, html, stanza, type Props, defineState, defineEach, defineStore } from "../index.ts";
+import { Slot, createStore, type FolioDefinition, html, type StanzaDefinition, type Props, defineState, defineEach, defineStore } from "../index.ts";
 import { collectErrors, createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
-import type { ElementHandle, PlacementProps, PropsHandle } from "../define.ts";
+import type { ElementHandle } from "../define.ts";
 import assert from "node:assert/strict";
 
 interface Item { id: string; label: string; done: boolean }
@@ -16,7 +16,7 @@ const item = (id: string, label = id.toUpperCase(), done = false): Item => ({ id
 /** 要素の行の一覧。items を setItems で差し替える(connect で取り出す) */
 function elementList(initial: Item[]) {
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = stanza(() => {
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: initial }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -28,7 +28,7 @@ function elementList(initial: Item[]) {
       })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
-  });
+  };
   return { List, control };
 }
 
@@ -45,7 +45,7 @@ interface RowCalls { picked: string[]; started: Record<string, number>; aborted:
 function stanzaList(initial: Item[]) {
   const calls: RowCalls = { picked: [], started: {}, aborted: [], incs: {} };
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const Row = stanza((props: Props<{ id: string; label: string; pick: (id: string) => void }>) => {
+  const Row = (props: Props<{ id: string; label: string; pick: (id: string) => void }>): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("li", {
@@ -63,8 +63,8 @@ function stanzaList(initial: Item[]) {
         signal.addEventListener("abort", () => calls.aborted.push(id));
       },
     };
-  });
-  const List = stanza(() => {
+  };
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: initial }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { calls.picked.push(id); return st; },
@@ -74,7 +74,7 @@ function stanzaList(initial: Item[]) {
       view: html(jsx("ul", { children: rows.map(row => jsx(Row, { id: row.bind.id, label: row.bind.label, pick: actions.pick })) })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
-  });
+  };
   return { List, Row, control, calls };
 }
 
@@ -86,13 +86,11 @@ const buttonOf = (li: Element, role: string) => li.querySelector(`button[data-ro
 // ---- present の中の一覧(file-tree の形)と再帰 ----
 
 interface Node { path: string; name: string; children: Node[] }
-// 自分自身を置く再帰のスタンザは推論が循環するので、型を明示する(item は row.value の束縛を受ける)
-type TreeNodeComponent = StanzaComponent<PlacementProps<PropsHandle<{ item: Node }>>, { item: Node }>;
 const leaf = (name: string, children: Node[] = [], parent = ""): Node => ({ path: `${parent}/${name}`, name, children });
 
 function treeApp(initial: Node[]) {
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode: TreeNodeComponent = stanza((props: Props<{ item: Node }>) => {
+  const TreeNode = (props: Props<{ item: Node }>): StanzaDefinition => {
     const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const children = defineEach(props, p => p.item.children, c => c.path);
     return {
@@ -104,15 +102,15 @@ function treeApp(initial: Node[]) {
         ],
       })),
     };
-  });
-  const Tree = stanza(() => {
+  };
+  const Tree = (): StanzaDefinition => {
     const [state, actions] = defineState({ tree: initial }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = defineEach(state, st => st.tree, n => n.path);
     return {
       view: html(jsx("ul", { "data-top": "", children: top.map(row => jsx(TreeNode, { item: row.value })) })),
       connect: ({ use }) => { const live = use(actions); control.set = tree => live.set(tree); },
     };
-  });
+  };
   return { Tree, control };
 }
 
@@ -126,7 +124,9 @@ const childRows = (li: Element) => [...li.querySelectorAll(":scope > ul > li")];
 
 test("createRoot でも、初期の行が描かれ、項目の変化に追従する", () => {
   const { List, control } = elementList([item("a"), item("b")]);
-  const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+  };
   document.body.replaceChildren();
   track(createRoot(App, document.body));
   assert.deepEqual(texts(document), ["A", "B"]);
@@ -138,7 +138,9 @@ test("createRoot でも、初期の行が描かれ、項目の変化に追従す
 
 test("createRoot でも、キーが空文字の行は初期の行がそのまま使い回され、重ねて置かれない", () => {
   const { List, control } = elementList([item(""), item("b")]);
-  const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+  };
   document.body.replaceChildren();
   track(createRoot(App, document.body));
   assert.deepEqual(lis(document).map(li => li.getAttribute("data-key")), ["", "b"]);
@@ -151,7 +153,9 @@ test("createRoot でも、キーが空文字の行は初期の行がそのまま
 test("createRoot でも、present で出し入れする要素の中の一覧(file-tree の形)が、開いた後の変化に追従する", () => {
   const files = (names: string[]) => names.map(n => leaf(n, [], "/src"));
   const { Tree, control } = treeApp([leaf("src", files(["a", "b"]))]);
-  const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Tree, {}) }) })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Tree, {}) }) })) };
+  };
   document.body.replaceChildren();
   track(createRoot(App, document.body));
   const src = document.querySelector("#app > ul > li")!;
@@ -171,7 +175,7 @@ test("createRoot でも、present で出し入れする要素の中の一覧(fil
 /** present の付いた要素の中の行(要素の行 + present={row.bind.x}) */
 function presentRows(initial: Array<{ id: string; open: boolean }>) {
   const control: { set(items: Array<{ id: string; open: boolean }>): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = stanza(() => {
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: initial }, { set: (_st, items: Array<{ id: string; open: boolean }>) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -182,7 +186,7 @@ function presentRows(initial: Array<{ id: string; open: boolean }>) {
       })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
-  });
+  };
   return { List, control };
 }
 
@@ -191,7 +195,9 @@ const shown = (root: ParentNode) => [...root.querySelectorAll("li")].map(li => l
 for (const via of ["mount", "createRoot"] as const) {
   const place = (List: ReturnType<typeof presentRows>["List"]): ParentNode => {
     if (via === "mount") return track(mount(List, host())).element;
-    const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) }));
+    const App = (): FolioDefinition => {
+      return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+    };
     document.body.replaceChildren();
     track(createRoot(App, document.body));
     return document.querySelector("#app")!;
@@ -353,14 +359,14 @@ test("並べ替えと同時に値が変わっても、束縛は正しい行に�
 
 test("行の中の入力欄の値は、並べ替えても保たれる", () => {
   const control = { set: (_ids: string[]) => {} };
-  const Fields = stanza(() => {
+  const Fields = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
       view: html(jsx("div", { children: rows.map(row => jsx("label", { children: jsx("input", { name: row.bind.id }) })) })),
       connect: ({ use }) => { const live = use(actions); control.set = ids => live.set(ids.map(id => item(id))); },
     };
-  });
+  };
   const m = track(mount(Fields, host()));
   const inputs = [...m.element.querySelectorAll("input")];
   inputs[0]!.value = "typed-a";
@@ -503,7 +509,7 @@ test("onClick={props.pick.with(props.bind.id)} は、押した行のキーで呼
 test("要素の行の onClick={actions.x.with(row.bind.id)} は、押した行の値で呼ばれる", () => {
   const picked: string[] = [];
   const control = { set: (_items: Item[]) => {} };
-  const Picker = stanza(() => {
+  const Picker = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [item("a"), item("b"), item("c")] }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { picked.push(id); return st; },
@@ -513,7 +519,7 @@ test("要素の行の onClick={actions.x.with(row.bind.id)} は、押した行�
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: jsx("button", { onClick: actions.pick.with(row.bind.id), children: row.bind.label }) })) })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
-  });
+  };
   const m = track(mount(Picker, host()));
   click(m.element.querySelectorAll("button")[2]!);
   click(m.element.querySelectorAll("button")[0]!);
@@ -530,28 +536,32 @@ test("行のスタンザにも、キーの重複は例外になる", () => {
 
 test("行のスタンザに子要素は渡せない", () => {
   // Slot を持つ行でも、一覧の行には子要素を渡せない(Slot がないための例外と取り違えない)
-  const Row = stanza(() => ({ view: html(jsx("li", { children: jsx(Slot, {}) })) }));
-  const Bad = stanza(() => {
+  const Row = (): StanzaDefinition => {
+    return { view: html(jsx("li", { children: jsx(Slot, {}) })) };
+  };
+  const Bad = (): StanzaDefinition => {
     const [state] = defineState({ items: [item("a")] }, { noop: st => st });
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, { children: jsx("i", {}) })) })) };
-  });
+  };
   assert.throws(() => mount(Bad, host()), /一覧の行のスタンザに子要素は渡せません/);
 });
 
 test("行のスタンザに row.value を渡すと、項目の参照が同じなら描き直さず、作り直した項目だけ描き直す", () => {
-  const Row = stanza((props: Props<{ item: Item }>) => ({
-    view: html(jsx("li", { children: props.bind.item.bind.label })),
-  }));
+  const Row = (props: Props<{ item: Item }>): StanzaDefinition => {
+    return {
+      view: html(jsx("li", { children: props.bind.item.bind.label })),
+    };
+  };
   const control = { set: (_items: Item[]) => {} };
-  const List = stanza(() => {
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [item("a"), item("b"), item("c")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
       view: html(jsx("ul", { children: rows.map(row => jsx(Row, { item: row.value })) })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
-  });
+  };
   const m = track(mount(List, host()));
   assertDev();
   const [a, b, c] = [...lis(m.element)];
@@ -572,7 +582,7 @@ test("行のスタンザに row.value を渡すと、項目の参照が同じな
 
 test("1 つのスタンザに一覧が 2 つあっても、それぞれ自分の項目で描かれ、独立して更新される", () => {
   const control = { setFirst: (_items: Item[]) => {}, setSecond: (_items: Item[]) => {} };
-  const Two = stanza(() => {
+  const Two = (): StanzaDefinition => {
     const [state, actions] = defineState({ first: [item("a"), item("b")], second: [item("x"), item("y"), item("z")] }, {
       setFirst: (st, first: Item[]) => ({ ...st, first }),
       setSecond: (st, second: Item[]) => ({ ...st, second }),
@@ -586,7 +596,7 @@ test("1 つのスタンザに一覧が 2 つあっても、それぞれ自分の
       ] })),
       connect: ({ use }) => { const live = use(actions); control.setFirst = items => live.setFirst(items); control.setSecond = items => live.setSecond(items); },
     };
-  });
+  };
   const m = track(mount(Two, host()));
   const first = () => m.element.querySelector('[data-list="first"]')!;
   const second = () => m.element.querySelector('[data-list="second"]')!;
@@ -671,7 +681,7 @@ test("再帰:行のスタンザが自分自身の一覧を置け、深さごと�
 test("木から行がなくなると、深い子孫の connect も中断される", () => {
   const aborted: string[] = [];
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode: TreeNodeComponent = stanza((props: Props<{ item: Node }>) => {
+  const TreeNode = (props: Props<{ item: Node }>): StanzaDefinition => {
     const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
     const children = defineEach(props, p => p.item.children, c => c.path);
     return {
@@ -686,15 +696,15 @@ test("木から行がなくなると、深い子孫の connect も中断され�
         signal.addEventListener("abort", () => aborted.push(key));
       },
     };
-  });
-  const Tree = stanza(() => {
+  };
+  const Tree = (): StanzaDefinition => {
     const [state, actions] = defineState({ tree: [leaf("p", [leaf("q", [leaf("r", [], "/p/q")], "/p")])] }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = defineEach(state, st => st.tree, n => n.path);
     return {
       view: html(jsx("ul", { children: top.map(row => jsx(TreeNode, { item: row.value })) })),
       connect: ({ use }) => { const live = use(actions); control.set = tree => live.set(tree); },
     };
-  });
+  };
   const m = track(mount(Tree, host()));
   assert.equal(m.element.querySelectorAll("li").length, 3);
   control.set([]);
@@ -703,10 +713,10 @@ test("木から行がなくなると、深い子孫の connect も中断され�
 });
 
 test("props から作る一覧(defineEach(props, …))が、mount の props の変化に追従する", () => {
-  const Rows = stanza((props: Props<{ items: Item[] }>) => {
+  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
-  });
+  };
   const items = live([item("a"), item("b")]);
   const m = track(mount(Rows, host(), { props: { items } }));
   const [a] = lis(m.element);
@@ -717,10 +727,10 @@ test("props から作る一覧(defineEach(props, …))が、mount の props の�
 });
 
 test("props の一覧が空でも描け、定数の props からも一覧を作れる", () => {
-  const Rows = stanza((props: Props<{ items: Item[] }>) => {
+  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
-  });
+  };
   const empty = track(mount(Rows, host(), { props: { items: [] } }));
   assert.equal(lis(empty.element).length, 0);
   const fixed = track(mount(Rows, host(), { props: { items: [item("a"), item("b")] } }));
@@ -728,10 +738,10 @@ test("props の一覧が空でも描け、定数の props からも一覧を作�
 });
 
 test("props から作る一覧のキーが重複すると、例外になる", () => {
-  const Rows = stanza((props: Props<{ items: Item[] }>) => {
+  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
-  });
+  };
   assert.throws(() => mount(Rows, host(), { props: { items: [item("a"), item("a")] } }), /一覧のキー a が重複しています/);
 });
 
@@ -757,14 +767,14 @@ test("止めた後は、一覧の操作で DOM が変わらない", () => {
 });
 
 test("一覧の行の focus={row.bind.x} は、後から複製した行では動き、最初の描画にある行では動かない", () => {
-  const Focus = stanza(() => {
+  const Focus = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [item("a", "A", true)] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: jsx("input", { "data-id": row.bind.id, focus: row.bind.done })})) })),
       connect: ({ use }) => { control.set = items => use(actions).set(items); },
     };
-  });
+  };
   const control: { set(items: Item[]): void } = { set: () => {} };
   const m = track(mount(Focus, host()));
   const input = (id: string) => m.element.querySelector(`input[data-id="${id}"]`) as HTMLElement;
@@ -784,11 +794,11 @@ test("ストアから作る一覧(defineEach(store, …))が、ストアの状�
   const listStore = createStore<{ items: Item[] }, Record<string, never>>("list");
   const state = live({ items: [item("a"), item("b")] });
   track(provide(listStore, state, {}));
-  const Rows = stanza(() => {
+  const Rows = (): StanzaDefinition => {
     const store = defineStore(listStore);
     const rows = defineEach(store, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
-  });
+  };
   const m = track(mount(Rows, host()));
   const [a] = lis(m.element);
   assert.deepEqual(texts(m.element), ["A", "B"]);
@@ -808,14 +818,14 @@ test("一覧の描き直しで console.error が出ない(開発時の見張り�
 });
 
 test("1 つの defineEach の map を 2 か所に書くと、例外で知らせて defineEach を 2 つ宣言するよう案内する", () => {
-  const Twice = stanza(() => {
+  const Twice = (): StanzaDefinition => {
     const [state] = defineState({ items: [item("a")] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
       jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) }),
       jsx("ol", { children: rows.map(row => jsx("li", { children: row.bind.label })) }),
     ] })) };
-  });
+  };
   assert.throws(() => mount(Twice, host()), /map は 1 か所にだけ書きます.*defineEach を 2 つ宣言します/);
 });
 
@@ -825,7 +835,7 @@ test("同じ元とキーで defineEach を 2 つ宣言すれば、同じ一覧�
     set: () => { throw new Error("まだ描かれていません"); },
     elements: () => { throw new Error("まだ描かれていません"); },
   };
-  const Two = stanza(() => {
+  const Two = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const tabs = defineEach(state, st => st.items, i => i.id);
     const panels = defineEach(state, st => st.items, i => i.id);
@@ -840,7 +850,7 @@ test("同じ元とキーで defineEach を 2 つ宣言すれば、同じ一覧�
         control.elements = key => [t.element(key), p.element(key)];
       },
     };
-  });
+  };
   const m = track(mount(Two, host()));
   const ul = m.element.querySelector("ul")!, ol = m.element.querySelector("ol")!;
   assert.deepEqual([texts(ul), texts(ol)], [["A", "B"], ["A", "B"]]);

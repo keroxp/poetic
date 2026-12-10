@@ -3,7 +3,7 @@
 
 import { captureErrors, click, flush, host, input, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { stanza, html, type Props, defineState, defineRef } from "../index.ts";
+import { type StanzaDefinition, html, type Props, defineState, defineRef } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 test("同じ参照を返すアクションは、描き直しも subscribe の通知もしない", () => {
   const errors = captureErrors();
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { noop: st => st, inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
@@ -24,7 +24,7 @@ test("同じ参照を返すアクションは、描き直しも subscribe の通
         use(state).subscribe(() => { calls++; }, { signal });
       },
     };
-  });
+  };
   let calls = 0;
   const place = host();
   track(mount(S, place));
@@ -46,7 +46,7 @@ test("同じ参照を返すアクションは、描き直しも subscribe の通
 
 test("同じ値の新しいオブジェクトを返したら、描き直して通知する(参照で比べる)", () => {
   let calls = 0;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { again: st => ({ ...st }) });
     return {
       view: html(jsx("div", { children: [
@@ -55,7 +55,7 @@ test("同じ値の新しいオブジェクトを返したら、描き直して�
       ] })),
       connect: ({ use, signal }) => { use(state).subscribe(() => { calls++; }, { signal }); },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -64,22 +64,22 @@ test("同じ値の新しいオブジェクトを返したら、描き直して�
 });
 
 test("defineState に初期値だけ渡すと例外になる", () => {
-  const Bad = stanza(() => {
+  const Bad = (): StanzaDefinition => {
     (defineState as never as (v: object) => void)({ n: 0 });
     return { view: html(jsx("div", {})) };
-  });
+  };
   assert.throws(() => mount(Bad, host()), /defineState には初期値とアクションを渡します/);
 });
 
 test("connect の use(state).get() は今の値を返し、読むだけで set はない", () => {
   let api!: { get(): { n: number }; subscribe: unknown };
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 7 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("button", { onClick: actions.inc, children: "+" })),
       connect: ({ use }) => { api = use(state); },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   assert.deepEqual(api.get(), { n: 7 });
@@ -92,7 +92,7 @@ test("connect の use(state).get() は今の値を返し、読むだけで set �
 
 test("subscribe は登録時には呼ばれず、描き終えてから最後の値で呼ばれる", () => {
   const log: string[] = [];
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
@@ -104,7 +104,7 @@ test("subscribe は登録時には呼ばれず、描き終えてから最後の�
         assert.deepEqual(log, []);
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -114,7 +114,7 @@ test("subscribe は登録時には呼ばれず、描き終えてから最後の�
 
 test("subscribe の中でアクションを呼んで状態を変えると、入れ子で通知され、DOM は最後の値に揃う", () => {
   const log: number[] = [];
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
     return {
       view: html(jsx("div", { children: [
@@ -127,7 +127,7 @@ test("subscribe の中でアクションを呼んで状態を変えると、入�
         api.subscribe(({ n }) => { log.push(n); if (n === 1) act.set({ n: 2 }); }, { signal });
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -139,7 +139,7 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
   const log: string[] = [];
   let ctl!: AbortController;
   let off!: () => void;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("button", { onClick: actions.inc, children: "+" })),
@@ -149,7 +149,7 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
         off = use(state).subscribe(() => log.push("off"));
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -164,7 +164,7 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
 
 test("connect から use(actions) でアクションを呼ぶと、DOM が同期で変わる", () => {
   const seen: Array<[string | null, number]> = [];
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { add: (st, by: number) => ({ n: st.n + by }) });
     return {
       view: html(jsx("div", { children: [
@@ -179,7 +179,7 @@ test("connect から use(actions) でアクションを呼ぶと、DOM が同期
         }, { signal });
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -191,7 +191,7 @@ test("connect から use(actions) でアクションを呼ぶと、DOM が同期
 
 test("1 つのイベントでアクションを何度呼んでも、毎回 DOM は揃う", () => {
   const seen: string[] = [];
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
@@ -205,7 +205,7 @@ test("1 つのイベントでアクションを何度呼んでも、毎回 DOM �
         }, { signal });
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -213,7 +213,7 @@ test("1 つのイベントでアクションを何度呼んでも、毎回 DOM �
 });
 
 test("defineState を 2 つ書いて同じ名前のアクションがあっても、それぞれ自分の状態を変える(W23)", () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
@@ -222,7 +222,7 @@ test("defineState を 2 つ書いて同じ名前のアクションがあって�
       jsx("button", { id: "a", onClick: actionsA.inc, children: "a" }),
       jsx("button", { id: "b", onClick: actionsB.inc, children: "b" }),
     ] })) };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("#a")!);
@@ -233,14 +233,14 @@ test("defineState を 2 つ書いて同じ名前のアクションがあって�
 });
 
 test("同じ名前のアクションは connect の use(actions) でも、それぞれ自分の状態につながる(W23)", () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return {
       view: html(jsx("div", { children: [jsx("i", { children: a.bind.n }), jsx("b", { children: b.bind.n })] })),
       connect: ({ use }) => { use(actionsB).inc(); use(actionsA).inc(); use(actionsA).inc(); },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   assert.deepEqual([text(place, "i"), text(place, "b")], ["2", "110"]);
@@ -248,7 +248,7 @@ test("同じ名前のアクションは connect の use(actions) でも、それ
 
 test("2 つの状態の購読は、変わった方だけ通知される", () => {
   const log: string[] = [];
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [b] = defineState({ m: 0 }, { noop: st => st });
     return {
@@ -258,7 +258,7 @@ test("2 つの状態の購読は、変わった方だけ通知される", () => 
         use(b).subscribe(() => log.push("b"), { signal });
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button")!);
@@ -266,13 +266,13 @@ test("2 つの状態の購読は、変わった方だけ通知される", () => 
 });
 
 test("同じスタンザの別のインスタンスは、状態を共有しない", () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
       jsx("button", { onClick: actions.inc, children: "+" }),
     ] })) };
-  });
+  };
   const p1 = host(), p2 = host();
   track(mount(S, p1));
   track(mount(S, p2));
@@ -285,7 +285,7 @@ test("同じスタンザの別のインスタンスは、状態を共有しな�
 test("初期値は定義の中の元オブジェクトと切り離され、インスタンスごとに初期値から始まる", () => {
   const initial = { list: [1] };
   let got!: { list: number[] };
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState(initial, { push: st => ({ list: [...st.list, st.list.length + 1] }) });
     return {
       view: html(jsx("div", { children: [
@@ -294,7 +294,7 @@ test("初期値は定義の中の元オブジェクトと切り離され、イ�
       ] })),
       connect: ({ use }) => { got = use(state).get(); },
     };
-  });
+  };
   const p1 = host();
   track(mount(S, p1));
   assert.notStrictEqual(got, initial);
@@ -310,7 +310,7 @@ test("初期値は定義の中の元オブジェクトと切り離され、イ�
 test("止めた後のアクションは DOM にも購読にも影響しない", () => {
   let calls = 0;
   let api!: { inc(): void };
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
@@ -319,7 +319,7 @@ test("止めた後のアクションは DOM にも購読にも影響しない", 
         use(state).subscribe(() => { calls++; });
       },
     };
-  });
+  };
   const place = host();
   const m = mount(S, place);
   const output = place.querySelector("output")!;
@@ -330,7 +330,7 @@ test("止めた後のアクションは DOM にも購読にも影響しない", 
 });
 
 test("input の値を state に入れる:connect で input イベントから操作を呼ぶと束縛に反映される", async () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ text: "" }, { set: (_, text: string) => ({ text }) });
     const field = defineRef("input");
     return {
@@ -339,7 +339,7 @@ test("input の値を state に入れる:connect で input イベントから操
         unsafeElement(use(field)).addEventListener("input", e => use(actions).set((e.target as HTMLInputElement).value), { signal });
       },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   input(place.querySelector("input")!, "こんにちは");
@@ -348,10 +348,12 @@ test("input の値を state に入れる:connect で input イベントから操
 });
 
 test("同じ名前のアクションを props で子に渡しても、それぞれ元の状態につながる(W23)", () => {
-  const Btn = stanza((props: Props<{ bump: () => void }>) => ({
-    view: html(jsx("button", { onClick: props.bump, children: "b" })),
-  }));
-  const S = stanza(() => {
+  const Btn = (props: Props<{ bump: () => void }>): StanzaDefinition => {
+    return {
+      view: html(jsx("button", { onClick: props.bump, children: "b" })),
+    };
+  };
+  const S = (): StanzaDefinition => {
     const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
@@ -360,7 +362,7 @@ test("同じ名前のアクションを props で子に渡しても、それぞ�
       jsx("span", { id: "a", children: jsx(Btn, { bump: actionsA.inc }) }),
       jsx("span", { id: "b", children: jsx(Btn, { bump: actionsB.inc }) }),
     ] })) };
-  });
+  };
   const place = host();
   track(mount(S, place));
   click(place.querySelector("#a button")!);

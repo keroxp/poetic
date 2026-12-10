@@ -1,4 +1,4 @@
-import { stanza, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived } from "poetic";
+import { type StanzaDefinition, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
@@ -36,7 +36,7 @@ const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = stanza((props: Props<{ body: string; commit: (body: string) => void }>) => {
+export const Editor = (props: Props<{ body: string; commit: (body: string) => void }>): StanzaDefinition => {
   const [state, actions] = defineState(model.editorInitial, model.editorActions);
   const view = defineDerived(state, model.editorView);
   const saved = defineDerived(props, d => ({ body: d.body }));
@@ -124,10 +124,10 @@ export const Editor = stanza((props: Props<{ body: string; commit: (body: string
       }, { signal });
     },
   };
-});
+};
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = stanza((props: Props<{ body: string }>) => {
+export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
   const view = defineDerived(props, d => ({ body: d.body }));
   const out = defineRef(Island);
 
@@ -147,10 +147,10 @@ export const Preview = stanza((props: Props<{ body: string }>) => {
       use(view).subscribe(({ body }) => { el.setTrustedHTML(sanitize(body)); }, { signal });
     },
   };
-});
+};
 
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
-export const Note = stanza(() => {
+export const Note = (): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
 
@@ -175,4 +175,4 @@ export const Note = stanza(() => {
       use(state).subscribe(st => store.write(st.body), { signal });
     },
   };
-});
+};

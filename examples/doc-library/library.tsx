@@ -1,9 +1,9 @@
-import { stanza, html, css, type Props, defineRef, defineDerived, defineEach, defineStore } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineRef, defineDerived, defineEach, defineStore } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 
 /** 件数と、絞り込みの切り替え。ストアから計算する */
-export const Header = stanza(() => {
+export const Header = (): StanzaDefinition => {
   const lib = defineStore(libraryStore);
   const sum = defineDerived(lib, model.summary);
   return {
@@ -20,7 +20,7 @@ export const Header = stanza(() => {
       button:first-of-type { margin-left: auto; }
     `,
   };
-});
+};
 
 interface RowActions {
   toggleStar: (id: string) => void;
@@ -35,7 +35,7 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
  * 一覧の行。表示する値と、一覧が渡したストアのアクションを props で受け取る。
  * 行は defineStore しない(300 行がストアの変化のたびに描き直されるのを避ける。一覧が差分で描き直す)
  */
-export const DocRow = stanza((props: Props<RowProps>) => {
+export const DocRow = (props: Props<RowProps>): StanzaDefinition => {
   const view = defineDerived(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
 
   return {
@@ -54,10 +54,10 @@ export const DocRow = stanza((props: Props<RowProps>) => {
       .tags { color: var(--muted); font-size: 12px; }
     `,
   };
-});
+};
 
 /** 一覧。ストアから行の項目を作り、行に印と選択のアクションを渡す */
-export const DocList = stanza(() => {
+export const DocList = (): StanzaDefinition => {
   const lib = defineStore(libraryStore);
   const rows = defineEach(lib, model.rows, row => row.id);
 
@@ -81,10 +81,10 @@ export const DocList = stanza(() => {
       :scope { list-style: none; margin: 0; padding: 0; max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
     `,
   };
-});
+};
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export const Meta = stanza((props: Props<{ doc: model.Doc }>) => {
+export const Meta = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
   const view = defineDerived(props, d => ({ tags: d.doc.tags.join(", "), star: d.doc.starred ? "付いている" : "なし" }));
 
   return {
@@ -101,10 +101,10 @@ export const Meta = stanza((props: Props<{ doc: model.Doc }>) => {
       dd { margin: 0; }
     `,
   };
-});
+};
 
 /** 選んだ文書の編集。文書をオブジェクトごと受け取り、題名の変更はストアに送る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
-export const DocEditor = stanza((props: Props<{ doc: model.Doc }>) => {
+export const DocEditor = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
   const lib = defineStore(libraryStore);
   const current = defineDerived(props, d => ({ id: d.doc.id, title: d.doc.title }));
   const input = defineRef("input");
@@ -133,10 +133,10 @@ export const DocEditor = stanza((props: Props<{ doc: model.Doc }>) => {
       }, { signal });
     },
   };
-});
+};
 
 /** 右側。ストアから選んでいる文書を引き、選んでいる間だけ編集のスタンザを置いて渡す(present(…) の中では null でない) */
-export const Detail = stanza(() => {
+export const Detail = (): StanzaDefinition => {
   const cur = defineDerived(defineStore(libraryStore), model.selection);
   return {
     view: html(
@@ -150,4 +150,4 @@ export const Detail = stanza(() => {
       .empty { color: var(--muted); }
     `,
   };
-});
+};

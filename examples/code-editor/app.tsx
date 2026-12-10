@@ -1,12 +1,13 @@
-import { folio, html, css, defineState } from "poetic";
+import { type FolioDefinition, html, css, defineState } from "poetic";
 import * as model from "./editors.model.ts";
 import { editorsStore } from "./editors.store.ts";
 import { FormatBar, Outline, Scratch, StatusBar, Workbench } from "./code-editor.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
 
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -35,4 +36,4 @@ export const App = folio(() => {
     `,
     stores: [editorsStore.from(state, actions)],
   };
-});
+};

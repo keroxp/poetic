@@ -1,12 +1,13 @@
-import { folio, html, css, defineState } from "poetic";
+import { type FolioDefinition, html, css, defineState } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 import { Detail, DocList, Header } from "./library.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
 
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -28,4 +29,4 @@ export const App = folio(() => {
     `,
     stores: [libraryStore.from(state, actions)],
   };
-});
+};

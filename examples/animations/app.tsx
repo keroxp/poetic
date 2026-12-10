@@ -1,8 +1,9 @@
-import { folio, html, css } from "poetic";
+import { type FolioDefinition, html, css } from "poetic";
 import { Spinner, Pulse } from "./animations.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -26,4 +27,4 @@ export const App = folio(() => {
       .log { margin-top: 12px; color: var(--muted); font-size: 13px; }
     `,
   };
-});
+};

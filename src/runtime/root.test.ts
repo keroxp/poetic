@@ -3,12 +3,12 @@
 
 import { assertDev, captureErrors, click, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createChannel, folio, html, oneOf, px, stanza, bool, type Props as PropsHandle, defineState, defineEach } from "../index.ts";
+import { createChannel, type FolioDefinition, html, oneOf, px, type StanzaDefinition, bool, type Props as PropsHandle, defineState, defineEach } from "../index.ts";
 import { createRoot } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-const label = (text: string) => stanza(() => ({ view: html(jsx("p", { class: "label", children: text })) }));
+const label = (text: string) => (): StanzaDefinition => ({ view: html(jsx("p", { class: "label", children: text })) });
 const withDiv = (id: string) => {
   const el = document.createElement("div");
   el.id = id;
@@ -16,7 +16,7 @@ const withDiv = (id: string) => {
   return el;
 };
 const body = (...children: unknown[]) => jsx("body", { children });
-const folioOf = (...children: unknown[]) => folio(() => ({ view: html(body(...children)) }));
+const folioOf = (...children: unknown[]) => (): FolioDefinition => ({ kind: "folio", view: html(body(...children)) });
 
 // ---- チャネル ----
 
@@ -25,18 +25,19 @@ const layout = createChannel("lay", {
   gap: px({ min: 0, max: 32, default: 8 }),
   dense: bool({ default: false }),
 });
-const layoutApp = () => folio(() => {
+const layoutApp = () => (): FolioDefinition => {
   const [state, actions] = defineState({ mode: "list" as "list" | "grid", gap: 8, dense: false }, {
     grid: st => ({ ...st, mode: "grid" as const }),
     gap: st => ({ ...st, gap: 100 }),
     dense: st => ({ ...st, dense: true }),
   });
   return {
+    kind: "folio",
     view: html(body(jsx("button", { id: "grid", onClick: actions.grid }), jsx("button", { id: "dense", onClick: actions.dense }),
       jsx("button", { id: "gap", onClick: actions.gap }))),
     channels: [layout.from(state, st => ({ mode: st.mode, gap: st.gap, dense: st.dense }))],
   };
-});
+};
 
 // ---- CSS ----
 
@@ -63,7 +64,9 @@ test("createRoot は根の要素を新しく作らず、渡した <body> のま�
 
 test("<html> を根にするフォリオは document.documentElement で起動でき、mount で <body> の中に置ける", () => {
   const a = withDiv("a");
-  const App = folio(() => ({ view: html(jsx("html", {})) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("html", {})) };
+  };
   const root = track(createRoot(App, document.documentElement));
   assert.equal(root.element, document.documentElement);
   root.mount(label("H"), a);
@@ -73,20 +76,22 @@ test("<html> を根にするフォリオは document.documentElement で起動�
 test("根のタグが合わないと例外になり、根は使われない", () => {
   assert.throws(() => createRoot(folioOf(), document.documentElement), /根は <body> なので.*document\.body.*渡されたのは <html>/);
   assert.throws(() => createRoot(folioOf(), host("main")), /渡されたのは <main>/);
-  const Html = folio(() => ({ view: html(jsx("html", {})) }));
+  const Html = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("html", {})) };
+  };
   assert.throws(() => createRoot(Html, document.body), /根は <html> なので.*document\.documentElement.*渡されたのは <body>/);
   track(createRoot(folioOf(), document.body));
 });
 
 test("createRoot にスタンザを渡すと例外になる", () => {
-  assert.throws(() => createRoot(label("x") as never, document.body), /folio\(…\) で定義したフォリオ/);
+  assert.throws(() => createRoot(label("x") as never, document.body), /kind: "folio" を返すフォリオ/);
 });
 
 test("createRoot を 2 回呼ぶと、2 回目は例外になり、1 つ目は動き続ける", () => {
-  const Counter = stanza(() => {
+  const Counter = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
-  });
+  };
   const a = withDiv("a");
   track(createRoot(folioOf(), document.body)).mount(Counter, a);
   assert.throws(() => createRoot(folioOf(), document.body), /ルートは文書に 1 つです/);
@@ -122,10 +127,10 @@ test("stop を 2 回呼んでも壊れない", () => {
 });
 
 test("stop した後は、外れた要素を文書に戻しても、置いたスタンザの操作が効かない(abort される)", () => {
-  const Counter = stanza(() => {
+  const Counter = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
-  });
+  };
   const root = track(createRoot(folioOf(jsx(Counter, {})), document.body));
   const button = document.querySelector("button")!;
   const output = document.querySelector("output")!;
@@ -144,10 +149,10 @@ test("stop した後は、外れた要素を文書に戻しても、置いたス
 test("フォリオが管理しない静的な HTML は、起動しても操作しても変わらない", async () => {
   document.body.innerHTML = `<header id="h" class="x">見出し</header><main><div id="a"></div></main><footer>脚注</footer>`;
   const before = document.body.innerHTML;
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    return { view: html(body(jsx("button", { onClick: actions.inc, children: state.bind.n }))) };
-  });
+    return { kind: "folio", view: html(body(jsx("button", { onClick: actions.inc, children: state.bind.n }))) };
+  };
   const errors = captureErrors();
   const root = track(createRoot(App, document.body));
   const staticParts = () => ["header", "footer"].map(t => document.querySelector(t)!.outerHTML);
@@ -174,13 +179,13 @@ test("静的な要素を手で書き換えても、開発時の見張りは何�
 });
 
 test("フォリオの props を持たない状態と操作は、根の直下のスタンザに props で渡せる", () => {
-  const Item = stanza((props: PropsHandle<{ n: number; inc: () => void }>) => {
+  const Item = (props: PropsHandle<{ n: number; inc: () => void }>): StanzaDefinition => {
     return { view: html(jsx("button", { onClick: props.inc, children: props.bind.n })) };
-  });
-  const App = folio(() => {
+  };
+  const App = (): FolioDefinition => {
     const [state, actions] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
-    return { view: html(body(jsx(Item, { n: state.bind.n, inc: actions.inc }))) };
-  });
+    return { kind: "folio", view: html(body(jsx(Item, { n: state.bind.n, inc: actions.inc }))) };
+  };
   track(createRoot(App, document.body));
   const button = document.querySelector("button")!;
   assert.equal(button.textContent, "3");
@@ -199,7 +204,9 @@ test("mount の置き先に元から子があっても残り、置いたもの�
 });
 
 test("<html> 根のフォリオで、根の直下に書いた子は <html> の末尾に足される", () => {
-  const App = folio(() => ({ view: html(jsx("html", { children: jsx(label("H"), {}) })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("html", { children: jsx(label("H"), {}) })) };
+  };
   const root = track(createRoot(App, document.documentElement));
   assert.equal(document.documentElement.lastElementChild?.localName, "p");
   assert.equal(document.documentElement.lastElementChild?.textContent, "H");
@@ -244,11 +251,11 @@ test("チャネルが書く <html> の属性を手で書き換えると報告さ
 
 /** 根の直下に、present で出し入れする要素・スタンザと、それを開閉するボタンを書いたフォリオ */
 const lateApp = (wrap: (...children: unknown[]) => unknown) => {
-  const Child = stanza(() => {
+  const Child = (): StanzaDefinition => {
     const [state, actions] = defineState({ c: 0 }, { inc: st => ({ c: st.c + 1 }) });
     return { view: html(jsx("button", { class: "child", onClick: actions.inc, children: state.bind.c })) };
-  });
-  return folio(() => {
+  };
+  return (): FolioDefinition => {
     const [state, actions] = defineState({ open: false, n: 0, items: [{ id: "a" }] }, {
       toggle: st => ({ ...st, open: !st.open }),
       inc: st => ({ ...st, n: st.n + 1 }),
@@ -256,6 +263,7 @@ const lateApp = (wrap: (...children: unknown[]) => unknown) => {
     });
     const rows = defineEach(state, st => st.items, item => item.id);
     return {
+      kind: "folio",
       view: html(body(wrap(
         jsx("button", { class: "toggle", onClick: actions.toggle, children: "開閉" }),
         jsx("button", { class: "add", onClick: actions.add, children: "足す" }),
@@ -268,7 +276,7 @@ const lateApp = (wrap: (...children: unknown[]) => unknown) => {
         jsx(Child, { present: state.bind.open }),
       ))),
     };
-  });
+  };
 };
 
 for (const [where, wrap, setup] of [

@@ -1,12 +1,13 @@
-import { folio, html, css, defineState } from "poetic";
+import { type FolioDefinition, html, css, defineState } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import { fontSizeActions, fontSizeInitial } from "./tabs.model.ts";
 import { Workspace } from "./tabs.tsx";
 
-export const App = folio(() => {
+export const App = (): FolioDefinition => {
   const [font, actions] = defineState(fontSizeInitial, fontSizeActions);
 
   return {
+    kind: "folio",
     view: html(
       <body>
         <header class="sample-header">
@@ -25,4 +26,4 @@ export const App = folio(() => {
     `,
     channels: [editorChannel.from(font, st => ({ fontSize: st.fontSize }))],
   };
-});
+};

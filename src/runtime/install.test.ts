@@ -3,7 +3,7 @@
 
 import { sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { css, folio, html, stanza } from "../index.ts";
+import { css, type FolioDefinition, html, type StanzaDefinition } from "../index.ts";
 import { createRoot } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -20,8 +20,12 @@ const body = (...children: unknown[]) => jsx("body", { children });
 // ---- 配置の境界と開発時の見張り ----
 
 test("フォリオとスタンザの CSS が、文書の adoptedStyleSheets に入る", () => {
-  const S = stanza(() => ({ view: html(jsx("p", {})), style: css`:scope { color: red; }` }));
-  const App = folio(() => ({ view: html(body(jsx(S, {}))), style: css`:scope { margin: 0; }` }));
+  const S = (): StanzaDefinition => {
+    return { view: html(jsx("p", {})), style: css`:scope { color: red; }` };
+  };
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(body(jsx(S, {}))), style: css`:scope { margin: 0; }` };
+  };
   const before = document.adoptedStyleSheets.length;
   track(createRoot(App, document.body));
   assert.equal(document.adoptedStyleSheets.length, before + 2);
@@ -31,8 +35,12 @@ test("フォリオとスタンザの CSS が、文書の adoptedStyleSheets に�
 });
 
 test("スタンザとフォリオの CSS はレイヤー poetic に入り、ランタイムはレイヤーの順序を宣言しない(<head> に <style> を置かない)", () => {
-  const S = stanza(() => ({ view: html(jsx("p", {})), style: css`:scope { color: red; }` }));
-  const App = folio(() => ({ view: html(body(jsx(S, {}))), style: css`:scope { margin: 0; }` }));
+  const S = (): StanzaDefinition => {
+    return { view: html(jsx("p", {})), style: css`:scope { color: red; }` };
+  };
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(body(jsx(S, {}))), style: css`:scope { margin: 0; }` };
+  };
   const before = document.adoptedStyleSheets.length;
   const styles = document.head.querySelectorAll("style").length;
   track(createRoot(App, document.body));
@@ -43,8 +51,12 @@ test("スタンザとフォリオの CSS はレイヤー poetic に入り、ラ�
 });
 
 test("css.island の CSS は、同じシートでレイヤー poetic の後ろ、レイヤーの外に置く", () => {
-  const S = stanza(() => ({ view: html(jsx("p", {})), style: [css`:scope { color: red; }`, css.island`.cm-line { color: blue; }`] }));
-  const App = folio(() => ({ view: html(body(jsx(S, {}))) }));
+  const S = (): StanzaDefinition => {
+    return { view: html(jsx("p", {})), style: [css`:scope { color: red; }`, css.island`.cm-line { color: blue; }`] };
+  };
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(body(jsx(S, {}))) };
+  };
   const before = document.adoptedStyleSheets.length;
   track(createRoot(App, document.body));
   const text = document.adoptedStyleSheets.slice(before).map(sheetText).join("\n");
@@ -52,7 +64,9 @@ test("css.island の CSS は、同じシートでレイヤー poetic の後ろ�
 });
 
 test("起動し直しても、同じフォリオの CSS は重ねて入らない", () => {
-  const App = folio(() => ({ view: html(body()), style: css`:scope { padding: 0; }` }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(body()), style: css`:scope { padding: 0; }` };
+  };
   track(createRoot(App, document.body)).stop();
   const count = document.adoptedStyleSheets.length;
   track(createRoot(App, document.body));

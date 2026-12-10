@@ -3,13 +3,13 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, folio, html, stanza, defineState, defineRef, defineStore } from "../index.ts";
+import { createStore, type FolioDefinition, html, type StanzaDefinition, type StanzaComponent, defineState, defineRef, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
-const Counter = stanza(() => {
+const Counter = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("div", { children: [
@@ -17,18 +17,18 @@ const Counter = stanza(() => {
       jsx("button", { onClick: actions.inc, children: "+1" }),
     ] })),
   };
-});
+};
 
-const App = () => folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Counter, {}) }) })) }));
+const App = () => (): FolioDefinition => ({ kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Counter, {}) }) })) });
 const withApp = () => document.body.replaceChildren();
 
 // ---- ストア(ここから下は、defineStore するスタンザを mount する。定義は残るので、createRoot のテストはこれより前に置く。最後のテストを除く) ----
 
 const counterStore = createStore<{ n: number }, { bump(): void }>("counter");
-const Show = stanza(() => {
+const Show = (): StanzaDefinition => {
   const c = defineStore(counterStore);
   return { view: html(jsx("div", { children: [jsx("output", { children: c.bind.n }), jsx("button", { onClick: c.actions.bump })] })) };
-});
+};
 
 test("mount すると、置き場所の中に描かれ、束縛が入る", () => {
   const place = host();
@@ -88,13 +88,13 @@ test("後片付けの後でも、前のテストの mount が残らず、同じ�
 });
 
 test("開発時の見張り:connect が DOM を書くと、console.error と violations に出る", async () => {
-  const Rogue = stanza(() => {
+  const Rogue = (): StanzaDefinition => {
     const p = defineRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
       connect: ({ use, unsafeElement }) => { unsafeElement(use(p)).setAttribute("data-rogue", "1"); },
     };
-  });
+  };
   const errors = captureErrors();
   const mounted = track(mount(Rogue, host()));
   await flush();
@@ -152,10 +152,10 @@ test("外の値のストア(provide)を止めた後は、提供されていな�
 
 test("フォリオの stores:createRoot が提供し、根の直下のスタンザが defineStore で読む", () => {
   withApp();
-  const Store = folio(() => {
+  const Store = (): FolioDefinition => {
     const [state, actions] = defineState({ n: 7 }, { bump: st => ({ n: st.n + 1 }) });
-    return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
-  });
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
+  };
   track(createRoot(Store, document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "7");
   click(document.querySelector("#app button")!);
@@ -164,17 +164,20 @@ test("フォリオの stores:createRoot が提供し、根の直下のスタン�
 
 test("createRoot が start の中で失敗しても、次の createRoot が動く", () => {
   withApp();
-  const provide = (Child: ReturnType<typeof stanza>) => folio(() => {
+  const provide = (Child: StanzaComponent) => (): FolioDefinition => {
     const [state, actions] = defineState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
     return {
+      kind: "folio",
       view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Child, {}) }) })),
       stores: [counterStore.from(state, actions)],
     };
-  });
-  const Boom = stanza(() => ({
-    view: html(jsx("div", {})),
-    connect: () => { throw new Error("connect 失敗"); },
-  }));
+  };
+  const Boom = (): StanzaDefinition => {
+    return {
+      view: html(jsx("div", {})),
+      connect: () => { throw new Error("connect 失敗"); },
+    };
+  };
   assert.throws(() => createRoot(provide(Boom), document.body), /connect 失敗/);
   withApp();
   track(createRoot(provide(Counter), document.body));

@@ -1,6 +1,6 @@
 // createRoot:文書に 1 つのルート。
 
-import { type FolioComponent, type IslandElement, type StanzaComponent, defOf, reachableDefs } from "../define.ts";
+import { type FolioComponent, type IslandElement, type StanzaComponent, type StanzaProps, defOf, reachableDefs } from "../define.ts";
 import { renderFolio, rootTag, toDOM } from "../render.ts";
 import { clearSlots } from "./channel-write.ts";
 import { app, defs, docRoot } from "./context.ts";
@@ -19,7 +19,7 @@ export interface RootHandle {
    * 置けるのは、どのスタンザも描いていない要素(静的な HTML、既存のコードの要素、フォリオの根)か、島(Island)の中だけ。
    * フォリオの stop で一緒に止まる
    */
-  mount<N>(stanza: StanzaComponent<any, N>, element: Element | IslandElement, ...options: MountArgs<N>): Mounted;
+  mount<S extends StanzaComponent>(stanza: S, element: Element | IslandElement, ...options: MountArgs<StanzaProps<S>>): Mounted;
   /** 止めて、置いたスタンザ(根の直下、mount)と、<html> に書いたチャネルの値を外す(根の要素と静的な DOM はそのまま) */
   stop(): void;
 }
@@ -38,7 +38,7 @@ export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOpti
   const options = (el ? maybeOptions : elOrOptions as RootOptions | undefined) ?? {};
   if (options.onError !== undefined && typeof options.onError !== "function") throw new TypeError("createRoot の onError には関数を渡します");
   const def = defOf(App);
-  if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
+  if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には kind: "folio" を返すフォリオを渡します`);
   if (docRoot.element) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には、戻り値の mount で置きます");
   const tag = rootTag(def);
   if (tag === undefined && el) throw new Error(`${def.id}: view のないフォリオには根を渡しません(createRoot(App))。スタンザは戻り値の mount で置きます`);

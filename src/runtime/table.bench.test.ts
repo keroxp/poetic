@@ -4,7 +4,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, type Props, defineState, defineDerived, defineEach } from "../index.ts";
+import { html, type StanzaDefinition, type Props, defineState, defineDerived, defineEach } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ const lines = (n: number): Line[] => Array.from({ length: n }, (_, i) => ({ id: 
 
 function outline(n: number) {
   const control = { move(_cursor: number) {}, edit(_id: string, _title: string) {} };
-  const Outline = stanza(() => {
+  const Outline = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: lines(n), cursor: 0 }, {
       move: (st, cursor: number) => ({ ...st, cursor }),
       edit: (st, patch: { id: string; title: string }) => ({ ...st, items: st.items.map(i => i.id === patch.id ? { ...i, title: patch.title } : i) }),
@@ -33,7 +33,7 @@ function outline(n: number) {
         control.edit = (id, title) => live.edit({ id, title });
       },
     };
-  });
+  };
   return { Outline, control };
 }
 
@@ -54,7 +54,7 @@ function selectable(n: number) {
   const control = {
     select(_id: string) {}, setItems(_items: Line[]) {}, setMulti(_k: string) {},
   };
-  const List = stanza(() => {
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: lines(n), current: "l0", mode: "a" }, {
       select: (st, current: string) => ({ ...st, current }),
       setItems: (st, items: Line[]) => ({ ...st, items }),
@@ -76,7 +76,7 @@ function selectable(n: number) {
         control.setMulti = mode => live.setMode(mode);
       },
     };
-  });
+  };
   return { List, control };
 }
 
@@ -157,14 +157,14 @@ test("選択:項目の中身が変わった行の文字は、選択と別に変�
 test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がいくつあっても 1 回", () => {
   let calls = 0;
   const control = { bump() {}, other() {} };
-  const View = stanza(() => {
+  const View = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 1, other: 0 }, { bump: st => ({ ...st, n: st.n + 1 }), other: st => ({ ...st, other: st.other + 1 }) });
     const view = defineDerived(state, st => { calls++; return { double: st.n * 2, triple: st.n * 3 }; });
     return {
       view: html(jsx("div", { children: [jsx("a", { children: view.bind.double }), jsx("b", { children: view.bind.triple }), jsx("i", { children: view.bind.double })] })),
       connect: ({ use }) => { const live = use(actions); control.bump = () => live.bump(); control.other = () => live.other(); },
     };
-  });
+  };
   const el = host();
   track(mount(View, el));
   const first = calls;
@@ -178,7 +178,7 @@ test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がい�
 test("一覧の関数は、出どころが変わらなければ呼ばない。項目が同じ行は当て直さない", () => {
   let calls = 0;
   const control = { other() {}, replace(_id: string) {} };
-  const List = stanza(() => {
+  const List = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: lines(3), other: 0 }, {
       other: st => ({ ...st, other: st.other + 1 }),
       replace: (st, id: string) => ({ ...st, items: st.items.map(i => i.id === id ? { ...i } : i) }),
@@ -188,7 +188,7 @@ test("一覧の関数は、出どころが変わらなければ呼ばない。�
       view: html(jsx("div", { children: [jsx("p", { children: state.bind.other }), jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.title })) })] })),
       connect: ({ use }) => { const live = use(actions); control.other = () => live.other(); control.replace = id => live.replace(id); },
     };
-  });
+  };
   const el = host();
   track(mount(List, el));
   const first = calls;
@@ -205,14 +205,16 @@ test("一覧の関数は、出どころが変わらなければ呼ばない。�
 test("描き直しの途中で子の connect が投げても、閉じ込めて知らせ、同じ描き直しの残りの条件は置かれる", () => {
   let fail = true;
   const control = { open() {}, bump() {} };
-  const Boom = stanza(() => ({ view: html(jsx("i", {})), connect: () => { if (fail) { fail = false; throw new Error("boom"); } } }));
-  const View = stanza(() => {
+  const Boom = (): StanzaDefinition => {
+    return { view: html(jsx("i", {})), connect: () => { if (fail) { fail = false; throw new Error("boom"); } } };
+  };
+  const View = (): StanzaDefinition => {
     const [st, actions] = defineState({ open: false, n: 0 }, { open: s => ({ ...s, open: true }), bump: s => ({ ...s, n: s.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("section", { present: st.bind.open, children: jsx(Boom, {}) }), jsx("p", { present: st.bind.open }), jsx("output", { children: st.bind.n })] })),
       connect: ({ use }) => { const live = use(actions); control.open = () => live.open(); control.bump = () => live.bump(); },
     };
-  });
+  };
   const el = host();
   const errors = collectErrors();
   track(mount(View, el));
@@ -230,22 +232,26 @@ test("描き直しの途中で子の connect が投げても、閉じ込めて�
 test("同じ描き直しの中で親の状態が変わったら、あとから起動する兄弟の子は新しい派生の値を読む", () => {
   const seen: number[] = [];
   const control = { open() {} };
-  const Inc = stanza((props: Props<{ inc: () => void }>) => ({
-    view: html(jsx("i", {})),
-    connect: ({ use }) => { use(props).inc(); },
-  }));
-  const Read = stanza((props: Props<{ v: number }>) => ({
-    view: html(jsx("b", { children: props.bind.v })),
-    connect: ({ use }) => { seen.push(use(props).v); },
-  }));
-  const Parent = stanza(() => {
+  const Inc = (props: Props<{ inc: () => void }>): StanzaDefinition => {
+    return {
+      view: html(jsx("i", {})),
+      connect: ({ use }) => { use(props).inc(); },
+    };
+  };
+  const Read = (props: Props<{ v: number }>): StanzaDefinition => {
+    return {
+      view: html(jsx("b", { children: props.bind.v })),
+      connect: ({ use }) => { seen.push(use(props).v); },
+    };
+  };
+  const Parent = (): StanzaDefinition => {
     const [st, actions] = defineState({ open: false, n: 0 }, { open: s => ({ ...s, open: true }), inc: s => ({ ...s, n: s.n + 1 }) });
     const d = defineDerived(st, s => ({ v: s.n }));
     return {
       view: html(jsx("div", { children: jsx("section", { present: st.bind.open, children: [jsx(Inc, { inc: actions.inc }), jsx(Read, { v: d.bind.v })] }) })),
       connect: ({ use }) => { const live = use(actions); control.open = () => live.open(); },
     };
-  });
+  };
   const el = host();
   track(mount(Parent, el));
   control.open();
