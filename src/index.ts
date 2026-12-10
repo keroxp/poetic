@@ -1,6 +1,6 @@
 // スタンザの公開 API。
 export { stanza, folio, createStore, createCommand, html, css, Island, Slot, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore, defineCommand,
-  type StanzaTools, type StanzaDefinition, type FolioDefinition, type FolioComponent, type StanzaComponent, type StyleSheet, type View,
+  type StanzaTools, type StanzaDefinition, type FolioDefinition, type FolioComponent, type StanzaComponent, type StyleSheet, type Style, type IslandSheet, type CssTag, type View,
   type RootTag, type IslandRef, type IslandElement, type StateView, type ConnectTools,
   type ElementHandle, type InputHandle, type TextFieldHandle, type SelectHandle, type DialogHandle, type RowsLive, type PropsHandle as Props,
   type StoreHandle, type CommandContract, type CommandHandle, type CommandLive, type StoreLive, type StoreContract, type StoreActions, type TaskHandle, type TaskLive, type TaskStatus, type TaskMode, type TaskOptions, type NamedArg } from "./define.ts";

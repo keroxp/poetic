@@ -42,6 +42,15 @@ test("スタンザとフォリオの CSS はレイヤー poetic に入り、ラ�
   assert.equal(document.head.querySelectorAll("style").length, styles);
 });
 
+test("css.island の CSS は、同じシートでレイヤー poetic の後ろ、レイヤーの外に置く", () => {
+  const S = stanza(() => ({ view: html(jsx("p", {})), style: [css`:scope { color: red; }`, css.island`.cm-line { color: blue; }`] }));
+  const App = folio(() => ({ view: html(body(jsx(S, {}))) }));
+  const before = document.adoptedStyleSheets.length;
+  track(createRoot(App, document.body));
+  const text = document.adoptedStyleSheets.slice(before).map(sheetText).join("\n");
+  assert.match(text, /^@layer poetic \{\n@scope [^\n]*\{\n:scope \{ color: red; \}\n\}\n\}\n@scope [^\n]*\{\n\[data-island\] \{\n\.cm-line \{ color: blue; \}\n\}\n\}$/);
+});
+
 test("起動し直しても、同じフォリオの CSS は重ねて入らない", () => {
   const App = folio(() => ({ view: html(body()), style: css`:scope { padding: 0; }` }));
   track(createRoot(App, document.body)).stop();

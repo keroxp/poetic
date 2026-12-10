@@ -598,13 +598,35 @@ declare const STYLE: unique symbol;
 /** css`…` が返す CSS。定義の style 欄に書く */
 export type StyleSheet = string & { readonly [STYLE]: true };
 
-/**
- * CSS を書く。生の文字列を使う(CSS のエスケープ "\2014" を保つ)。定義の style 欄に渡すと、自分の領域にだけ効く。
- * 状態も文脈も持たない、ただの関数。
- */
-export function css(strings: TemplateStringsArray, ...values: (string | number)[]): StyleSheet {
-  return String.raw(strings, ...values) as StyleSheet;
+/** css.island`…` が返す、島の中身に向けた CSS。定義の style 欄に、css`…` と並べて書く */
+export class IslandSheet {
+  declare private readonly brand: never;
+  readonly text: string;
+  /** @internal */
+  constructor(text: string) { this.text = text; Object.freeze(this); }
 }
+
+/** style 欄に書けるもの:1 つか、並べたもの */
+export type Style = StyleSheet | IslandSheet | readonly (StyleSheet | IslandSheet)[];
+
+export interface CssTag {
+  /**
+   * CSS を書く。生の文字列を使う(CSS のエスケープ "\2014" を保つ)。定義の style 欄に渡すと、自分の領域にだけ効く。
+   * レイヤー poetic に入るので、導入先の CSS(レイヤーの外)が上書きできる。状態も文脈も持たない、ただの関数。
+   */
+  (strings: TemplateStringsArray, ...values: (string | number)[]): StyleSheet;
+  /**
+   * 島(外のライブラリが中身を作る領域)の中身に向けた CSS。島の要素の下に入れ子にして、レイヤーの外に置くので、
+   * ライブラリが挿す CSS と詳細度で勝負できる。セレクタは島の中の要素を指し、島の要素そのものは & で指す。:scope は書けない。
+   * `style: [css`…`, css.island`.cm-scroller { line-height: 1.6; }`]`
+   */
+  island(strings: TemplateStringsArray, ...values: (string | number)[]): IslandSheet;
+}
+
+export const css: CssTag = Object.assign(
+  (strings: TemplateStringsArray, ...values: (string | number)[]) => String.raw(strings, ...values) as StyleSheet,
+  { island: (strings: TemplateStringsArray, ...values: (string | number)[]) => new IslandSheet(String.raw(strings, ...values)) },
+);
 
 declare const VIEW: unique symbol;
 /** html(…) が返すマークアップの木。定義の view 欄に書く */
@@ -622,8 +644,8 @@ export function html(tree: JSX.Element): View {
 export interface StanzaDefinition {
   /** マークアップ:`view: html(<div>…</div>)`。根の要素を 1 つ。定義の時点で確定する */
   view: View;
-  /** 自分の領域にだけ効く CSS */
-  style?: StyleSheet;
+  /** 自分の領域にだけ効く CSS。島の中身に向けた css.island`…` と並べるときは配列にする */
+  style?: Style;
   /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
   connect?: (tools: ConnectTools) => void;
   /**
@@ -700,6 +722,8 @@ export interface Def {
   derives: { state: Source; fn: (state: any) => object }[];
   tree?: JSX.Element;
   css: string[];
+  /** css.island`…` の CSS。島の要素の下に入れ子にし、レイヤーの外に置く */
+  islandCss: string[];
   /** defineName が返した名前。大域の at-rule に使ってよい名前 */
   names: string[];
   /** defineTask の宣言。state は状態(TaskStatus)の番号。操作の名前は $task<番号> */
@@ -952,7 +976,9 @@ function applyDefinition(def: Def, value: unknown): void {
   }
   const viewless = def.kind === "folio" && record.view === undefined;
   if (!viewless && (!record.view || typeof record.view !== "object")) throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
-  if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
+  if (record.style !== undefined && !styleParts(record.style).every(s => typeof s === "string" || s instanceof IslandSheet)) {
+    throw new TypeError(`${def.id}: style には css\`…\` か css.island\`…\`、またはその配列を渡します`);
+  }
   if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
   if (viewless) {
     // 置き場所だけのフォリオ:根がないので、style の範囲もない
@@ -973,9 +999,16 @@ function applyDefinition(def: Def, value: unknown): void {
   applyFields(def, record);
 }
 
+function styleParts(style: unknown): unknown[] {
+  return style === undefined ? [] : Array.isArray(style) ? style : [style];
+}
+
 /** view 以外の欄(style、connect、channels、stores)を定義に写す */
 function applyFields(def: Def, record: Partial<FolioDefinition>) {
-  if (record.style !== undefined) def.css.push(record.style);
+  for (const part of styleParts(record.style)) {
+    if (part instanceof IslandSheet) def.islandCss.push(part.text);
+    else def.css.push(part as StyleSheet);
+  }
   if (record.connect) def.connects.push(record.connect);
   for (const entry of record.channels ?? []) {
     if (!(entry instanceof ChannelWrite)) throw new TypeError(`${def.id}: channels には channel.from(state, …) を並べます`);
@@ -1012,7 +1045,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

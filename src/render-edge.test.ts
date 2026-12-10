@@ -477,6 +477,41 @@ test("スタンザの CSS は @scope で包む。下限は子のスタンザの�
     `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) {\n:scope { margin: 0; }\np { color: red; }\n}`);
 });
 
+test("css.island は同じ @scope の中で島の要素の下に入れ子にし、style の配列は種類ごとに順につなぐ", () => {
+  const S = stanza(() => {
+    const body = defineRef(Island);
+    return {
+      view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
+      style: [css`:scope { a: 1; }`, css.island`.cm-scroller { b: 1; }`, css`p { c: 1; }`, css.island`&.x .cm-cursor { d: 1; }`],
+    };
+  });
+  const r = renderFolio(folio(() => ({ view: html(doc(jsx(S, {}))) })));
+  const id = defOf(S).id;
+  const scope = `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *)`;
+  const entry = r.styles.find(s => s.id === id)!;
+  assert.equal(entry.css, `${scope} {\n:scope { a: 1; }\np { c: 1; }\n}`);
+  assert.equal(entry.island, `${scope} {\n[data-island] {\n.cm-scroller { b: 1; }\n&.x .cm-cursor { d: 1; }\n}\n}`);
+  assert.equal(r.css, `${entry.css}\n${entry.island}`);
+});
+
+test("css.island だけのスタンザも styles に出す(css は空)。:scope と、defineName でない大域の名前はエラー", () => {
+  const Only = stanza(() => ({ view: html(jsx("div", {})), style: css.island`.x { a: 1; }` }));
+  const r = renderFolio(folio(() => ({ view: html(doc(jsx(Only, {}))) })));
+  const entry = r.styles.find(s => s.id === defOf(Only).id)!;
+  assert.equal(entry.css, "");
+  assert.match(entry.island, /\[data-island\] \{\n\.x \{ a: 1; \}/);
+  const Scope = stanza(() => ({ view: html(jsx("div", {})), style: [css.island`:scope .x { a: 1; }`] }));
+  assert.throws(() => renderFolio(folio(() => ({ view: html(doc(jsx(Scope, {}))) }))), /css\.island の中に :scope は書けません/);
+  const Frames = stanza(() => ({ view: html(jsx("div", {})), style: css.island`@keyframes spin { to { a: 1; } }` }));
+  assert.throws(() => renderFolio(folio(() => ({ view: html(doc(jsx(Frames, {}))) }))), /@keyframes の名前「spin」は大域です/);
+});
+
+test("style に css`…` / css.island`…` 以外を渡すと、定義でエラー(配列の中も見る)", () => {
+  assert.throws(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: 1 as never }))), /css\.island/);
+  assert.throws(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: [css`a{}`, { text: "x" }] as never }))), /css\.island/);
+  assert.doesNotThrow(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: [] }))));
+});
+
 test("CSS が空(空白だけを含む)のスタンザは、styles に出さない。styles は描いた順で、css はそれを改行でつなぐ", () => {
   const A = plain(jsx("i", {}), ":scope { a: 1; }");
   const B = plain(jsx("b", {}), "  \n\t ");

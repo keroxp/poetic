@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { html, stanza, type Props, defineState, createCommand, defineCommand } from "./index.ts";
+import { html, css, stanza, type Props, defineState, createCommand, defineCommand } from "./index.ts";
 
 export const Checked = stanza(() => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -91,3 +91,9 @@ export const Commands = stanza(() => {
     ),
   };
 });
+
+// style:css`…` と css.island`…` を 1 つか配列で。素の文字列は渡せない
+export const Styled = stanza(() => ({ view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] }));
+export const IslandOnly = stanza(() => ({ view: html(<div></div>), style: css.island`.cm-line { color: red; }` }));
+// @ts-expect-error 素の文字列は css`…` で包む
+export const RawString = stanza(() => ({ view: html(<div></div>), style: [css`a {}`, "b {}"] }));

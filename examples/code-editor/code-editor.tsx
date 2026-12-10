@@ -7,18 +7,23 @@ import { editorsStore } from "./editors.store.ts";
 import * as commands from "./editors.commands.ts";
 
 // ---- CodeMirror の側 ----
-// CodeMirror が挿すスタイル(EditorView.theme、基本のテーマ)はレイヤーの外にあるので、レイヤー poetic に入るスタンザの CSS より
-// いつも強い。CodeMirror の中の見た目は、スタンザの style ではなく EditorView.theme に書く。色は CSS 変数で渡すので、
-// ページのテーマ(shared.css)にそのまま追従する。
-// theme() はクラス名を払い出すだけで DOM に触らない(挿すのは最初の EditorView を作るとき)。定義ごとに 1 回だけ作る。
+// CodeMirror が挿すスタイル(基本のテーマと EditorView.theme)はレイヤーの外にあるので、レイヤー poetic に入るスタンザの css`…` では
+// 勝てない。中の見た目は css.island`…` に書く。島の要素の下に入れ子にしてレイヤーの外に置くので、CodeMirror の規則と詳細度で勝負になる
+// (島の要素の分だけ属性 1 つ重い)。色は CSS 変数で渡すので、ページのテーマ(shared.css)にそのまま追従する。
+// 2 つのエディタで同じ見た目を使うので、断片を 1 つ作って両方の style に並べる。
+const editorLook = css.island`
+  .cm-editor { height: 100%; color: var(--text); background-color: var(--paper); }
+  .cm-editor.cm-focused { outline: none; }
+  .cm-scroller { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; }
+  .cm-gutters { background-color: var(--surface); color: var(--muted); border-right: 1px solid var(--border); }
+  .cm-activeLine, .cm-activeLineGutter { background-color: var(--accent-soft); }
+  .cm-editor.cm-focused .cm-cursor { border-left-color: var(--accent); }
+`;
+
+// 選択範囲の色は、CodeMirror の基本のテーマが重いセレクタ(.cm-focused > .cm-scroller > .cm-selectionLayer …)で決めているので、
+// 詳細度で張り合わず、CodeMirror のテーマの仕組み(EditorView.theme)で書く。theme() はクラス名を払い出すだけで DOM に触らない
+// (挿すのは最初の EditorView を作るとき)。定義ごとに 1 回だけ作る。
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--text)", backgroundColor: "var(--paper)" },
-  "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", lineHeight: "1.6" },
-  ".cm-gutters": { backgroundColor: "var(--surface)", color: "var(--muted)", borderRight: "1px solid var(--border)" },
-  ".cm-activeLine": { backgroundColor: "var(--accent-soft)" },
-  ".cm-activeLineGutter": { backgroundColor: "var(--accent-soft)" },
-  "&.cm-focused .cm-cursor": { borderLeftColor: "var(--accent)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "color-mix(in srgb, var(--accent) 25%, transparent)" },
 });
 
@@ -112,16 +117,16 @@ export const EditorPane = stanza((props: Props<PaneProps>) => {
         <Island ref={body} class="body" />
       </section>
     ),
-    style: css`
+    style: [css`
       :scope { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
       :scope[data-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
       header { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 6px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px; }
       header button { padding: 0 8px; }
       .title { font-weight: 600; }
       .mark { color: var(--accent); margin-right: auto; }
-      /* 島そのものの箱はスタンザが決める。中(.cm-editor から下)の見た目は EditorView.theme に書く */
+      /* 島そのものの箱はここに、中(.cm-editor から下)の見た目は editorLook(css.island)に書く */
       .body { height: 260px; }
-    `,
+    `, editorLook],
     connect: ({ use, signal, unsafeElement }) => {
       // 島の生の要素を CodeMirror に渡す。中の DOM は CodeMirror が作り、書き換える(見張りは島の中を数えない)
       const el = unsafeElement(use(body));
@@ -293,11 +298,11 @@ export const Scratch = stanza(() => {
         <Island ref={body} class="body" />
       </section>
     ),
-    style: css`
+    style: [css`
       :scope { margin-top: 8px; border: 1px dashed var(--border); border-radius: 8px; overflow: hidden; }
       h2 { font-size: 13px; font-weight: normal; color: var(--muted); margin: 0; padding: 4px 8px; }
       .body { height: 120px; }
-    `,
+    `, editorLook],
     connect: ({ use, signal, unsafeElement }) => {
       const act = use(actions);
       const editor = new EditorView({

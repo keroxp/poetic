@@ -1307,3 +1307,17 @@ open-questions.md で、作業で解消したのに開いたままだった項�
 - **退けた案。**(a)状態に置く形を書き方にする:上の不便が残る。(b)ストアのアクションを外の関数で提供する:`defineState` のアクションと外の関数を 1 つのストアに混ぜられず、エディタを登録して外す仕組みを別に書くことになる。
 - サンプル `examples/code-editor` の `command` 状態・`run` / `jump` アクションを、`editors.commands.ts` の 4 つの命令に置き換えた。エディタは `use(props).current` が真のときだけ実行する。状態からエディタへの経路は `revision` と `readOnly` だけになった。
 - テスト:`src/runtime/command.test.ts`(7 本。送る・引数・`use(…).send`・props で渡す・止まると外れる・例外の境界・誤用)と、`jsx-types.check.tsx` に引数の型の検査。`npm test` は 761 件、失敗 0。
+
+## 島の中身に向けた css.island
+
+> 問い:スタンザの CSS はレイヤー `poetic` の中なので、島に入れた外のライブラリが挿す CSS(レイヤーの外)に必ず負ける。CodeMirror の書体・行の高さ・余白の色をスタンザで決められない。
+
+- **島の中身に向けた CSS だけを、レイヤーの外に出す。**W9 の「導入先の CSS が勝つ」は崩さない(スタンザ自身の要素は今まで通りレイヤーの中)。`` css.island`…` `` を足し、`style` に `` [css`…`, css.island`…`] `` と配列で並べる。ランタイムは同じ `@scope` の中で `[data-island] { … }` に入れ子にし、install がレイヤー `poetic` の後ろ、レイヤーの外に置く。ライブラリとは詳細度で勝負になり、島の要素の分だけ属性 1 つ重く、同じ詳細度なら `@scope` の近さで勝つ。
+- **見分け方。**`css` は今まで通り文字列を返し、`css.island` は印のオブジェクト(`IslandSheet`)を返す。種類で分けるので、CSS の文字列は走査しない。`:scope` を書いたら描画エラー(島の要素は `&`)。大域の名前の検査は同じ。
+- **退けた案。**
+  - `style` の中の `@island { … }` 区画:最上位の区画を括弧の対応で切り出す必要があり(注釈・文字列・エスケープ)、書き間違い(`@islnd`)はブラウザが黙って捨てる。
+  - 別の欄(`islandStyle`):欄が 2 つになる。
+  - Vue の `:deep()` に当たる擬似クラス:セレクタを解析して規則ごとに分ける必要がある。
+- **配列のおまけ。**複数のスタンザで使う断片を並べられる。サンプルでは 2 つのエディタが同じ `editorLook` を並べる。
+- サンプル `examples/code-editor` の `EditorView.theme` を `css.island` に移した。選択範囲の色だけは、CodeMirror の基本のテーマが重いセレクタ(`.cm-focused > .cm-scroller > .cm-selectionLayer …`)で決めているので、`EditorView.theme` に残した。
+- 確かめたこと(Chrome、開発サーバー):行の高さ(13px × 1.6 = 20.8px。CodeMirror の既定は 1.4)、書体、背景・文字・余白の色、フォーカスの枠なし、キャレットの色が `css.island` の値になり、下書きのエディタにも効く。見張りの違反は空。`npm test` は 765 件、失敗 0。Firefox と Safari では確かめていない。

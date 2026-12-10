@@ -103,7 +103,7 @@ export const ThemeSwitch = stanza((props: Props<{
 | 欄 | 書き方 | 意味 |
 |---|---|---|
 | `view` | `view: html(<div>…</div>)` | マークアップ(5 章)。必須。`html` は `poetic` から import する、何もしない包み |
-| `style` | `` style: css`…` `` | CSS。自分の領域にだけ効く(6 章)。`css` は `poetic` から import するタグ関数 |
+| `style` | `` style: css`…` `` | CSS。自分の領域にだけ効く(6 章)。`css` は `poetic` から import するタグ関数。島の中身に向けた `` css.island`…` `` と並べるときは配列(`` style: [css`…`, css.island`…`] ``、8 章) |
 | `connect` | `connect: ({ use, signal, unsafeElement }) => { … }` | ブラウザでの命令的な処理(8 章) |
 | `channels` | `channels: [layout.from(state, st => ({ … }))]` | `folio(…)` だけ(`stanza(…)` では型エラー)。状態か外の `LiveValue` を共有チャネルに写す(7 章) |
 | `stores` | `stores: [editorStore.from(state, actions)]` | `folio(…)` だけ(`stanza(…)` では型エラー)。状態とアクションをストアとして提供する(9 章) |
@@ -231,6 +231,7 @@ lines.ref(id, main)?.focus();   // 新しい行はもうある
   - 導入先のリセット(`button { padding: 0 }` など)も勝つ。スタンザの見た目を残したいリセットは、`poetic` より前のレイヤーに入れる(`@layer base, poetic;` と宣言してから `@layer base { … }`。`examples/shared.css`)。
   - ランタイムはレイヤーの順序を宣言しない。スタンザのシートは文書のシートより後ろに並ぶので、導入先が宣言したレイヤーには、何もしなければスタンザが勝つ。Tailwind v4 は、宣言に `poetic` を書いて、preflight には勝ち、ユーティリティには負ける位置に置く:`@layer theme, base, poetic, components, utilities;` を `@import "tailwindcss";` の前に書く。
   - スタンザの CSS に `!important` を書かない。レイヤーの中の `!important` は順序が反転し、導入先から上書きできなくなる。
+- **`style` には `` css`…` `` を 1 つか、`` css`…` `` と `` css.island`…` `` を並べた配列を渡す。**配列は種類ごとに書いた順につなぐ。複数のスタンザで使う断片(`` const focusRing = css`…` ``)を作って並べてもよい。`` css.island`…` `` は島の中身に向けた CSS で、レイヤーの外に置く(8 章「島の中の見た目」)。
 
 - **根の要素は `:scope` で指す。**スコープの中のセレクタは根の子孫にしか一致しないので、根の要素のクラス(`.sidebar { … }`)では指せない(描画エラー)。`:scope { … }` か `&.sidebar { … }` と書く。
 - **自分の中の要素は、そのままクラスやタグで指す**(`.resizer`、`ul`)。クラス名は他のスタンザと衝突しない。
@@ -439,7 +440,22 @@ connect: ({ use, signal }) => {
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`<div present={x}>…</div>`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`<Editor present={open} />`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
 - 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
 - スタンザの `style` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、フォリオか静的な CSS に置く。
-- **外のライブラリが挿す CSS は、スタンザの CSS より強い。**スタンザの CSS はレイヤー `poetic` に入り、ライブラリが実行時に挿す `<style>`(CodeMirror の基本のテーマと `EditorView.theme`)はレイヤーの外にあるので、詳細度に関係なくライブラリが勝つ。スタンザの `style` で決めるのは島そのものの箱(高さ、枠)までにし、中の見た目はライブラリのテーマの仕組みに書く。色は CSS 変数(`var(--text)`、チャネルの変数)で渡せば、ページのテーマに追従する。ライブラリが規則を持たない性質(`letter-spacing` など)だけは、スタンザの CSS も効く。
+- **島の中の見た目は `` css.island`…` `` に書く。**ライブラリが実行時に挿す `<style>`(CodeMirror の基本のテーマと `EditorView.theme`)はレイヤーの外にあるので、レイヤー `poetic` に入る `` css`…` `` では、詳細度に関係なくライブラリが勝つ。`` css.island`…` `` は同じ `@scope` の中で島の要素の下に入れ子にし、レイヤーの外に置く。
+
+```tsx
+style: [
+  css`.body { height: 260px; }`,                        // 島そのものの箱
+  css.island`
+    .cm-scroller { line-height: 1.6; }                  // [data-island] .cm-scroller になる
+    &.body .cm-cursor { border-left-color: var(--accent); }   // 島を絞るときは & で島の要素を指す
+  `,
+],
+```
+
+  - ライブラリの規則と詳細度で勝負になる。島の要素の分だけ属性 1 つ重く、同じ詳細度なら `@scope` の近さで勝つ。ライブラリが重いセレクタで決めている性質(CodeMirror の選択範囲の色など)は、張り合わずにライブラリのテーマの仕組みに書く。`!important` は書かない。
+  - 範囲は `` css`…` `` と同じで、子のスタンザや島の中に `mount` したスタンザの中身には効かない。`:scope` は書けない(描画エラー)。
+  - レイヤーの外なので、導入先の CSS とも詳細度で比べられる。導入先から上書きできるようにしておきたい見た目は `` css`…` `` に書く。
+  - 色は CSS 変数(`var(--text)`、チャネルの変数)で渡せば、ページのテーマに追従する。
 - **島への HTML の書き込みは `setTrustedHTML(html: TrustedHTML)` だけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。文字列は `TrustedHTML` に代入できないので、書き込みは型エラーになる。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
 - 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外し、その結果をポリシー(`trustedTypes.createPolicy`)で `TrustedHTML` にして渡す。どの書式を許すかはポリシーが決める(`examples/rich-text`)。
 - 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。サニタイザーが `DOMParser` に渡す文字列も対象になるので、`examples/rich-text` では内部ポリシー `rich-text-parse` を通している。
