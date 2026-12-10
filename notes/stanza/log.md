@@ -1270,3 +1270,54 @@ open-questions.md で、作業で解消したのに開いたままだった項�
   - 詩の用語(`verse.*`、`refrain` など):読めない。`state`、`ref`、`task` に当たる語がない。
   - 名詞だけ(`state(…)`):受け取る変数の名前とかち合う。
 - コード・例・テスト・RULES.md・README・open-questions.md を書き換えた(log.md と design.md は経緯なので古い名前のまま)。`npm test` は 748 件、失敗 0。
+
+## CodeMirror を島に置いた
+
+> 問い:外のライブラリ(CodeMirror 6)をスタンザの中で使えるか。Poem の分割エディタは「アクティブなエディタ」をステータスバー・アウトライン・校正・書式バーで共有したい。島・見張り・往復・イベント・CSS・一覧と `present`・複数のエディタで当たるところを確かめる(todo.md 9 章)。
+
+- **形。**`examples/code-editor` を足した(`@codemirror/state` / `view` / `commands` を devDependencies に入れた)。状態はフォリオが持ち、ストア `editorsStore` で配る。`Workbench` が一覧の行に `EditorPane` を置き、行は `defineStore` せずに props で受け取る。書式バー・ステータスバー・アウトラインは `defineStore` で読み、「アクティブなエディタ」(`activeId`)を共有する。下書きのエディタは `present` で出し入れする。
+  - `EditorPane` の `connect` で、島に `new EditorView({ parent: unsafeElement(use(body)) })` を作り、`signal` の中断で `destroy()` する。
+  - エディタ → 状態:`EditorView.updateListener` で、本文が変わるか選択が動いたら、結果(文字数、行数、カーソルの位置、未保存か、見出し)だけを `report` で入れる。本文そのものは保存(Ctrl/⌘+S、保存ボタン)のときだけ `commit` で入れる。
+  - 状態 → エディタ:`defineDerived(props, p => ({ revision, readOnly, command }))` を `subscribe` し、前と違うものだけ `dispatch` する。本文を入れ直すとき(戻す、差し替える)は `revision` を増やす。`report` はこの 3 つを変えないので、往復しない。
+  - アクティブの切り替えは、行の根の `onFocusIn`(CodeMirror の contenteditable から泡立つ `focusin` を委譲で受ける)。
+  - 書式バーとアウトラインの命令(太字、見出し、取り消し、行へ移る)は、`{ seq, target, name }` を状態に書き、行が `subscribe` で自分宛てのときだけ実行する(W36)。
+- **確かめたこと(ブラウザ、`moveBefore` のある Chromium と、`moveBefore` を消した状態)。**打鍵・保存・太字・戻す・差し替え・読み取り専用・アウトラインの移動・分割・閉じる・下書きの開閉で、コンソールのエラーと `window.__stanza.violations` はなかった。閉じた行と外した下書きの `EditorView` は `destroyed`。CodeMirror の `<style>` は `<head>` に入る(見張りの外)。`updateListener` は CodeMirror の更新が終わってから呼ばれる(`updateState` を Idle に戻した後)ので、そこから状態を経て戻る `dispatch` も例外にならない(わざと `dirty` で `dispatch` を返して試した)。`require-trusted-types-for 'script'` の下でも打鍵・改行・書式・下書きが動いた。
+- **直した 3 つ。**
+  1. **島の要素を外のライブラリに渡すと型エラー。**`IslandElement` は `innerHTML` などを型から外してあるので `Element` に代入できず、`new EditorView({ parent })` も `handle.mount(X, island)`(RULES は島の中への `mount` を許す)も通らなかった。テストは `as unknown as Element` で逃げていた。`unsafeElement` に島を受け取る形を足し(`HTMLElement` を返す。実行時は元から生の要素を返していた)、`RootHandle.mount` の置き先に `IslandElement` を許した。「型の守りは `unsafeElement` で終わり、中はライブラリが受け持つ」と RULES.md 8 章に書いた。
+  2. **並べ替えでキャレットが飛ぶ。**`moveBefore` で行を動かすと、フォーカスは残るが、文書の選択範囲が行の中のテキストから親の要素の位置に寄る。CodeMirror は自分の選択を持ったまま気づかず、次の打鍵で崩れた DOM の選択を読んで、本文の先頭に入れた。`moveBefore` のない環境(`insertBefore`)ではフォーカスごと外れる。`each.ts` の並べ替えを `moveRow` に分け、動かす前に選択とフォーカスが行の中にあれば、動かした後に戻すようにした(DOM は書かないので見張りに掛からない)。どちらの環境でも、打鍵が元のキャレットに続き、取り消しの履歴も残った。テストは `each.cross.test.ts` に 3 件(Chromium の寄せ方を真似た `moveBefore`、フォーカスを外す `insertBefore`、行の外の選択には触らない)。
+  3. **props に `active` と名付けられなかった。**JSX がスタンザの `active` を「`active` はなくなりました」の例外にしていた。昔の出し入れの名前の名残で、型は通るのに実行時に落ちる。分割エディタでは自然な名前なので、検査を外した(受け取り口のないスタンザに渡せば、ほかの依存と同じく描画エラーになる)。
+- **直さずに書いたもの(open-questions.md)。**
+  - CSS:CodeMirror の基本のテーマと `EditorView.theme` はレイヤーの外の `<style>` なので、CodeMirror が規則を持つ性質はスタンザの CSS では変わらない。W9 で「レイヤーの外が勝つ」と決めた向きと同じなので、Poetic は変えない。中の見た目は `EditorView.theme` に書き、色は CSS 変数で渡す(例はページのテーマに追従する)。`EditorView.theme(…)` はクラス名を払い出すだけで DOM に触らないので、モジュールの最上位で 1 回だけ作った(インスタンスごとに作るとシートが増える)。
+  - W35:島の祖先に宣言した `onKeyDown` は、CodeMirror が処理した(`defaultPrevented`)Enter や Ctrl/⌘+S でも動く。
+  - W36:状態から島への命令は、命令を状態に置く形しかない。
+  - 読み取り専用は `EditorState.readOnly` だけにする(`EditorView.editable.of(false)` だとフォーカスを受けず、アクティブを切り替えられない)。
+  - 1 つの定数を引数にする `.with("bold")` は書けない(束縛か名前付きの値だけ)。`.with({ name: "bold" })` にした(A3)。
+- `npm test` は 754 件、失敗 0。`npm run typecheck`、`npm run build` も通る。
+
+## 命令の契約を足した(W36)
+
+> 問い:書式バーの「太字」やアウトラインの「この行へ」を、アクティブなエディタ(島)に送る経路が、命令を状態に置く形しかない(W36)。
+
+- **状態に置く形の不便。**`{ seq, target, name }` を状態に書き、全エディタが `subscribe` して `seq` を比べ、自分宛てなら実行していた。命令は一度きりの出来事なのに状態に残り続け、全エディタの props が変わり、命令を足すたびにモデルの型・アクション・受け側の分岐の 3 か所が増えた。
+- **命令の契約にした(案 c)。**`createCommand<A>(name)` は型と名前だけの契約(ストアやチャネルと同じく、ファイルに置いて両側が import する)。`defineCommand(契約)` で送る・受ける欄を定義し(define-use)、送るのはマークアップの `onClick={b.send}`(引数は `.with(…)`。子に props で渡せる)か `use(b).send(arg)`、受けるのは `connect` の `use(b).handle(fn, { signal })`(signal は必須)。
+  - 送ると、受けているスタンザの関数を受けた順にその場で呼ぶ。受け手がなければ何もしない。宛先は受ける側が決める(「自分がアクティブなら実行する」)。送る側はどのスタンザが受けるかを知らない。
+  - 受け手が投げても残りは呼び、受けたスタンザの例外として `onError` に送る(`phase` に `command` を足した)。送った側には投げない。
+  - 受け手の表は文書に 1 組(フォリオは文書に 1 つ)。受け手は `connect` の `signal` で外れるので、フォリオの `stop` で残らない。複数フォリオを入れるときは、表をフォリオごとに持つ。
+  - 送信は操作の名前 `$cmd番号` で、`defineTask` の `$task番号` と同じ道を通る(`data-on`、子の props、`operation`)。
+- **退けた案。**(a)状態に置く形を書き方にする:上の不便が残る。(b)ストアのアクションを外の関数で提供する:`defineState` のアクションと外の関数を 1 つのストアに混ぜられず、エディタを登録して外す仕組みを別に書くことになる。
+- サンプル `examples/code-editor` の `command` 状態・`run` / `jump` アクションを、`editors.commands.ts` の 4 つの命令に置き換えた。エディタは `use(props).current` が真のときだけ実行する。状態からエディタへの経路は `revision` と `readOnly` だけになった。
+- テスト:`src/runtime/command.test.ts`(8 本。送る・引数・`use(…).send`・props で渡す・止まると外れる・送信中に外れる / 戻り値で外す / 止まった送り手・例外の境界・誤用)と、`jsx-types.check.tsx` に引数の型の検査。`npm test` は 766 件(css.island の分を含む)、失敗 0。
+
+## 島の中身に向けた css.island
+
+> 問い:スタンザの CSS はレイヤー `poetic` の中なので、島に入れた外のライブラリが挿す CSS(レイヤーの外)に必ず負ける。CodeMirror の書体・行の高さ・余白の色をスタンザで決められない。
+
+- **島の中身に向けた CSS だけを、レイヤーの外に出す。**W9 の「導入先の CSS が勝つ」は崩さない(スタンザ自身の要素は今まで通りレイヤーの中)。`` css.island`…` `` を足し、`style` に `` [css`…`, css.island`…`] `` と配列で並べる。ランタイムは同じ `@scope` の中で `[data-island] { … }` に入れ子にし、install がレイヤー `poetic` の後ろ、レイヤーの外に置く。ライブラリとは詳細度で勝負になり、島の要素の分だけ属性 1 つ重く、同じ詳細度なら `@scope` の近さで勝つ。
+- **見分け方。**`css` は今まで通り文字列を返し、`css.island` は印のオブジェクト(`IslandSheet`)を返す。種類で分けるので、CSS の文字列は走査しない。`:scope` を書いたら描画エラー(島の要素は `&`)。大域の名前の検査は同じ。
+- **退けた案。**
+  - `style` の中の `@island { … }` 区画:最上位の区画を括弧の対応で切り出す必要があり(注釈・文字列・エスケープ)、書き間違い(`@islnd`)はブラウザが黙って捨てる。
+  - 別の欄(`islandStyle`):欄が 2 つになる。
+  - Vue の `:deep()` に当たる擬似クラス:セレクタを解析して規則ごとに分ける必要がある。
+- **配列のおまけ。**複数のスタンザで使う断片を並べられる。サンプルでは 2 つのエディタが同じ `editorLook` を並べる。
+- サンプル `examples/code-editor` の `EditorView.theme` を `css.island` に移した。選択範囲の色だけは、CodeMirror の基本のテーマが重いセレクタ(`.cm-focused > .cm-scroller > .cm-selectionLayer …`)で決めているので、`EditorView.theme` に残した。
+- 確かめたこと(Chrome、開発サーバー):行の高さ(13px × 1.6 = 20.8px。CodeMirror の既定は 1.4)、書体、背景・文字・余白の色、フォーカスの枠なし、キャレットの色が `css.island` の値になり、下書きのエディタにも効く。見張りの違反は空。`npm test` は 765 件、失敗 0。Firefox と Safari では確かめていない。

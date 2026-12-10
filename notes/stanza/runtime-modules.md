@@ -28,6 +28,7 @@
 | | `rows-live.ts` | `use(rows)` |
 | | `operation.ts` / `deps.ts` | 操作の名前の解決 / 子に渡す依存と、子の描き直しの判定 |
 | | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `defineState` の実体 / ストアの提供の表 / `defineTask` / 外の購読の包み |
+| | `command.ts` | 命令(`defineCommand`)の受け手の表と送信。送信は `start.ts` の操作 `$cmd番号`、受信は `connect.ts` の `use(command).handle` |
 | 開発時 | `watch.ts` | 見張り(違反と描き直しの数え上げ) |
 | 例外 | `error.ts` | 例外の境界(`guard` / `fail`)と `onError`(W5)。`update` / `start`(`startChild`)/ `state` / `connect` / `events` から呼ぶ |
 | 共有 | `context.ts` | `Instance` などの型と、文書に 1 つの状態 |
@@ -59,6 +60,7 @@
 | `state.ts` | `state.test.ts`(17) |
 | `store.ts` | `store.test.ts`(35)、`store.cross.test.ts`(11) |
 | `task.ts` | `task.test.ts`(36)、`task.cross.test.ts`(2) |
+| `command.ts` | `command.test.ts`(8) |
 | `live.ts` | `live.test.ts`(8) |
 | `watch.ts` | `watch.test.ts`(22)、`watch.state.test.ts`(2) |
 | `error.ts` | `error.test.ts`(旧 `runtime-error.test.ts`。W5 で main に入った分) |

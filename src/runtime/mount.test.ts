@@ -66,8 +66,8 @@ const withIsland = () => {
   let island: Element | undefined;
   const Host = stanza(() => {
     const body = defineRef(Island);
-    // IslandElement は HTMLElement から一部のメソッドを除いた型で Element に直接は代入できないため、二重に型を変える
-    return { view: html(jsx("div", { children: jsx(Island, { ref: body }) })), connect: ({ use }) => { island = use(body) as unknown as Element; } };
+    // IslandElement は Element に直接は代入できない(HTML の書き込みの口を外してある)。外へ渡すときは unsafeElement で出す
+    return { view: html(jsx("div", { children: jsx(Island, { ref: body }) })), connect: ({ use, unsafeElement }) => { island = unsafeElement(use(body)); } };
   });
   const place = host();
   const m = track(mount(Host, place));

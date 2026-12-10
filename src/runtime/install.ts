@@ -24,8 +24,9 @@ export function install(rendered: Rendered) {
     document.head.append(template);
     listenFor(template.content);
   }
-  for (const { id, css: scoped } of rendered.styles) {
-    const css = `@layer ${LAYER} {\n${scoped}\n}`;
+  for (const { id, css: scoped, island } of rendered.styles) {
+    // css.island の分はレイヤーの外に置き、島の中に CSS を挿す外のライブラリと詳細度で勝負する
+    const css = [scoped && `@layer ${LAYER} {\n${scoped}\n}`, island].filter(Boolean).join("\n");
     let sheet = sheets.get(id);
     if (!sheet) {
       sheet = new CSSStyleSheet();

@@ -34,6 +34,9 @@
     "build": "vite build"
   },
   "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@types/node": "^26.6.11",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",

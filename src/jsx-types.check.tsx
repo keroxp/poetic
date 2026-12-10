@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { html, stanza, type Props, defineState } from "./index.ts";
+import { html, css, stanza, type Props, defineState, createCommand, defineCommand } from "./index.ts";
 
 export const Checked = stanza(() => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -70,3 +70,30 @@ export const Narrowed = stanza(() => {
     ),
   };
 });
+
+// 命令:引数のない命令の send はそのまま書け、引数のある命令は .with(…) が要る。型の合わない束縛は渡せない
+const pinged = createCommand("pinged");
+const moved = createCommand<number>("moved");
+export const Commands = stanza(() => {
+  const [state] = defineState({ n: 0, label: "x" }, {});
+  const ping = defineCommand(pinged);
+  const move = defineCommand(moved);
+  return {
+    view: html(
+      <div>
+        <button onClick={ping.send}>ping</button>
+        <button onClick={move.send.with(state.bind.n)}>move</button>
+        {/* @ts-expect-error 引数のある命令に .with がない */}
+        <button onClick={move.send}>move</button>
+        {/* @ts-expect-error 型の合わない束縛(number の命令に string) */}
+        <button onClick={move.send.with(state.bind.label)}>move</button>
+      </div>
+    ),
+  };
+});
+
+// style:css`…` と css.island`…` を 1 つか配列で。素の文字列は渡せない
+export const Styled = stanza(() => ({ view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] }));
+export const IslandOnly = stanza(() => ({ view: html(<div></div>), style: css.island`.cm-line { color: red; }` }));
+// @ts-expect-error 素の文字列は css`…` で包む
+export const RawString = stanza(() => ({ view: html(<div></div>), style: [css`a {}`, "b {}"] }));

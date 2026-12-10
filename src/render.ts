@@ -83,9 +83,9 @@ export interface Rendered {
   mounts: { nodes: OutNode[] }[];
   /** 一覧の行に置くスタンザのテンプレート(ID → 根の要素)。<template data-stanza-template> として文書に入れる */
   templates: Map<string, OutNode>;
-  /** 定義ごとの、@scope で包んだ CSS(描いた順) */
-  styles: { id: string; css: string }[];
-  /** styles をつないだもの */
+  /** 定義ごとの、@scope で包んだ CSS(描いた順)。css はレイヤー poetic に入れ、island(css.island の分)はレイヤーの外に置く */
+  styles: { id: string; css: string; island: string }[];
+  /** styles をつないだもの(レイヤーには包まない) */
   css: string;
   /** フォリオのチャネルの初期値(<html> の属性と CSS 変数) */
   rootAttrs: Map<string, string>;
@@ -97,8 +97,8 @@ function newContext(): Context {
 }
 
 function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
-  const styles = ctx.css.map(def => ({ id: def.id, css: scopedCss(def, ctx.slotOwners.has(def)) })).filter(s => s.css);
-  return { mounts, templates: ctx.templates, styles, css: styles.map(s => s.css).join("\n"), rootAttrs: ctx.rootAttrs, rootVars: ctx.rootVars };
+  const styles = ctx.css.map(def => ({ id: def.id, css: scopedCss(def, ctx.slotOwners.has(def)), island: islandCss(def, ctx.slotOwners.has(def)) })).filter(s => s.css || s.island);
+  return { mounts, templates: ctx.templates, styles, css: styles.flatMap(s => [s.css, s.island].filter(Boolean)).join("\n"), rootAttrs: ctx.rootAttrs, rootVars: ctx.rootVars };
 }
 
 /**
@@ -574,13 +574,30 @@ function scopedCss(def: Def, slotOwner: boolean): string {
   if (!body) return "";
   checkSubjects(def, body);
   checkGlobalNames(def, body);
-  const id = def.id.replace(/["\\]/g, c => "\\" + c);
-  // 下限:子のスタンザの根の子と、差し込み口の子。親は子の根と差し込み口の要素までは届くが、その中身には届かない
-  const limit = `(:scope [data-stanza] > *, :scope [data-slot] > *)`;
-  if (!slotOwner) return `@scope ([data-stanza="${id}"]) to ${limit} {\n${body}\n}`;
   // children を渡したスタンザは、子の中にある自分の差し込み口の中にもスコープする。
   // 差し込み口の要素は置かれた側のものなので、根を主語にした規則(:scope { … })は当てない
-  return `@scope ([data-stanza="${id}"], [data-slot-owner="${id}"]) to ${limit} {\n${guardRootSubjects(body)}\n}`;
+  return `${scopePrelude(def, slotOwner)} {\n${slotOwner ? guardRootSubjects(body) : body}\n}`;
+}
+
+/** @scope の前置き。下限は子のスタンザの根の子と、差し込み口の子。親は子の根と差し込み口の要素までは届くが、その中身には届かない */
+function scopePrelude(def: Def, slotOwner: boolean): string {
+  const id = def.id.replace(/["\\]/g, c => "\\" + c);
+  const limit = `(:scope [data-stanza] > *, :scope [data-slot] > *)`;
+  return slotOwner ? `@scope ([data-stanza="${id}"], [data-slot-owner="${id}"]) to ${limit}` : `@scope ([data-stanza="${id}"]) to ${limit}`;
+}
+
+/**
+ * css.island`…` の CSS を、同じ @scope の中で島の要素の下に入れ子にする。レイヤーには入れない(install がレイヤーの外に置く)。
+ * ライブラリが挿す CSS(レイヤーの外)と詳細度で勝負になり、[data-island] の分だけ属性 1 つ重くなる。
+ * 範囲は style と同じなので、子のスタンザや、島の中に mount したスタンザの中身には効かない。
+ */
+function islandCss(def: Def, slotOwner: boolean): string {
+  const body = def.islandCss.join("\n").trim();
+  if (!body) return "";
+  const text = body.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (/:scope(?![\w-])/.test(text)) throw new Error(`${def.id}: css.island の中に :scope は書けません。島の中の要素を指し、島の要素そのものは & で指します(css.island\`&.body .cm-cursor { … }\`)`);
+  checkGlobalNames(def, body);
+  return `${scopePrelude(def, slotOwner)} {\n[data-island] {\n${body}\n}\n}`;
 }
 
 /**

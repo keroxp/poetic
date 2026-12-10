@@ -1,6 +1,6 @@
 // createRoot:文書に 1 つのルート。
 
-import { type FolioComponent, type StanzaComponent, defOf, reachableDefs } from "../define.ts";
+import { type FolioComponent, type IslandElement, type StanzaComponent, defOf, reachableDefs } from "../define.ts";
 import { renderFolio, rootTag, toDOM } from "../render.ts";
 import { clearSlots } from "./channel-write.ts";
 import { app, defs, docRoot } from "./context.ts";
@@ -19,7 +19,7 @@ export interface RootHandle {
    * 置けるのは、どのスタンザも描いていない要素(静的な HTML、既存のコードの要素、フォリオの根)か、島(Island)の中だけ。
    * フォリオの stop で一緒に止まる
    */
-  mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...options: MountArgs<N>): Mounted;
+  mount<N>(stanza: StanzaComponent<any, N>, element: Element | IslandElement, ...options: MountArgs<N>): Mounted;
   /** 止めて、置いたスタンザ(根の直下、mount)と、<html> に書いたチャネルの値を外す(根の要素と静的な DOM はそのまま) */
   stop(): void;
 }
@@ -91,7 +91,8 @@ export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOpti
     element: el ?? null,
     mount: (stanza, element, ...options) => {
       if (signal.aborted) throw new Error(`${def.id}: 止めたフォリオには mount できません。createRoot し直します`);
-      return place(stanza, element, options[0] ?? {}, signal);
+      // 島の要素も実行時はただの Element(IslandElement は書き込みの口を型から外しただけ)
+      return place(stanza, element as Element, options[0] ?? {}, signal);
     },
     stop: () => own.abort(),
   };

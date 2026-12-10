@@ -286,6 +286,41 @@ export function createStore<S extends object, A extends StoreActions<A>>(name: s
   return new StoreContract<S, A>(name);
 }
 
+/**
+ * 命令の契約。型と名前だけを持ち、ファイルに置いて送る側と受ける側が import する(ストアやチャネルと同じ)。
+ * 命令は一度きりの出来事で、状態には残らない。送ると、いま受けているスタンザの関数がその場で呼ばれる。
+ * 宛先は受ける側が決める(「自分がアクティブなら実行する」)。
+ *
+ * ```ts
+ * export const bold = createCommand("bold");
+ * export const jump = createCommand<{ line: number }>("jump");
+ * ```
+ */
+export class CommandContract<A = void> {
+  declare readonly __arg?: (arg: A) => void;
+  readonly name: string;
+  constructor(name: string) { this.name = name; }
+}
+
+export function createCommand<A = void>(name: string): CommandContract<A> {
+  if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`命令の名前は英数字とハイフンにします(createCommand("bold"))`);
+  return new CommandContract<A>(name);
+}
+
+/** connect で use(command) すると受け取る実体 */
+export interface CommandLive<A> {
+  /** 命令を送る。受けているスタンザの関数を、受けた順にその場で呼ぶ(受け手がなければ何もしない) */
+  send(...args: TaskArgs<A>): void;
+  /** 命令を受ける。connect の signal で外れる(signal は必須) */
+  handle(fn: (arg: A) => void, options: { signal: AbortSignal }): () => void;
+}
+/** defineCommand の戻り値 */
+export type CommandHandle<A> = Live<CommandLive<A>> & {
+  readonly kind: "command";
+  /** マークアップに書く送信:`onClick={bold.send}`、引数があれば `onClick={jump.send.with({ line: row.bind.line })}` */
+  readonly send: ActionRef<TaskArgs<A>>;
+};
+
 /** フォリオの stores 欄に並べる、ストアの提供。 */
 export class StoreProvide {
   readonly store: StoreContract;
@@ -498,6 +533,12 @@ export interface ConnectTools {
    * 書くと、開発中はランタイムが「描き直し以外で DOM が変わった」と知らせる
    */
   unsafeElement(handle: ElementHandle): HTMLElement;
+  /**
+   * 島の生の要素を、HTMLElement を受け取る外のライブラリ(`new EditorView({ parent })`、地図など)に渡す出口。
+   * IslandElement の型の守り(HTML の書き込みは setTrustedHTML だけ)はここで終わり、中で何を書くかはライブラリが受け持つ。
+   * 島の中なので、書いても開発中の見張りは数えない
+   */
+  unsafeElement(island: IslandElement): HTMLElement;
 }
 
 
@@ -546,19 +587,46 @@ export interface StanzaTools {
    * 間のスタンザは何も中継しない。ストアが変わると、defineStore したスタンザを描き直す
    */
   defineStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>): StoreHandle<S, A>;
+  /**
+   * 命令(createCommand の契約)を送る・受ける欄を定義する。送るのはマークアップの `onClick={bold.send}` か
+   * connect の `use(bold).send()`、受けるのは connect の `use(bold).handle(fn, { signal })`
+   */
+  defineCommand<A>(command: CommandContract<A>): CommandHandle<A>;
 }
 
 declare const STYLE: unique symbol;
 /** css`…` が返す CSS。定義の style 欄に書く */
 export type StyleSheet = string & { readonly [STYLE]: true };
 
-/**
- * CSS を書く。生の文字列を使う(CSS のエスケープ "\2014" を保つ)。定義の style 欄に渡すと、自分の領域にだけ効く。
- * 状態も文脈も持たない、ただの関数。
- */
-export function css(strings: TemplateStringsArray, ...values: (string | number)[]): StyleSheet {
-  return String.raw(strings, ...values) as StyleSheet;
+/** css.island`…` が返す、島の中身に向けた CSS。定義の style 欄に、css`…` と並べて書く */
+export class IslandSheet {
+  declare private readonly brand: never;
+  readonly text: string;
+  /** @internal */
+  constructor(text: string) { this.text = text; Object.freeze(this); }
 }
+
+/** style 欄に書けるもの:1 つか、並べたもの */
+export type Style = StyleSheet | IslandSheet | readonly (StyleSheet | IslandSheet)[];
+
+export interface CssTag {
+  /**
+   * CSS を書く。生の文字列を使う(CSS のエスケープ "\2014" を保つ)。定義の style 欄に渡すと、自分の領域にだけ効く。
+   * レイヤー poetic に入るので、導入先の CSS(レイヤーの外)が上書きできる。状態も文脈も持たない、ただの関数。
+   */
+  (strings: TemplateStringsArray, ...values: (string | number)[]): StyleSheet;
+  /**
+   * 島(外のライブラリが中身を作る領域)の中身に向けた CSS。島の要素の下に入れ子にして、レイヤーの外に置くので、
+   * ライブラリが挿す CSS と詳細度で勝負できる。セレクタは島の中の要素を指し、島の要素そのものは & で指す。:scope は書けない。
+   * `style: [css`…`, css.island`.cm-scroller { line-height: 1.6; }`]`
+   */
+  island(strings: TemplateStringsArray, ...values: (string | number)[]): IslandSheet;
+}
+
+export const css: CssTag = Object.assign(
+  (strings: TemplateStringsArray, ...values: (string | number)[]) => String.raw(strings, ...values) as StyleSheet,
+  { island: (strings: TemplateStringsArray, ...values: (string | number)[]) => new IslandSheet(String.raw(strings, ...values)) },
+);
 
 declare const VIEW: unique symbol;
 /** html(…) が返すマークアップの木。定義の view 欄に書く */
@@ -576,8 +644,8 @@ export function html(tree: JSX.Element): View {
 export interface StanzaDefinition {
   /** マークアップ:`view: html(<div>…</div>)`。根の要素を 1 つ。定義の時点で確定する */
   view: View;
-  /** 自分の領域にだけ効く CSS */
-  style?: StyleSheet;
+  /** 自分の領域にだけ効く CSS。島の中身に向けた css.island`…` と並べるときは配列にする */
+  style?: Style;
   /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
   connect?: (tools: ConnectTools) => void;
   /**
@@ -654,6 +722,8 @@ export interface Def {
   derives: { state: Source; fn: (state: any) => object }[];
   tree?: JSX.Element;
   css: string[];
+  /** css.island`…` の CSS。島の要素の下に入れ子にし、レイヤーの外に置く */
+  islandCss: string[];
   /** defineName が返した名前。大域の at-rule に使ってよい名前 */
   names: string[];
   /** defineTask の宣言。state は状態(TaskStatus)の番号。操作の名前は $task<番号> */
@@ -661,6 +731,8 @@ export interface Def {
   connects: ((tools: ConnectTools) => void)[];
   /** defineStore したストア(番号は束縛の場所 "s0" の番号) */
   stores: StoreContract[];
+  /** defineCommand した命令(番号は操作の名前 $cmd<番号>) */
+  commands: CommandContract<any>[];
   /** フォリオが stores 欄で提供したストア。元は自分の defineState の番号か、外の変わる値と関数のアクション */
   provides: { store: StoreContract; source: { state: number; actions: number } | { live: LiveValue<object>; actions: Readonly<Record<string, (...args: any[]) => void>> } }[];
 }
@@ -730,7 +802,8 @@ export type HandleInfo =
   | { kind: "each"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number }
   | { kind: "task"; owner: Def; index: number }
-  | { kind: "store"; owner: Def; index: number };
+  | { kind: "store"; owner: Def; index: number }
+  | { kind: "command"; owner: Def; index: number };
 
 
 function createProps(def: Def): PropsHandle<unknown> {
@@ -770,6 +843,7 @@ export const defineEach = ((source: never, items: never, key: never) => toolsFor
 export const defineName: StanzaTools["defineName"] = label => toolsFor("defineName").defineName(label);
 export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
 export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
+export const defineCommand: StanzaTools["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
 
 /** defineName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
 let nameSerial = 0;
@@ -876,7 +950,14 @@ function createTools(def: Def) {
     return { kind: "store", bind, actions, [HANDLE]: { kind: "store", owner: def, index } };
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineName, defineTask, defineStore } as unknown as StanzaTools;
+  function defineCommand(command: CommandContract) {
+    if (!(command instanceof CommandContract)) throw new TypeError(`${def.id}: defineCommand には createCommand(…) で作った契約を渡します`);
+    if (def.commands.includes(command)) throw new Error(`${def.id}: 命令 ${command.name} を 2 回 defineCommand しています`);
+    const index = def.commands.push(command) - 1;
+    return { kind: "command", send: new ActionRef(def, `$cmd${index}`), [HANDLE]: { kind: "command", owner: def, index } };
+  }
+
+  return { defineState, defineRef, defineEach, defineDerived, defineName, defineTask, defineStore, defineCommand } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -895,11 +976,13 @@ function applyDefinition(def: Def, value: unknown): void {
   }
   const viewless = def.kind === "folio" && record.view === undefined;
   if (!viewless && (!record.view || typeof record.view !== "object")) throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
-  if (record.style !== undefined && typeof record.style !== "string") throw new TypeError(`${def.id}: style には css\`…\` を渡します`);
+  if (record.style !== undefined && !styleParts(record.style).every(s => typeof s === "string" || s instanceof IslandSheet)) {
+    throw new TypeError(`${def.id}: style には css\`…\` か css.island\`…\`、またはその配列を渡します`);
+  }
   if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
   if (viewless) {
     // 置き場所だけのフォリオ:根がないので、style の範囲もない
-    if (record.style !== undefined) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
+    if (styleParts(record.style).length) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
     applyFields(def, record);
     return;
   }
@@ -916,9 +999,16 @@ function applyDefinition(def: Def, value: unknown): void {
   applyFields(def, record);
 }
 
+function styleParts(style: unknown): unknown[] {
+  return style === undefined ? [] : Array.isArray(style) ? style : [style];
+}
+
 /** view 以外の欄(style、connect、channels、stores)を定義に写す */
 function applyFields(def: Def, record: Partial<FolioDefinition>) {
-  if (record.style !== undefined) def.css.push(record.style);
+  for (const part of styleParts(record.style)) {
+    if (part instanceof IslandSheet) def.islandCss.push(part.text);
+    else def.css.push(part as StyleSheet);
+  }
   if (record.connect) def.connects.push(record.connect);
   for (const entry of record.channels ?? []) {
     if (!(entry instanceof ChannelWrite)) throw new TypeError(`${def.id}: channels には channel.from(state, …) を並べます`);
@@ -955,7 +1045,7 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], provides: [],
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {

@@ -261,6 +261,31 @@ test("Island の ref は、取っ手ではなく生の要素を返し、中は�
   assert.equal(island.innerHTML, "<b>太字</b>");
 });
 
+test("unsafeElement(島) は島の生の要素を HTMLElement として返す(外のライブラリの parent に渡す)。型の守りはそこで終わる", () => {
+  let raw: HTMLElement | undefined;
+  let typed: IslandElement | undefined;
+  const S = stanza(() => {
+    const body = defineRef(Island);
+    return {
+      view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
+      connect: ({ use, unsafeElement }) => {
+        typed = use(body);
+        // @ts-expect-error IslandElement はそのままでは Element を受け取る API に渡せない(innerHTML などを型から外してある)
+        const direct: Element = typed;
+        void direct;
+        raw = unsafeElement(typed);
+      },
+    };
+  });
+  const mounted = track(mount(S, host()));
+  const island = mounted.element.querySelector("[data-island]")!;
+  assert.equal(raw, island);
+  assert.equal(raw as unknown, typed);
+  // 外のライブラリが中を書いても、見張りは島の中を数えない(watch.test.ts)。ここでは生の要素として書けることだけ見る
+  raw!.innerHTML = "<p>ライブラリが作った中身</p>";
+  assert.equal(island.querySelector("p")!.textContent, "ライブラリが作った中身");
+});
+
 test("Island を一覧の行の中に置いて use(island) すると、use(rows).ref を案内する例外になる", () => {
   const S = stanza(() => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});

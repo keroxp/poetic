@@ -9,6 +9,7 @@ import { rowsLive } from "./rows-live.ts";
 import { deriveAt } from "./values.ts";
 import { userCode } from "./watch.ts";
 import { guard } from "./error.ts";
+import { handleCommand } from "./command.ts";
 import type { StoreEntry } from "./context.ts";
 
 /** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
@@ -45,6 +46,14 @@ function useIn(inst: Instance, handle: unknown): never {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;
       const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
       return Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }) as never;
+    }
+    case "command": {
+      const command = inst.def.commands[info.index]!;
+      const send = operation(inst, `$cmd${info.index}`);
+      return Object.freeze({
+        send: (arg?: unknown) => send(arg),
+        handle: (fn: unknown, options?: { signal?: unknown }) => handleCommand(inst.def.id, command, fn, options),
+      }) as never;
     }
     case "derive": {
       const cell = inst.derived[info.index]!;
