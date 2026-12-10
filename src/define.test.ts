@@ -846,3 +846,24 @@ test("collectDefs:定義関数が投げた定義には ID を振らず、登録�
   assert.equal(ids.size, 0);
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
 });
+
+test("collectDefs: JSX にフォリオがあると定義を追加せず、再試行でも拒否する", () => {
+  const Existing = (): StanzaDefinition => ({ view: p() });
+  const Leaf = (): StanzaDefinition => ({ view: p() });
+  const Nested = (): FolioDefinition => ({ kind: "folio" });
+  const App = (): FolioDefinition => ({
+    kind: "folio",
+    view: html(jsx("body", { children: [jsx(Leaf, {}), jsx(Nested, {})] })),
+  });
+  const existing = defOf(Existing);
+  const ids = collectDefs(existing);
+  const app = defOf(App);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.throws(() => collectDefs(app, ids), /フォリオは JSX に置けません/);
+    assert.deepEqual([...ids], [["0", existing]]);
+    assert.equal(app.id, "folio");
+    assert.equal(defOf(Leaf).id, "stanza");
+  }
+  collectDefs(defOf(Leaf), ids);
+  assert.equal(ids.get("1"), defOf(Leaf));
+});

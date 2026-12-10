@@ -131,6 +131,13 @@ const App = (): FolioDefinition => {
   return { kind: "folio", view: html(<body><Checked /></body>) };
 };
 
+const Text = (props: Props<{ text: string }>): StanzaDefinition => ({
+  view: html(<p>{props.bind.text}</p>),
+});
+const Count = (props: Props<{ count: number }>): StanzaDefinition => ({
+  view: html(<p>{props.bind.count}</p>),
+});
+
 void (() => {
   const root = createRoot(App, document.body);
   root.mount(Checked, document.body);
@@ -143,4 +150,12 @@ void (() => {
   createRoot(Checked, document.body);
   // @ts-expect-error JSX の置き場所では doc が必須
   void <DocView />;
+
+  const Selected = Math.random() < 0.5 ? Text : Count;
+  void <Selected text="a" count={1} />;
+  root.mount(Selected, document.body, { props: { text: "a", count: 1 } });
+  // @ts-expect-error Count が選ばれる場合にも count が必要
+  void <Selected text="a" />;
+  // @ts-expect-error Text が選ばれる場合にも text が必要
+  root.mount(Selected, document.body, { props: { count: 1 } });
 });

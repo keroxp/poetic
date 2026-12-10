@@ -2,7 +2,7 @@
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
 import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS } from "./dom-names.ts";
-import { Binding, Island, Slot, type ActionRef, type Def, type PlacementProps, type RefMarker, type StanzaComponent, type StanzaProps } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -140,8 +140,8 @@ type KnownElements = { [K in keyof HTMLElementTagNameMap]: HtmlAttributes<K> };
 export declare namespace JSX {
   type Element = Child;
   type ElementType = string | typeof Island | typeof Slot | StanzaComponent;
-  type LibraryManagedAttributes<C, P> = C extends typeof Island | typeof Slot ? P
-    : C extends StanzaComponent ? PlacementProps<StanzaProps<C>>
+  type LibraryManagedAttributes<C, P> = [C] extends [typeof Island | typeof Slot] ? P
+    : [C] extends [StanzaComponent] ? StanzaPlacementProps<C>
     : P;
   interface IntrinsicElements extends KnownElements {
     [tag: string]: OtherAttributes;

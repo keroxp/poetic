@@ -531,7 +531,7 @@ export type EachHandle<I> = Live<RowsLive> & {
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
  * - 文字列・数値・真偽値 → そのままか、親の束縛(子は props.bind.x で読み、親の描き直しで変わる)
  */
-export type PlacementProps<N> = [N] extends [never] ? never
+type PlacementProps<N> = [N] extends [never] ? never
   : { [K in keyof N]: SourceOf<N[K]> } & { children?: JSX.Element; present?: Binding<boolean> | boolean };
 type SourceOf<T> =
   [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
@@ -696,10 +696,22 @@ export interface FolioDefinition extends Omit<StanzaDefinition, "kind" | "channe
 /** JSX や mount で置けるスタンザの定義関数。 */
 export type StanzaComponent<P = never> = (props: P) => StanzaDefinition;
 
-/** 定義関数の引数から、置き場所が渡す props の元の型を取り出す。 */
-export type StanzaProps<S extends StanzaComponent> =
+type PropsOf<S extends StanzaComponent> =
   Parameters<S> extends [] ? {} :
   Parameters<S>[0] extends { readonly kind: "needs" } & Live<infer P> ? P : never;
+
+/** 候補が複数なら、すべての関数に渡せる引数の型を得る。 */
+type CommonProps<F> = [F] extends [(props: infer P) => void] ? P : never;
+
+/** mount が定義関数に渡す props の元の型。 */
+export type StanzaProps<S extends StanzaComponent> = CommonProps<
+  S extends StanzaComponent ? (props: PropsOf<S>) => void : never
+>;
+
+/** JSX では、候補ごとに属性に変換したうえで全部に渡せる型を得る。 */
+export type StanzaPlacementProps<S extends StanzaComponent> = CommonProps<
+  S extends StanzaComponent ? (props: PlacementProps<PropsOf<S>>) => void : never
+>;
 
 /** フォリオの定義関数。createRoot に渡す。 */
 export type FolioComponent = () => FolioDefinition;
@@ -783,16 +795,19 @@ export function ensureDefined(def: Def): Def {
 export function collectDefs(start: Def, ids = new Map<string, Def>()): Map<string, Def> {
   // 既に ID を振った定義(先に mount したものなど)はそのまま使い、新しい定義にだけ続きの番号を振る
   const seen = new Set<Def>(ids.values());
+  const discovered: Def[] = [];
   const visit = (def: Def) => {
     if (seen.has(def)) return;
     seen.add(def);
-    // ID を振る前に定義関数を動かす(投げた定義に ID を振って登録すると、次に使われたとき未完成のまま通ってしまう)
-    const tree = ensureDefined(def).tree;
+    discovered.push(def);
+    walkPlacements(ensureDefined(def).tree, visit);
+  };
+  // 途中の定義が投げても、再試行で検査を飛ばさないよう、辿り終えてから登録する
+  visit(start);
+  for (const def of discovered) {
     def.id = String(ids.size);
     ids.set(def.id, def);
-    walkPlacements(tree, visit);
-  };
-  visit(start);
+  }
   return ids;
 }
 
