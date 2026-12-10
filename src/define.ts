@@ -663,7 +663,6 @@ export interface Def {
   stores: StoreContract[];
   /** フォリオが stores 欄で提供したストア。元は自分の defineState の番号か、外の変わる値と関数のアクション */
   provides: { store: StoreContract; source: { state: number; actions: number } | { live: LiveValue<object>; actions: Readonly<Record<string, (...args: any[]) => void>> } }[];
-  sealed: boolean;
 }
 
 /** 定義関数を、初めて使われるときに動かす(スタンザが自分自身を html に置けるように)。 */
@@ -745,9 +744,6 @@ function createProps(def: Def): PropsHandle<unknown> {
   }) as never;
 }
 
-function guard(def: Def, name: string): void {
-  if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
-}
 
 /**
  * いま動いている定義関数の道具(入れ子で動くことがあるので積む)。道具は、いちばん上の定義に宣言する。
@@ -780,7 +776,6 @@ let nameSerial = 0;
 
 function createTools(def: Def) {
   function defineState(initial: object, fns: Record<string, (s: any, ...a: any[]) => any>) {
-    guard(def, "defineState");
     if (!fns || typeof fns !== "object") throw new TypeError(`${def.id}: defineState には初期値とアクションを渡します:defineState(initial, { name: (state, …) => next })`);
     if (typeof initial !== "object" || initial === null) throw new TypeError(`${def.id}: defineState には初期値のオブジェクトとアクションを渡します:defineState({ open: false }, { … })`);
     const index = def.states.push({ initial: structuredClone(initial) }) - 1;
@@ -800,7 +795,6 @@ function createTools(def: Def) {
   }
 
   function defineRef(tag: unknown) {
-    guard(def, "defineRef");
     if (typeof tag !== "string" && tag !== Island) throw new Error(`${def.id}: defineRef にはタグ名か Island を渡します(defineRef("button"))`);
     const name = String(Object.keys(def.refs).length);   // 宣言した順の番号(data-ref に書く)
     const resolved = tag === Island ? "island" : tag as string;
@@ -822,7 +816,6 @@ function createTools(def: Def) {
   }
 
   function defineEach(source: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
-    guard(def, "defineEach");
     const from = sourceOf(source, "defineEach");
     const index = def.eaches.push({ state: from, items, key }) - 1;
     const value = new Binding<object>(def, `r${index}`);
@@ -840,14 +833,12 @@ function createTools(def: Def) {
   }
 
   function defineDerived(source: StateHandle<object>, fn: (s: any) => object) {
-    guard(def, "defineDerived");
     const index = def.derives.push({ state: sourceOf(source, "defineDerived"), fn }) - 1;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `d${index}`, key) : undefined });
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
   function defineName(label: string) {
-    guard(def, "defineName");
     if (typeof label !== "string" || !/^[a-zA-Z][\w]*(-[\w]+)*$/.test(label)) throw new Error(`${def.id}: defineName には英数字とハイフンの名前を渡します(defineName("spin"))`);
     const name = `${label}-${nameSerial++}`;
     def.names.push(name);
@@ -855,7 +846,6 @@ function createTools(def: Def) {
   }
 
   function defineTask(fn: (arg: unknown, context: { signal: AbortSignal }) => unknown, options: TaskOptions<unknown> = {}) {
-    guard(def, "defineTask");
     if (typeof fn !== "function") throw new TypeError(`${def.id}: defineTask には非同期の関数を渡します(defineTask(async (arg, { signal }) => …))`);
     const mode = options.mode ?? "replace";
     if (!["replace", "queue", "drop"].includes(mode)) throw new TypeError(`${def.id}: defineTask の mode は replace、queue、drop のどれかです`);
@@ -878,7 +868,6 @@ function createTools(def: Def) {
   }
 
   function defineStore(store: StoreContract) {
-    guard(def, "defineStore");
     if (!(store instanceof StoreContract)) throw new TypeError(`${def.id}: defineStore には createStore(…) で作った契約を渡します`);
     if (def.stores.includes(store)) throw new Error(`${def.id}: ストア ${store.name} を 2 回 defineStore しています`);
     const index = def.stores.push(store) - 1;
@@ -966,12 +955,11 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 function define(kind: Def["kind"], run: (def: Def) => void): Def {
   const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], provides: [], sealed: false,
+    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], names: [], tasks: [], connects: [], stores: [], provides: [],
   };
   // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
   pending.set(def, () => {
     run(def);
-    def.sealed = true;
   });
   return def;
 }

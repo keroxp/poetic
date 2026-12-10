@@ -485,6 +485,27 @@ test("定義関数の中で別の定義が動いても、道具はそれぞれ�
   assert.deepEqual(outer.states.map(s => s.initial), [{ a: 1 }, { b: 2 }]);
 });
 
+test("入れ子の定義の中で作った関数を、外側の定義が動いている間に呼ぶと、外側の定義に宣言される(持ち主は呼び出しの文脈で決まる)", () => {
+  let late!: () => void;
+  const Inner = stanza(() => { late = () => { defineState({ late: 1 }, {}); }; return { view: p() }; });
+  const outer = defOf(stanza(() => {
+    const inner = defOf(Inner);
+    late();
+    assert.equal(inner.states.length, 0);
+    return { view: p() };
+  }));
+  assert.deepEqual(outer.states.map(s => s.initial), [{ late: 1 }]);
+});
+
+test("props を分割代入で受け取っても needs になり、関数は操作の参照になる", () => {
+  const def = defOf(stanza(({ bind, go }: PropsHandle<{ title: string; go: () => void }>) => {
+    assert.equal(bind.title.path, "n.title");
+    assert.ok(go instanceof ActionRef);
+    return { view: p() };
+  }));
+  assert.equal(def.needs, true);
+});
+
 test("定義関数が投げても、次の定義の道具は正しい持ち主に宣言される", () => {
   assert.throws(() => defOf(stanza(() => { defineState({}, {}); throw new Error("boom"); })), /boom/);
   assert.throws(() => defineState({}, {}), /定義関数の中で/);
@@ -558,11 +579,9 @@ test("定義関数は、初めて使うまで呼ばれず、何度使っても 1
   const raw = defOf(S, false);
   assert.equal(runs, 0);
   assert.equal(raw.tree, undefined);
-  assert.equal(raw.sealed, false);
   const def = defOf(S);
   assert.equal(runs, 1);
   assert.equal(def, raw);
-  assert.equal(def.sealed, true);
   assert.ok(def.tree);
   defOf(S); defOf(S, false); defOf(S);
   assert.equal(runs, 1);
