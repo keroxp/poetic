@@ -86,6 +86,42 @@ function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
 }
 
 
+/** 例外が起きた場所。start は一覧の行や条件で後から置いたスタンザの起動(connect を含む) */
+export type ErrorPhase = "render" | "subscribe" | "event" | "channel" | "start";
+export interface ErrorInfo {
+  /** 例外が起きたスタンザ(フォリオを含む)の ID */
+  readonly stanza: string;
+  readonly phase: ErrorPhase;
+}
+export interface RootOptions {
+  /**
+   * 知らせの中(状態やストアが変わったあとの描き直し、subscribe の関数、宣言したイベントの操作、外の値からのチャネルの書き込み、
+   * 後から置いたスタンザの起動)で投げられた例外を受け取る。渡さなければ reportError(なければ console.error)に送る。
+   * createRoot と mount の中で投げられた例外は、ここに来ずに呼び出し元に投げる
+   */
+  onError?: (error: unknown, info: ErrorInfo) => void;
+}
+/** createRoot で渡された onError(フォリオが止まると外す) */
+let errorSink: RootOptions["onError"];
+
+function defaultReport(error: unknown, info?: ErrorInfo) {
+  const report = (globalThis as { reportError?: (error: unknown) => void }).reportError;
+  if (report) report(error);
+  else console.error(info ? `[stanza] ${info.stanza}: ${info.phase} で例外が起きました` : "[stanza] onError が例外を投げました", error);
+}
+
+/** 例外を閉じ込めて知らせる(境界)。onError が投げたら、その例外は既定の送り先へ */
+function fail(stanza: string, phase: ErrorPhase, error: unknown) {
+  const info: ErrorInfo = Object.freeze({ stanza, phase });
+  if (!errorSink) return defaultReport(error, info);
+  try { errorSink(error, info); } catch (thrown) { defaultReport(thrown); }
+}
+
+/** 書き手のコードを境界の中で呼ぶ。投げたら fail に送り、呼び出し元には戻さない */
+function guard(stanza: string, phase: ErrorPhase, fn: () => void) {
+  try { fn(); } catch (error) { fail(stanza, phase, error); }
+}
+
 /** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
 const defs = new Map<string, Def>();
 /** 文書全体の後片付け(イベントの委譲、見張り) */
@@ -156,7 +192,12 @@ export interface RootHandle {
  * - view のないフォリオ(置き場所だけ):el は渡さない。戻り値の mount で、要素ごとにスタンザを置く。
  * どちらも、App のチャネルは <html> に書く。
  */
-export function createRoot(App: FolioComponent, el?: Element): RootHandle {
+export function createRoot(App: FolioComponent, options?: RootOptions): RootHandle;
+export function createRoot(App: FolioComponent, el: Element, options?: RootOptions): RootHandle;
+export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOptions, maybeOptions?: RootOptions): RootHandle {
+  const el = typeof Element !== "undefined" && elOrOptions instanceof Element ? elOrOptions : undefined;
+  const options = (el ? maybeOptions : elOrOptions as RootOptions | undefined) ?? {};
+  if (options.onError !== undefined && typeof options.onError !== "function") throw new TypeError("createRoot の onError には関数を渡します");
   const def = defOf(App);
   if (def.kind !== "folio") throw new Error(`${def.id}: createRoot には folio(…) で定義したフォリオを渡します`);
   if (rootElement) throw new Error("ルートは文書に 1 つです。createRoot は 1 回だけ呼べます。ほかの場所には、戻り値の mount で置きます");
@@ -175,6 +216,7 @@ export function createRoot(App: FolioComponent, el?: Element): RootHandle {
     }
   }
   rootElement = root;
+  errorSink = options.onError;
   const placed: Node[] = [];
   rootPlaced = placed;
   const own = new AbortController();
@@ -185,6 +227,7 @@ export function createRoot(App: FolioComponent, el?: Element): RootHandle {
     clearSlots(document.documentElement);
     rootElement = null;
     rootPlaced = [];
+    errorSink = undefined;
   });
   // 起動の途中で止まることがある(子の connect が、読んでいるストアの提供を終わらせる、など)。後片付けは起動の前に付ける
   own.signal.addEventListener("abort", remove, { once: true });
@@ -331,7 +374,7 @@ interface StateCell<S> extends StateView<S> {
 }
 
 /** 状態。set するとその場で描き直し(update)、描き終えてから subscribe の関数を呼ぶ。 */
-function createState<S extends object>(initial: S, onChange: () => void): StateCell<S> {
+function createState<S extends object>(owner: string, initial: S, onChange: () => void): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();
   const cell: StateCell<S> = {
@@ -352,7 +395,8 @@ function createState<S extends object>(initial: S, onChange: () => void): StateC
     },
     notify() {
       cell.changed = false;
-      for (const listener of [...listeners]) userCode(() => listener(value));
+      // 1 つが投げても、残りの知らせる先(ストアを読むほかのスタンザを含む)には届ける
+      for (const listener of [...listeners]) guard(owner, "subscribe", () => userCode(() => listener(value)));
     },
   };
   cell.view = Object.freeze({ get: cell.get, subscribe: cell.subscribe });
@@ -428,13 +472,20 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     stores: [],
     stop: () => own.abort(),
   };
-  inst.states = def.states.map(s => createState(s.initial, () => update(inst)));
+  inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst)));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
   inst.actions.push(Object.fromEntries(def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)])));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
+  // 起動に失敗したら、ここまでに付けた購読と提供を外す(親が生きていても残らない)
+  try { boot(inst); } catch (error) { own.abort(); throw error; }
+  return inst;
+}
+
+function boot(inst: Instance) {
+  const { def, root } = inst;
   // フォリオが提供するストア(子が起動する前に)
   for (const p of def.provides) {
     const by = `フォリオ ${def.id}`;
@@ -451,7 +502,7 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
   for (const write of def.writes) {
     if (!("live" in write.source)) continue;
     adoptSubscribe(write.source.live)(() => {
-      if (!inst.signal.aborted) runtimeWrite(() => writeChannel(inst, write));
+      if (!inst.signal.aborted) guard(def.id, "channel", () => runtimeWrite(() => writeChannel(inst, write)));
     }, { signal: inst.signal });
   }
   // useStore したストア。変わったら描き直す
@@ -460,7 +511,8 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
     if (!entry) {
       throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書きます`);
     }
-    entry.subscribe(() => update(inst), { signal: inst.signal });
+    // 外の値のストアなら、外の subscribe に例外を返さない
+    entry.subscribe(() => guard(def.id, "subscribe", () => update(inst)), { signal: inst.signal });
     return entry;
   });
   instances.set(root, inst);
@@ -486,7 +538,6 @@ function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<
 
   // 3. connect は最初の描画後に動かす
   connectInstance(inst);
-  return inst;
 }
 
 function defById(id: string): Def {
@@ -526,6 +577,21 @@ function updateIfChanged(child: Instance) {
   if (prev && prev.length === next.length && prev.every((v, i) => Object.is(v, next[i]))) return;
   child.inputs = next;
   update(child);
+}
+
+/** 起動に失敗した、後から置いたスタンザの根の要素。行や条件が外すまで、起動し直さない */
+const failed = new WeakSet<Element>();
+
+/**
+ * 描き直しの中で子のスタンザを起動する。親が起動を終えていれば(一覧の行、条件、差し込み口の中身)、子の失敗は子で閉じ込める:
+ * 知らせて、要素は置いたまま動かさない(親の描き直しのたびに起動し直さない)。親の起動の中なら、呼び出し元に投げる
+ */
+function startChild(inst: Instance, el: Element): Instance | undefined {
+  const def = defById(el.getAttribute("data-stanza")!);
+  if (!inst.mounted) return start(def, el, inst.signal, resolveDeps(inst, el));
+  if (failed.has(el)) return undefined;
+  try { return start(def, el, inst.signal, resolveDeps(inst, el)); }
+  catch (error) { failed.add(el); fail(def.id, "start", error); return undefined; }
 }
 
 /**
@@ -643,7 +709,10 @@ function useIn(inst: Instance, handle: unknown): never {
     case "needs": return inst.deps as never;
     case "store": {
       const entry = inst.stores[info.index]!;
-      return Object.freeze({ get: entry.get, subscribe: entry.subscribe, actions: entry.actions }) as never;
+      // 知らせる関数が投げたら、読んでいるこのスタンザの例外として知らせる(外の値のストアなら、外の subscribe に返さない)
+      const subscribe: StoreEntry["subscribe"] = (listener, options) =>
+        entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), options);
+      return Object.freeze({ get: entry.get, subscribe, actions: entry.actions }) as never;
     }
     case "task": {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;
@@ -829,7 +898,10 @@ function update(inst: Instance) {
     } while (inst.dirty);
   } catch (error) {
     inst.deriveRound = undefined;
-    throw error;
+    // 最初の描画(起動の中)は呼び出し元に投げる。起動した後は、このスタンザで閉じ込める:
+    // 描きかけの DOM はそのまま、止まった記録は次の描き直しでやり直し、変わった状態の知らせは続けて配る
+    if (!inst.mounted) throw error;
+    fail(inst.def.id, "render", error);
   } finally {
     inst.rendering = false;
   }
@@ -842,10 +914,11 @@ function update(inst: Instance) {
     // 購読された派生の値は、浅く比べて変わったときだけ知らせる
     inst.derived.forEach((cell, index) => {
       if (!cell.listeners.size) return;
-      const next = deriveAt(inst, index);
+      let next: object;
+      try { next = deriveAt(inst, index); } catch (error) { fail(inst.def.id, "render", error); return; }
       if (cell.last && shallowEqual(cell.last, next)) return;
       cell.last = next;
-      for (const listener of [...cell.listeners]) userCode(() => listener(next));
+      for (const listener of [...cell.listeners]) guard(inst.def.id, "subscribe", () => userCode(() => listener(next)));
     });
   } finally {
     if (notifying > 0) notifying--;
@@ -1342,10 +1415,11 @@ function reconcile(inst: Instance) {
       if (inst.signal.aborted) return;   // 行の connect が単位を止めた
       const el = site.unstarted[0]!;
       if (el.isConnected && !inst.attached.has(el)) {
-        const id = el.getAttribute("data-stanza")!;
-        const started = start(defById(id), el, inst.signal, resolveDeps(inst, el));
-        inst.attached.set(el, started);
-        trackChild(inst, el);
+        const started = startChild(inst, el);
+        if (started) {
+          inst.attached.set(el, started);
+          trackChild(inst, el);
+        }
       }
       site.unstarted.shift();
     }
@@ -1424,8 +1498,9 @@ function evalWhen(inst: Instance, rec: Rec) {
     for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
       if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
       if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;
-      const childDef = defById(childEl.getAttribute("data-stanza")!);
-      inst.children.set(childEl, start(childDef, childEl, inst.signal, resolveDeps(inst, childEl)));
+      const child = startChild(inst, childEl);
+      if (!child) continue;
+      inst.children.set(childEl, child);
       trackChild(inst, childEl);
     }
   } else if (!want && shown) {
@@ -1462,23 +1537,28 @@ function lifecycle(inst: Instance): boolean {
     const template = rec.el as HTMLTemplateElement;
     const id = template.content.firstElementChild!.getAttribute("data-stanza")!;
     const next = template.nextElementSibling;
-    const current = next?.getAttribute("data-stanza") === id ? instances.get(next!) : undefined;
+    // 置いた子(起動に失敗して動いていない子も、置いたものに数える)
+    const current = next?.getAttribute("data-stanza") === id && (instances.has(next!) || failed.has(next!)) ? next : undefined;
     const want = Boolean(valueAt(inst, template, rec.path, rec));
-    const childDef = defById(id);
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
       adoptPlaced(template, el);
       ensureUnit(inst, el);
       registerSubtree(inst, el);
-      inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
-      trackChild(inst, el);
-      // 差し込み口の中身にある、自分が置いたスタンザと条件
-      for (const childEl of el.querySelectorAll("[data-stanza]")) {
-        if (inst.signal.aborted) return false;
-        if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
-        inst.children.set(childEl, start(defById(childEl.getAttribute("data-stanza")!), childEl, inst.signal, resolveDeps(inst, childEl)));
-        trackChild(inst, childEl);
+      const child = startChild(inst, el);
+      if (child) {
+        inst.children.set(el, child);
+        trackChild(inst, el);
+        // 差し込み口の中身にある、自分が置いたスタンザと条件
+        for (const childEl of el.querySelectorAll("[data-stanza]")) {
+          if (inst.signal.aborted) return false;
+          if (placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key") || inst.children.has(childEl)) continue;
+          const inner = startChild(inst, childEl);
+          if (!inner) continue;
+          inst.children.set(childEl, inner);
+          trackChild(inst, childEl);
+        }
       }
       placed = true;
     } else if (!want && current) {
@@ -1653,9 +1733,12 @@ function listenFor(source: Document | DocumentFragment | Element) {
         const spec = entry.slice(type.length + 1);
         const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
         const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
-        const action = operation(inst, name);
-        if (arg) action(argValue(inst, el, arg));
-        else action();
+        // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
+        guard(inst.def.id, "event", () => {
+          const action = operation(inst, name);
+          if (arg) action(argValue(inst, el, arg));
+          else action();
+        });
         return;
       }
     }, { signal: app.signal, capture });
