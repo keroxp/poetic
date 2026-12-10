@@ -901,10 +901,11 @@ test("jsx:関数コンポーネントは、スタンザの定義でなくても�
   assert.throws(() => place(plain(jsx("div", { children: jsx(plainFn, {}) }))), /スタンザではありません/);
 });
 
-test("jsx:スタンザに ref と active は付けられない。present の値の検査", () => {
+test("jsx:スタンザに ref は付けられない。active はふつうの props の名前。present の値の検査", () => {
   const S = plain(jsx("p", {}));
   assert.throws(() => jsx(S, { ref: {} }), /スタンザには ref を付けられません/);
-  assert.throws(() => jsx(S, { active: true }), /active はなくなりました/);
+  // 昔の active(出し入れ)は present に替わった。名前は props として使える(分割エディタの「アクティブ」など)
+  assert.deepEqual((jsx(S, { active: true }) as any).props, { active: true });
   assert.equal(jsx(S, { present: false }), null);
   assert.equal((jsx(S, { present: true }) as any).kind, "place");
   assert.equal((jsx(S, {}) as any).when, undefined);

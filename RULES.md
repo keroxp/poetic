@@ -186,7 +186,7 @@ view: html(
   - `rows.map(…)` は要素のただ 1 つの子にする。行は根の要素を 1 つにする。
   - 1 つの `defineEach` の `map` は 1 か所にだけ書く(2 か所目は例外)。同じ一覧を 2 か所に描くときは、同じ元とキーで `defineEach` を 2 つ宣言する。
   - 行の中では `row.bind.x` で項目に束縛する。項目全体は `row.value` で束縛する。どちらもその `map` の中で使う。
-  - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る。新しいキーの行だけテンプレートを複製する。
+  - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る(`moveBefore` のない環境でも、行の中にあったフォーカスと文書の選択範囲は動かした後に戻す)。新しいキーの行だけテンプレートを複製する。
   - 項目には、行に写す値をすべて入れる(選択中か、星付きかなど)。行の見た目は `data-*` に束縛して CSS で決める。行ごとに要素を出し入れしない(名前の変更中の入力欄も、最初から置いて CSS で出し分ける)。
   - 行の根にはスタンザを置ける(`rows.map(() => <X />)`。8 章の attach)。同じスタンザの中で一覧を入れ子にはできない。入れ子にするときは行をスタンザにし、その中で一覧を作る。
   - **再帰**。行のスタンザは、自分の一覧の行に自分自身を置ける(ファイルツリーの `TreeNode`)。
@@ -376,7 +376,7 @@ style: css`
   - 一覧の行の入力欄に初めの値を入れるときは、`connect` で `use(rows).ref(key, field).value = …` と入れる。行の項目をテキストとして束縛しない(ユーザーが入力した後は効かない)。
   - **取っ手で `value` を書けるのは、利用者が編集する値を持つ欄だけ**(テキストの類の `input`、`range`、`color`、日付の類、`textarea`、`select`)。`input` の `type` が `checkbox` / `radio` / `hidden` / `button` / `submit` / `reset` / `image` / `file` のとき、取っ手に `value` を書くと例外になる(読むことはできる)。これらの `value` は属性に映るか、書けない。JSX の属性に書き、変わる値は状態から束縛する(`<input type="checkbox" value={state.bind.id} />`)。チェックの状態は `checked` で動かす。
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
-- 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。
+- 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。島(`IslandElement`)を渡すと、外のライブラリに渡すための `HTMLElement` になる(下の「島」)。
 - **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
 ### 島:`Island`
 
@@ -404,11 +404,15 @@ return {
 
 - `<Island />` は `<div data-island>` になる。中身は描かれず、空で始まる。
 - **島の中はランタイムの外。**ランタイムは中を描かず、開発時の見張りも数えない。`use(body)` は取っ手ではなく生の要素を返し、中の要素は何をしてもよい(外のライブラリを `new Editor(el)` で作るなど)。島の外の要素は、これまでどおり書いてはいけない。
+- **外のライブラリに渡すときは `unsafeElement(use(body))`。**`use(body)` の型(`IslandElement`)は HTML の書き込みの口を外してあるので、`Element` / `HTMLElement` を受け取る API(`new EditorView({ parent })`、地図、`mount` の置き先)にはそのまま渡せない。`unsafeElement` で `HTMLElement` にして渡す。型の守りはそこで終わり、中で何を書くかはライブラリが受け持つ。ライブラリは `connect` で作り、`signal` の中断で破棄する(`signal.addEventListener("abort", () => view.destroy(), { once: true })`)。例は `examples/code-editor`(CodeMirror 6)。
+- **ライブラリ → 状態は結果だけ、状態 → ライブラリは `subscribe` で。**本文そのものはライブラリが持ち、状態には読んだ結果(文字数、カーソルの位置、見出し)と確定した値(保存した本文)を入れる。状態からライブラリへ戻すもの(本文の入れ直し、読み取り専用、命令)は、それだけを `defineDerived` で取り出して `subscribe` し、前の値と違うときだけライブラリに渡す。結果を入れるアクションがこの派生を変えない形にしておけば、往復しない。外から本文を入れ直すときは、本文を比べる代わりに番号(`revision`)を増やす。
+- **外からライブラリに命令を送る(書式バー → アクティブなエディタ)には、命令を状態に置く。**`{ seq, target, name }` をアクションで書き、エディタは `subscribe` で `seq` が変わって `target` が自分のときだけ実行する。
 - 島に書けるのは `ref`(必須)と、束縛でない属性(`class`、`contenteditable`、`aria-*` など)だけ。束縛、イベント、`focus`、子要素は書けない(型エラーか描画エラー)。島そのものの属性も外のライブラリが書きうるからである。イベントは `connect` で `el.addEventListener` する。
 - **境界の約束**:中から外へは、イベントを受けて**結果だけ**をアクションで状態に入れる(文字数、書式、確定した中身)。入力中の中身は島が持つ(フォームの値と同じ)。外から中へは、`connect` で `get` と `subscribe` を読んでライブラリに渡す。
 - 島はスタンザや一覧の行の根にはできない(要素で包む)。**条件で出し入れする要素(`<div present={x}>…</div>`)の中にも置けない**(置き直したときに `connect` が動き直さず、空のままになる)。出し入れするときは、島を持つスタンザを条件で置く(`<Editor present={open} />`)。外すと `signal` が切れるので、そこでライブラリを破棄する。
 - 一覧の行の中の島は `use(rows).ref(key, body)` で引く(生の要素)。
 - スタンザの `style` は島の中にも効く(`.body p { … }`)。外のライブラリが持つ大域の CSS は、フォリオか静的な CSS に置く。
+- **外のライブラリが挿す CSS は、スタンザの CSS より強い。**スタンザの CSS はレイヤー `poetic` に入り、ライブラリが実行時に挿す `<style>`(CodeMirror の基本のテーマと `EditorView.theme`)はレイヤーの外にあるので、詳細度に関係なくライブラリが勝つ。スタンザの `style` で決めるのは島そのものの箱(高さ、枠)までにし、中の見た目はライブラリのテーマの仕組みに書く。色は CSS 変数(`var(--text)`、チャネルの変数)で渡せば、ページのテーマに追従する。ライブラリが規則を持たない性質(`letter-spacing` など)だけは、スタンザの CSS も効く。
 - **島への HTML の書き込みは `setTrustedHTML(html: TrustedHTML)` だけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。文字列は `TrustedHTML` に代入できないので、書き込みは型エラーになる。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
 - 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外し、その結果をポリシー(`trustedTypes.createPolicy`)で `TrustedHTML` にして渡す。どの書式を許すかはポリシーが決める(`examples/rich-text`)。
 - 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。サニタイザーが `DOMParser` に渡す文字列も対象になるので、`examples/rich-text` では内部ポリシー `rich-text-parse` を通している。

@@ -35,12 +35,21 @@
 
 リッチテキストの欄(島):
 
-- **外のライブラリはまだ試していない。**`contenteditable` と `execCommand` で作った(依存を増やさないため)。CodeMirror や地図を入れ、大域の CSS と破棄(`signal` で `destroy()`)を確かめる。
+- ~~**外のライブラリはまだ試していない。**~~(CodeMirror 6 は試した。下の「コードエディタ」と log.md「CodeMirror を島に置いた」。地図は未確認)
 - **島の中に部品を埋め込む形。**島の中の要素に `mount()` したスタンザは動くようになった(log.md「分析で見つかった実バグを 3 つ直した」)。外のライブラリが中の DOM を作り直したときに `stop()` する約束と、リッチテキストの中のメンションやカードで実際に書けるかは、まだ試していない。
 - **保存した値を最初の描画の前に入れられない**問題が、ここでも出る。子(編集欄)の `connect` が先に動くので、親が保存した値を入れた後、子は `subscribe` で受けて入れ直している。
 - **`document.execCommand` は非推奨。**書式の操作を自前で書くか、ライブラリに任せる。
 - **派生の値をキャッシュしていない。**描くときと購読者に知らせる前で、2 回計算することがある。
 - **条件で置くスタンザのテンプレートにも値が入る。**ビルド時の値がテンプレートに残る。
+
+コードエディタ(CodeMirror 6 を島に置いた。`examples/code-editor`、log.md「CodeMirror を島に置いた」):
+
+- **動いたもの。**島の中に `connect` で `EditorView` を作り、`signal` の中断で `destroy()` する形で、一覧の行を閉じても、`present` で外しても破棄される。見張りは島の中の変化を数えない(打鍵、選択、読み取り専用の切り替え、並べ替えで `violations` は空)。CodeMirror が挿す `<style>` は `<head>` に入るので、これも見張りの外。状態 → エディタ(`revision`、`readOnly`、命令)と、エディタ → 状態(結果だけを `report`)の往復はループしない。`updateListener` は CodeMirror の更新が終わった後に呼ばれるので、そこから状態を経てエディタへ `dispatch` が戻っても例外にならない(`ViewPlugin.update` や `StateField` の中からアクションを呼ぶと、戻りの `dispatch` が「更新の最中」の例外になるはずなので、そこでは呼ばない)。`require-trusted-types-for 'script'` の下でも動いた(`@codemirror/state` / `view` / `commands` の範囲。検索や補完のパネルは試していない)。
+- **直したもの。**島の要素を `parent` や `mount` の置き先に渡すと型エラーになっていた(`unsafeElement(island)` を足した)。`moveBefore` で行を動かすと、フォーカスは残るが文書の選択範囲が親の位置に寄り、次の打鍵がエディタの先頭に入っていた(動かす前の選択を戻すようにした。`moveBefore` のない環境ではフォーカスも戻す)。スタンザの props に `active` という名前を使えなかった(昔の `active` の名残の検査を外した)。
+- **CSS は外のライブラリが勝つ。**スタンザの CSS はレイヤー `poetic` の中、CodeMirror の基本のテーマと `EditorView.theme` はレイヤーの外の `<style>` なので、CodeMirror が規則を持つ性質(書体、行の高さ、余白の色、キャレットの色)はスタンザの CSS では変わらない(`!important` の規則もある)。規則のない性質(`letter-spacing`)は効く。RULES.md 8 章に「中の見た目はライブラリのテーマに書き、色は CSS 変数で渡す」と書いた。導入先の CSS が勝つ W9 の方針とは向きが同じ(レイヤーの外が勝つ)なので、Poetic 側で変えることはない。CSP の `style-src` を絞る配信では、CodeMirror に `EditorView.cspNonce` を渡す必要がある(スタンザのシートは `adoptedStyleSheets` なので要らない)。
+- **W35 宣言したイベントが、島の中で処理済みのイベントにも動く。**CodeMirror は Enter や Ctrl/⌘+S を処理して `preventDefault` するが、島の祖先に宣言した `onKeyDown` は、委譲(`document` の泡立ち)で同じイベントを受けて動く。宣言したイベントの操作はイベントを受け取らない(W4)ので、処理済みかを見分けられない。`onFocusIn` のように、島の中から泡立ってくることが役に立つイベントもある(アクティブなエディタの切り替えに使った)。案:(a)島の中で起きて `defaultPrevented` のイベントは、宣言したイベントに配らない。(b)全体で `defaultPrevented` を飛ばす(`connect` で `submit` を止めてから `onSubmit` を動かす形が壊れるので、たぶん採らない)。(c)今のまま、島の祖先にキーのイベントを宣言しないと RULES に書く。W4 と一緒に決める。(S)
+- **W36 状態から島へ命令を送る経路が、命令を状態に置く形しかない。**書式バーの「太字」やアウトラインの「この行へ」は、アクティブなエディタの選択に対する命令で、状態の写しではない。いまは `{ seq, target, name }` を状態に書き、各エディタが `subscribe` して自分宛てのときだけ実行する。動くが、命令が状態に残り続ける、全エディタの props が変わる、引数を足すたびにモデルの型が増える。Poem の書式バーと校正(指摘の箇所へ飛ぶ、置き換える)はみなこの形になる。案:(a)このままを書き方として RULES に置く(済)。(b)フォリオのストアのアクションを、外の関数で提供する(`store.from(外の値, { bold: () => active?.bold() })`)。エディタは `connect` で自分を登録し、`signal` で外す。状態には載らないが、`defineState` のアクションと外の関数を 1 つのストアに混ぜられない。(c)島の持ち主に向けた命令の仕組み(`defineCommand`)を足す。Poem で書式バーを移すときに決める。(M)
+- **その他の気づき。**`EditorView.editable.of(false)` で読み取り専用にすると、中が `contenteditable="false"` になってフォーカスを受けず、`focusin` でアクティブを切り替えられない。`EditorState.readOnly` だけにする。島には `focus={…}` を書けないので、分割した直後の新しいエディタにフォーカスを移すには `connect` で `view.focus()` を呼ぶ(例ではしていない)。名前付きでない定数の引数は `.with("bold")` と書けず、`.with({ name: "bold" })` にした(A3)。
 
 ---
 

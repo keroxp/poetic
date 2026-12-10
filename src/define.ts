@@ -498,6 +498,12 @@ export interface ConnectTools {
    * 書くと、開発中はランタイムが「描き直し以外で DOM が変わった」と知らせる
    */
   unsafeElement(handle: ElementHandle): HTMLElement;
+  /**
+   * 島の生の要素を、HTMLElement を受け取る外のライブラリ(`new EditorView({ parent })`、地図など)に渡す出口。
+   * IslandElement の型の守り(HTML の書き込みは setTrustedHTML だけ)はここで終わり、中で何を書くかはライブラリが受け持つ。
+   * 島の中なので、書いても開発中の見張りは数えない
+   */
+  unsafeElement(island: IslandElement): HTMLElement;
 }
 
 

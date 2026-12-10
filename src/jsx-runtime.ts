@@ -87,7 +87,6 @@ export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown
   }
   if (typeof type === "function") {
     if ("ref" in rest) throw new Error("スタンザには ref を付けられません。ref は要素または Island に付けます");
-    if ("active" in rest) throw new Error("active はなくなりました。DOM ごと出し入れするときは present={束縛} と書きます");
     return applyPresent({ kind: "place", stanza: type as typeof type & PlaceNode["stanza"], props: rest, children: flatten(children) }, present);
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
