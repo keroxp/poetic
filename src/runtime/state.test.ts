@@ -3,7 +3,7 @@
 
 import { captureErrors, click, flush, host, input, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { stanza, html, type Props } from "../index.ts";
+import { stanza, html, type Props, defineState, defineRef } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -12,8 +12,8 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 test("同じ参照を返すアクションは、描き直しも subscribe の通知もしない", () => {
   const errors = captureErrors();
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { noop: st => st, inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { noop: st => st, inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -46,8 +46,8 @@ test("同じ参照を返すアクションは、描き直しも subscribe の通
 
 test("同じ値の新しいオブジェクトを返したら、描き直して通知する(参照で比べる)", () => {
   let calls = 0;
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { again: st => ({ ...st }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { again: st => ({ ...st }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -63,18 +63,18 @@ test("同じ値の新しいオブジェクトを返したら、描き直して�
   assert.equal(text(place, "output"), "0");
 });
 
-test("useState に初期値だけ渡すと例外になる", () => {
-  const Bad = stanza(({ useState }) => {
-    (useState as never as (v: object) => void)({ n: 0 });
+test("defineState に初期値だけ渡すと例外になる", () => {
+  const Bad = stanza(() => {
+    (defineState as never as (v: object) => void)({ n: 0 });
     return { view: html(jsx("div", {})) };
   });
-  assert.throws(() => mount(Bad, host()), /useState には初期値とアクションを渡します/);
+  assert.throws(() => mount(Bad, host()), /defineState には初期値とアクションを渡します/);
 });
 
 test("connect の use(state).get() は今の値を返し、読むだけで set はない", () => {
   let api!: { get(): { n: number }; subscribe: unknown };
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 7 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 7 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("button", { onClick: actions.inc, children: "+" })),
       connect: ({ use }) => { api = use(state); },
@@ -92,8 +92,8 @@ test("connect の use(state).get() は今の値を返し、読むだけで set �
 
 test("subscribe は登録時には呼ばれず、描き終えてから最後の値で呼ばれる", () => {
   const log: string[] = [];
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -114,8 +114,8 @@ test("subscribe は登録時には呼ばれず、描き終えてから最後の�
 
 test("subscribe の中でアクションを呼んで状態を変えると、入れ子で通知され、DOM は最後の値に揃う", () => {
   const log: number[] = [];
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -139,8 +139,8 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
   const log: string[] = [];
   let ctl!: AbortController;
   let off!: () => void;
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("button", { onClick: actions.inc, children: "+" })),
       connect: ({ use }) => {
@@ -164,8 +164,8 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
 
 test("connect から use(actions) でアクションを呼ぶと、DOM が同期で変わる", () => {
   const seen: Array<[string | null, number]> = [];
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { add: (st, by: number) => ({ n: st.n + by }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { add: (st, by: number) => ({ n: st.n + by }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -191,8 +191,8 @@ test("connect から use(actions) でアクションを呼ぶと、DOM が同期
 
 test("1 つのイベントでアクションを何度呼んでも、毎回 DOM は揃う", () => {
   const seen: string[] = [];
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -212,10 +212,10 @@ test("1 つのイベントでアクションを何度呼んでも、毎回 DOM �
   assert.deepEqual(seen, ["1", "2", "3"]);
 });
 
-test("useState を 2 つ書いて同じ名前のアクションがあっても、それぞれ自分の状態を変える(W23)", () => {
-  const S = stanza(({ useState }) => {
-    const [a, actionsA] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    const [b, actionsB] = useState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
+test("defineState を 2 つ書いて同じ名前のアクションがあっても、それぞれ自分の状態を変える(W23)", () => {
+  const S = stanza(() => {
+    const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
       jsx("i", { children: a.bind.n }),
       jsx("b", { children: b.bind.n }),
@@ -233,9 +233,9 @@ test("useState を 2 つ書いて同じ名前のアクションがあっても�
 });
 
 test("同じ名前のアクションは connect の use(actions) でも、それぞれ自分の状態につながる(W23)", () => {
-  const S = stanza(({ useState }) => {
-    const [a, actionsA] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    const [b, actionsB] = useState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
+  const S = stanza(() => {
+    const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return {
       view: html(jsx("div", { children: [jsx("i", { children: a.bind.n }), jsx("b", { children: b.bind.n })] })),
       connect: ({ use }) => { use(actionsB).inc(); use(actionsA).inc(); use(actionsA).inc(); },
@@ -248,9 +248,9 @@ test("同じ名前のアクションは connect の use(actions) でも、それ
 
 test("2 つの状態の購読は、変わった方だけ通知される", () => {
   const log: string[] = [];
-  const S = stanza(({ useState }) => {
-    const [a, actionsA] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    const [b] = useState({ m: 0 }, { noop: st => st });
+  const S = stanza(() => {
+    const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [b] = defineState({ m: 0 }, { noop: st => st });
     return {
       view: html(jsx("button", { onClick: actionsA.inc, children: "a" })),
       connect: ({ use, signal }) => {
@@ -266,8 +266,8 @@ test("2 つの状態の購読は、変わった方だけ通知される", () => 
 });
 
 test("同じスタンザの別のインスタンスは、状態を共有しない", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
       jsx("button", { onClick: actions.inc, children: "+" }),
@@ -285,8 +285,8 @@ test("同じスタンザの別のインスタンスは、状態を共有しな�
 test("初期値は定義の中の元オブジェクトと切り離され、インスタンスごとに初期値から始まる", () => {
   const initial = { list: [1] };
   let got!: { list: number[] };
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState(initial, { push: st => ({ list: [...st.list, st.list.length + 1] }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState(initial, { push: st => ({ list: [...st.list, st.list.length + 1] }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.list }),
@@ -310,8 +310,8 @@ test("初期値は定義の中の元オブジェクトと切り離され、イ�
 test("止めた後のアクションは DOM にも購読にも影響しない", () => {
   let calls = 0;
   let api!: { inc(): void };
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
       connect: ({ use }) => {
@@ -330,9 +330,9 @@ test("止めた後のアクションは DOM にも購読にも影響しない", 
 });
 
 test("input の値を state に入れる:connect で input イベントから操作を呼ぶと束縛に反映される", async () => {
-  const S = stanza(({ useState, useRef }) => {
-    const [state, actions] = useState({ text: "" }, { set: (_, text: string) => ({ text }) });
-    const field = useRef("input");
+  const S = stanza(() => {
+    const [state, actions] = defineState({ text: "" }, { set: (_, text: string) => ({ text }) });
+    const field = defineRef("input");
     return {
       view: html(jsx("div", { children: [jsx("input", { ref: field }), jsx("output", { children: state.bind.text })] })),
       connect: ({ use, signal, unsafeElement }) => {
@@ -348,12 +348,12 @@ test("input の値を state に入れる:connect で input イベントから操
 });
 
 test("同じ名前のアクションを props で子に渡しても、それぞれ元の状態につながる(W23)", () => {
-  const Btn = stanza((_, props: Props<{ bump: () => void }>) => ({
+  const Btn = stanza((props: Props<{ bump: () => void }>) => ({
     view: html(jsx("button", { onClick: props.bump, children: "b" })),
   }));
-  const S = stanza(({ useState }) => {
-    const [a, actionsA] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    const [b, actionsB] = useState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
+  const S = stanza(() => {
+    const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [b, actionsB] = defineState({ n: 100 }, { inc: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
       jsx("i", { children: a.bind.n }),
       jsx("u", { children: b.bind.n }),

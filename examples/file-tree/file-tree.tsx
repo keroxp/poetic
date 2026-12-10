@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, defineState, defineDerived, defineEach } from "poetic";
 import * as model from "./tree.model.ts";
 
 interface NodeProps {
@@ -10,10 +10,10 @@ interface NodeProps {
  * ツリーの 1 項目。自分の子の一覧に、自分自身を置く(再帰)。
  * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと置かない(`<ul present={state.bind.open}>…</ul>`)。
  */
-export const TreeNode = stanza(({ useState, useEach }, props: Props<NodeProps>) => {
+export const TreeNode = stanza((props: Props<NodeProps>) => {
   const item = props.bind.item;
-  const [state, actions] = useState({ open: false }, { toggle: s => ({ open: !s.open }) });
-  const children = useEach(props, p => p.item.children, child => child.path);
+  const [state, actions] = defineState({ open: false }, { toggle: s => ({ open: !s.open }) });
+  const children = defineEach(props, p => p.item.children, child => child.path);
 
   return {
     view: html(
@@ -43,10 +43,10 @@ export const TreeNode = stanza(({ useState, useEach }, props: Props<NodeProps>) 
 });
 
 /** ファイルツリー。木のデータと選択はここに置き、項目には行の項目として渡す。 */
-export const FileTree = stanza(({ useState, useEach, useDerive }) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, model.view);
-  const top = useEach(state, model.tree, item => item.path);
+export const FileTree = stanza(() => {
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, model.view);
+  const top = defineEach(state, model.tree, item => item.path);
 
   return {
     view: html(

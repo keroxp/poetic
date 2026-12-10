@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs.model.ts";
 
@@ -14,8 +14,8 @@ interface DocNeeds {
 }
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
-export const DocView = stanza(({ useRef }, props: Props<DocNeeds>) => {
-  const area = useRef("textarea");
+export const DocView = stanza((props: Props<DocNeeds>) => {
+  const area = defineRef("textarea");
 
   return {
     view: html(
@@ -50,7 +50,7 @@ interface ImageNeeds {
 }
 
 /** 画像。拡大状態は親が持つ。画像を置いている間だけ z キーを受け取る。 */
-export const ImageView = stanza((_, props: Props<ImageNeeds>) => {
+export const ImageView = stanza((props: Props<ImageNeeds>) => {
   return {
     view: html(
       <figure class="image" data-zoomed={props.bind.zoomed}>
@@ -84,7 +84,7 @@ interface FontProps {
 }
 
 /** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = stanza((_, props: Props<FontProps>) => {
+export const SettingsView = stanza((props: Props<FontProps>) => {
   return {
     view: html(
       <div class="settings">
@@ -109,7 +109,7 @@ interface BodyProps extends model.TabView, FontProps {
 }
 
 /** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
-export const TabBody = stanza((_, props: Props<BodyProps>) => {
+export const TabBody = stanza((props: Props<BodyProps>) => {
   return {
     view: html(
       <div class="body">
@@ -128,11 +128,11 @@ export const TabBody = stanza((_, props: Props<BodyProps>) => {
 
 // ---- 全体 ----
 
-export const Workspace = stanza(({ useState, useEach, useDerive }, props: Props<FontProps>) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, model.view);
-  const strip = useEach(state, model.tabs, tab => tab.id);
-  const bodies = useEach(state, model.tabs, tab => tab.id);
+export const Workspace = stanza((props: Props<FontProps>) => {
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, model.view);
+  const strip = defineEach(state, model.tabs, tab => tab.id);
+  const bodies = defineEach(state, model.tabs, tab => tab.id);
 
   return {
     view: html(

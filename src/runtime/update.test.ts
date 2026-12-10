@@ -3,7 +3,7 @@
 
 import { captureErrors, click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { stanza, html, type Props } from "../index.ts";
+import { stanza, html, type Props, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -24,13 +24,13 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 /** 描き直しの最中に、行の子の connect が親の操作を呼ぶスタンザ。行のキーが n なので、n が変わるたびに子が作り直される。armed を true にしてから押すと、limit 回まで呼び続ける */
 function pingPong(limit: number) {
   const log = { armed: false, flips: 0 };
-  const Kid = stanza((_, props: Props<{ next: () => void }>) => ({
+  const Kid = stanza((props: Props<{ next: () => void }>) => ({
     view: html(jsx("b", { children: "k" })),
     connect: ({ use }) => { if (log.armed && ++log.flips <= limit) use(props).next(); },
   }));
-  const S = stanza(({ useState, useEach }) => {
-    const [state, actions] = useState({ n: 0 }, { next: st => ({ n: st.n + 1 }) });
-    const rows = useEach(state, st => [{ id: String(st.n) }], r => r.id);
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { next: st => ({ n: st.n + 1 }) });
+    const rows = defineEach(state, st => [{ id: String(st.n) }], r => r.id);
     return { view: html(jsx("div", { children: [
       jsx("i", { children: state.bind.n }),
       jsx("button", { onClick: actions.next, children: "x" }),
@@ -41,8 +41,8 @@ function pingPong(limit: number) {
 }
 
 test("subscribe の中で状態を有限回変え続けても、最後の値まで DOM が揃う", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
@@ -74,13 +74,13 @@ test("描き直しの最中に状態が変わったら、終わってからも�
 test("描き直しの最中に何度も変わっても、subscribe は描き終えてから最後の値で 1 回だけ呼ばれる", () => {
   const seen: string[] = [];
   const log = { armed: false, flips: 0 };
-  const Kid = stanza((_, props: Props<{ next: () => void }>) => ({
+  const Kid = stanza((props: Props<{ next: () => void }>) => ({
     view: html(jsx("b", { children: "k" })),
     connect: ({ use }) => { if (log.armed && ++log.flips <= 3) use(props).next(); },
   }));
-  const S = stanza(({ useState, useEach }) => {
-    const [state, actions] = useState({ n: 0 }, { next: st => ({ n: st.n + 1 }) });
-    const rows = useEach(state, st => [{ id: String(st.n) }], r => r.id);
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { next: st => ({ n: st.n + 1 }) });
+    const rows = defineEach(state, st => [{ id: String(st.n) }], r => r.id);
     return {
       view: html(jsx("div", { children: [
         jsx("i", { children: state.bind.n }),
@@ -112,8 +112,8 @@ test("描き直しの中で状態が変わり続けると、「変わり続け�
 });
 
 test("subscribe の中で状態を変え続けると、「変わり続けています」の例外になる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
       connect: ({ use, signal }) => { use(state).subscribe(() => use(actions).inc(), { signal }); },

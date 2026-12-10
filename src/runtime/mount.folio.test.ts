@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { bool, createChannel, createRoot, createStore, css, folio, html, Island, stanza, type Props } from "../index.ts";
+import { bool, createChannel, createRoot, createStore, css, folio, html, Island, stanza, type Props, defineRef, defineStore } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -12,15 +12,15 @@ const docStore = createStore<Doc, { rename(title: string): void; save(): void }>
 const panel = createChannel("fm", { open: bool({ default: false }) });
 
 /** ストアを読み、操作するスタンザ */
-const Title = stanza(({ useStore }) => {
-  const doc = useStore(docStore);
+const Title = stanza(() => {
+  const doc = defineStore(docStore);
   return { view: html(jsx("div", { children: [
     jsx("output", { children: doc.bind.title }),
     jsx("button", { onClick: doc.actions.save, children: "save" }),
   ] })) };
 });
 /** props を受け取るスタンザ */
-const Label = stanza((_tools, props: Props<{ text: string }>) => ({ view: html(jsx("p", { class: "label", children: props.bind.text })) }));
+const Label = stanza((props: Props<{ text: string }>) => ({ view: html(jsx("p", { class: "label", children: props.bind.text })) }));
 
 /** 外の値を docStore として提供し、外の値 open をチャネルに写す、view のないフォリオ */
 const outside = () => {
@@ -76,8 +76,8 @@ test("フォリオを stop すると、handle.mount で置いたものも止ま�
   const place = host();
   app.mount(Title, place);
   let renders = 0;
-  const Watch = stanza(({ useStore }) => {
-    const d = useStore(docStore);
+  const Watch = stanza(() => {
+    const d = defineStore(docStore);
     return { view: html(jsx("i", { children: d.bind.title })), connect: ({ use, signal }) => { use(d).subscribe(() => renders++, { signal }); } };
   });
   const other = host();
@@ -125,8 +125,8 @@ test("置き先の検査:スタンザが描いた要素の中は例外、島の�
   const { App } = outside();
   const app = track(createRoot(App));
   let island: Element | undefined;
-  const Host = stanza(({ useRef }) => {
-    const body = useRef(Island);
+  const Host = stanza(() => {
+    const body = defineRef(Island);
     return { view: html(jsx("div", { children: [jsx("span", { class: "drawn" }), jsx(Island, { ref: body })] })), connect: ({ use }) => { island = use(body) as unknown as Element; } };
   });
   const hostMounted = app.mount(Host, host());

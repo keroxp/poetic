@@ -36,7 +36,7 @@ export interface Instance {
   derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
   /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
-  /** useStore したストアの実体(番号は def.stores と同じ) */
+  /** defineStore したストアの実体(番号は def.stores と同じ) */
   stores: StoreEntry[];
   stop(): void;
 }

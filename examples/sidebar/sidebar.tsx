@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, defineRef } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {
@@ -10,9 +10,9 @@ interface SidebarProps {
 }
 
 /** サイドバー本体と、幅を変えるつまみ。 */
-export const Sidebar = stanza(({ useRef }, props: Props<SidebarProps>) => {
-  const sidebar = useRef("aside");
-  const resizer = useRef("div");
+export const Sidebar = stanza((props: Props<SidebarProps>) => {
+  const sidebar = defineRef("aside");
+  const resizer = defineRef("div");
 
   return {
     view: html(
@@ -83,7 +83,7 @@ export const Sidebar = stanza(({ useRef }, props: Props<SidebarProps>) => {
 });
 
 /** 本文の上の操作ボタン。 */
-export const Toolbar = stanza((_, props: Props<{
+export const Toolbar = stanza((props: Props<{
   open: boolean;
   toggle: () => void;
   reset: () => void;

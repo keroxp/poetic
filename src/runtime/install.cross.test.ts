@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -36,7 +36,7 @@ import assert from "node:assert/strict";
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 

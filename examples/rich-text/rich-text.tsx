@@ -1,4 +1,4 @@
-import { stanza, html, Island, type IslandElement, css, type Props } from "poetic";
+import { stanza, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
@@ -36,16 +36,16 @@ const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = stanza(({ useState, useRef, useDerive }, props: Props<{ body: string; commit: (body: string) => void }>) => {
-  const [state, actions] = useState(model.editorInitial, model.editorActions);
-  const view = useDerive(state, model.editorView);
-  const saved = useDerive(props, d => ({ body: d.body }));
-  const bold = useRef("button");
-  const italic = useRef("button");
-  const list = useRef("button");
-  const save = useRef("button");
-  const revert = useRef("button");
-  const body = useRef(Island);
+export const Editor = stanza((props: Props<{ body: string; commit: (body: string) => void }>) => {
+  const [state, actions] = defineState(model.editorInitial, model.editorActions);
+  const view = defineDerived(state, model.editorView);
+  const saved = defineDerived(props, d => ({ body: d.body }));
+  const bold = defineRef("button");
+  const italic = defineRef("button");
+  const list = defineRef("button");
+  const save = defineRef("button");
+  const revert = defineRef("button");
+  const body = defineRef(Island);
 
   return {
     view: html(
@@ -127,9 +127,9 @@ export const Editor = stanza(({ useState, useRef, useDerive }, props: Props<{ bo
 });
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = stanza(({ useRef, useDerive }, props: Props<{ body: string }>) => {
-  const view = useDerive(props, d => ({ body: d.body }));
-  const out = useRef(Island);
+export const Preview = stanza((props: Props<{ body: string }>) => {
+  const view = defineDerived(props, d => ({ body: d.body }));
+  const out = defineRef(Island);
 
   return {
     view: html(
@@ -150,9 +150,9 @@ export const Preview = stanza(({ useRef, useDerive }, props: Props<{ body: strin
 });
 
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
-export const Note = stanza(({ useState, useDerive }) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
+export const Note = stanza(() => {
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
 
   return {
     view: html(

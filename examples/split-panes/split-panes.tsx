@@ -1,23 +1,23 @@
-import { stanza, html, css } from "poetic";
+import { stanza, html, css, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import * as model from "./panes.model.ts";
 
 /**
  * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は data-* から CSS が決める。
  * 分割の箱を作らないので、木を変えてもペインの要素は DOM の中で動かない(入力中の文字・カーソル・スクロールが残る)。
  */
-export const SplitPanes = stanza(({ useState, useRef, useEach, useDerive }) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, st => ({ tree: model.describe(st) }));
+export const SplitPanes = stanza(() => {
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, st => ({ tree: model.describe(st) }));
   // 学習用の表示:ペインの要素を作った回数と、既存の要素を DOM から外して付け直した回数
-  const [stats, count] = useState(
+  const [stats, count] = defineState(
     { created: model.panes(model.initial).length, detached: 0 },
     { add: (st, created: number, detached: number) => ({ created: st.created + created, detached: st.detached + detached }) },
   );
-  const area = useRef("div");
-  const paneLayer = useRef("div");
-  const dividerLayer = useRef("div");
-  const panes = useEach(state, model.panes, pane => pane.id);
-  const dividers = useEach(state, model.dividers, divider => divider.id);
+  const area = defineRef("div");
+  const paneLayer = defineRef("div");
+  const dividerLayer = defineRef("div");
+  const panes = defineEach(state, model.panes, pane => pane.id);
+  const dividers = defineEach(state, model.dividers, divider => divider.id);
 
   return {
     view: html(

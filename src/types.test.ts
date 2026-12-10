@@ -25,7 +25,7 @@ test("JSX の属性:React の名前(className、htmlFor、小文字の on*、key
     const c: Div = { onclick: "alert(1)" };
     // @ts-expect-error 小文字の on* は ActionRef でも書けない
     const d: Div = { onclick: actions.go };
-    // @ts-expect-error key は書けない(一覧のキーは useEach で決める)
+    // @ts-expect-error key は書けない(一覧のキーは defineEach で決める)
     const e: Div = { key: "a" };
     // @ts-expect-error 知らないタグでも同じ
     const f: Custom = { className: "a" };
@@ -37,8 +37,8 @@ test("mount:必須の props は省けない。必須の欄がなければ省け�
   void (() => {
     const place = null as unknown as Element;
     const NoProps = stanza(() => ({ view: html(null) }));
-    const Optional = stanza<{ label?: string }>((_, _props) => ({ view: html(null) }));
-    const Required = stanza<{ label: string; count?: number }>((_, _props) => ({ view: html(null) }));
+    const Optional = stanza<{ label?: string }>((_props) => ({ view: html(null) }));
+    const Required = stanza<{ label: string; count?: number }>((_props) => ({ view: html(null) }));
 
     mount(NoProps, place);
     mount(NoProps, place, {});

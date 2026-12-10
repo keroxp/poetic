@@ -3,7 +3,7 @@
 
 import { assertDev, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -27,8 +27,8 @@ const idOf = (m: { element: Element }): string => m.element.getAttribute("data-s
 // ---- 取っ手で value を書けない input(RULES.md 8 章) ----
 
 test("renders:スタンザごとに、最初の描画と、状態が変わるたびの描き直しを数える", async () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("button", { onClick: actions.inc, children: state.bind.n })) };
   });
   const mounted = track(mount(S, host()));
@@ -42,8 +42,8 @@ test("renders:スタンザごとに、最初の描画と、状態が変わるた
 });
 
 test("renders:同じ値への再設定(同じ参照を返すアクション)は描き直さず、数も増えない", async () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { keep: st => st });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { keep: st => st });
     return { view: html(jsx("button", { onClick: actions.keep, children: state.bind.n })) };
   });
   const mounted = track(mount(S, host()));
@@ -54,10 +54,10 @@ test("renders:同じ値への再設定(同じ参照を返すアクション)は�
 });
 
 test("renders:親が描き直しても、束縛の値が変わらない子は描き直さない", () => {
-  const Child = stanza((_, props: import("../index.ts").Props<{ label: string }>) => ({ view: html(jsx("i", { children: props.bind.label })) }));
+  const Child = stanza((props: import("../index.ts").Props<{ label: string }>) => ({ view: html(jsx("i", { children: props.bind.label })) }));
   let childId = "";
-  const Parent = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0, label: "L" }, { inc: st => ({ ...st, n: st.n + 1 }) });
+  const Parent = stanza(() => {
+    const [state, actions] = defineState({ n: 0, label: "L" }, { inc: st => ({ ...st, n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("button", { onClick: actions.inc, children: state.bind.n }), jsx(Child, { label: state.bind.label })] })),
     };
@@ -74,7 +74,7 @@ test("renders:親が描き直しても、束縛の値が変わらない子は描
 });
 
 test("renders:LiveValue の props が変わると、mount したスタンザが描き直され、数が増える", () => {
-  const S = stanza((_, props: import("../index.ts").Props<{ title: string }>) => ({ view: html(jsx("h1", { children: props.bind.title })) }));
+  const S = stanza((props: import("../index.ts").Props<{ title: string }>) => ({ view: html(jsx("h1", { children: props.bind.title })) }));
   const title = live("A");
   const mounted = track(mount(S, host(), { props: { title } }));
   assertDev();

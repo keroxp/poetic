@@ -6,14 +6,14 @@ export const App = folio(() => {
     view: html(
       <body>
         <header class="sample-header">
-          <h1>アニメーションの名前:useName</h1>
-          <p>@keyframes と @property は @scope の中でも大域。名前は useName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
+          <h1>アニメーションの名前:defineName</h1>
+          <p>@keyframes と @property は @scope の中でも大域。名前は defineName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Spinner />
           <Pulse />
           <p class="log">
-            どちらも useName("spin") で名前を得ています。返る名前が違う(spin-N)ので、別々の @keyframes になります。<br />
+            どちらも defineName("spin") で名前を得ています。返る名前が違う(spin-N)ので、別々の @keyframes になります。<br />
             スタンザの style に @keyframes spin と直書きするとビルドエラーです。全体で 1 つのものは、ページの style に直書きできます(この見出しの出現)。
           </p>
         </main>

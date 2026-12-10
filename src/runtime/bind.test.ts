@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { stanza, html } from "../index.ts";
+import { stanza, html, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
 test("アクションが新しい状態を返すと、テキストの束縛が同期で変わる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
       jsx("button", { onClick: actions.inc, children: "+" }),
@@ -26,8 +26,8 @@ test("アクションが新しい状態を返すと、テキストの束縛が�
 });
 
 test("文字列・数値・真偽値の束縛が、テキストに文字列として出る", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ s: "a", n: 0, b: false }, { go: () => ({ s: "文字", n: 42, b: true }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ s: "a", n: 0, b: false }, { go: () => ({ s: "文字", n: 42, b: true }) });
     return { view: html(jsx("div", { children: [
       jsx("i", { children: state.bind.s }),
       jsx("b", { children: state.bind.n }),
@@ -43,8 +43,8 @@ test("文字列・数値・真偽値の束縛が、テキストに文字列と�
 });
 
 test("null / undefined をテキストに束縛すると空になる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ v: "x" as string | null | undefined }, {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ v: "x" as string | null | undefined }, {
       none: () => ({ v: null }), undef: () => ({ v: undefined }), set: () => ({ v: "y" }),
     });
     return { view: html(jsx("div", { children: [
@@ -66,8 +66,8 @@ test("null / undefined をテキストに束縛すると空になる", () => {
 });
 
 test("属性の束縛:値が変わると属性が書き換わる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ title: "one", tab: 1 }, { next: () => ({ title: "two", tab: 2 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ title: "one", tab: 1 }, { next: () => ({ title: "two", tab: 2 }) });
     return { view: html(jsx("div", { children: jsx("button", { title: state.bind.title, tabindex: state.bind.tab, onClick: actions.next, children: "x" }) })) };
   });
   const place = host();
@@ -81,8 +81,8 @@ test("属性の束縛:値が変わると属性が書き換わる", () => {
 });
 
 test("真偽値属性:true で空の属性が付き、false で外れる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ off: false }, { toggle: st => ({ off: !st.off }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ off: false }, { toggle: st => ({ off: !st.off }) });
     return { view: html(jsx("div", { children: [
       jsx("input", { id: "i", disabled: state.bind.off }),
       jsx("button", { onClick: actions.toggle, children: "t" }),
@@ -99,8 +99,8 @@ test("真偽値属性:true で空の属性が付き、false で外れる", () =>
 });
 
 test("null / undefined を属性に束縛すると、属性が外れる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ v: "a" as string | null | undefined }, {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ v: "a" as string | null | undefined }, {
       none: () => ({ v: null }), undef: () => ({ v: undefined }), set: () => ({ v: "b" }),
     });
     return { view: html(jsx("div", { children: [
@@ -123,8 +123,8 @@ test("null / undefined を属性に束縛すると、属性が外れる", () => 
 });
 
 test("aria-* と data-* は真偽値を \"true\" / \"false\" の文字列にし、null で外れる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ on: false as boolean | null }, { go: () => ({ on: true }), none: () => ({ on: null }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ on: false as boolean | null }, { go: () => ({ on: true }), none: () => ({ on: null }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "aria-pressed": state.bind.on, "data-active": state.bind.on, children: "p" }),
       jsx("button", { id: "go", onClick: actions.go, children: "g" }),
@@ -145,8 +145,8 @@ test("aria-* と data-* は真偽値を \"true\" / \"false\" の文字列にし�
 });
 
 test("数値の 0 は属性に \"0\" と出る(偽値として外れない)", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 5 }, { zero: () => ({ n: 0 }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 5 }, { zero: () => ({ n: 0 }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "data-n": state.bind.n, children: "p" }),
       jsx("button", { onClick: actions.zero, children: "z" }),
@@ -159,8 +159,8 @@ test("数値の 0 は属性に \"0\" と出る(偽値として外れない)", ()
 });
 
 test("href の束縛は、許可されない URL だと属性が外れる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ url: "/ok" }, { bad: () => ({ url: "javascript:alert(1)" }), good: () => ({ url: "https://example.com/" }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ url: "/ok" }, { bad: () => ({ url: "javascript:alert(1)" }), good: () => ({ url: "https://example.com/" }) });
     return { view: html(jsx("div", { children: [
       jsx("a", { href: state.bind.url, children: "a" }),
       jsx("button", { id: "bad", onClick: actions.bad, children: "b" }),
@@ -178,8 +178,8 @@ test("href の束縛は、許可されない URL だと属性が外れる", () =
 });
 
 test("引数つきのアクションは .with(束縛) で値を渡せる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ n: 1, total: 0 }, { add: (st, by: number) => ({ ...st, total: st.total + by }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 1, total: 0 }, { add: (st, by: number) => ({ ...st, total: st.total + by }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.total }),
       jsx("button", { onClick: actions.add.with(state.bind.n), children: "add" }),
@@ -193,8 +193,8 @@ test("引数つきのアクションは .with(束縛) で値を渡せる", () =>
 });
 
 test(".is(値) の束縛は、一致で true になり、真偽値属性とテキストに使える", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ kind: "doc" as "doc" | "image" }, { toImage: () => ({ kind: "image" as const }), toDoc: () => ({ kind: "doc" as const }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ kind: "doc" as "doc" | "image" }, { toImage: () => ({ kind: "image" as const }), toDoc: () => ({ kind: "doc" as const }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { id: "isdoc", hidden: state.bind.kind.is("image"), "data-doc": state.bind.kind.is("doc"), children: "p" }),
       jsx("button", { id: "img", onClick: actions.toImage, children: "i" }),
@@ -214,8 +214,8 @@ test(".is(値) の束縛は、一致で true になり、真偽値属性とテ�
 });
 
 test(".not() の束縛は真偽を反転し、.not().not() は元に戻る", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { id: "closed", hidden: state.bind.open.not(), children: "p" }),
       jsx("p", { id: "again", hidden: state.bind.open.not().not(), children: "q" }),
@@ -232,16 +232,16 @@ test(".not() の束縛は真偽を反転し、.not().not() は元に戻る", () 
 });
 
 test(".is() の比べた束縛に .is() を重ねると例外になる", () => {
-  const Bad = stanza(({ useState }) => {
-    const [state] = useState({ kind: "a" }, { x: st => st });
+  const Bad = stanza(() => {
+    const [state] = defineState({ kind: "a" }, { x: st => st });
     return { view: html(jsx("div", { hidden: (state.bind.kind.is("a") as never as { is(v: boolean): never }).is(true), children: "x" })) };
   });
   assert.throws(() => mount(Bad, host()), /is\(…\) は束縛そのものに付けます/);
 });
 
 test("入れ子のキー:state.bind.a.bind.b で入れ子の値に束縛できる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ doc: { title: "t0", meta: { pages: 1 } } }, {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ doc: { title: "t0", meta: { pages: 1 } } }, {
       rename: st => ({ doc: { ...st.doc, title: "t1" } }),
       grow: st => ({ doc: { ...st.doc, meta: { pages: st.doc.meta.pages + 1 } } }),
     });
@@ -263,16 +263,16 @@ test("入れ子のキー:state.bind.a.bind.b で入れ子の値に束縛でき�
 });
 
 test("状態にないキーの束縛は、定義のときに例外になる", () => {
-  const Bad = stanza(({ useState }) => {
-    const [state] = useState({ n: 0 }, { x: st => st });
+  const Bad = stanza(() => {
+    const [state] = defineState({ n: 0 }, { x: st => st });
     return { view: html(jsx("div", { children: (state.bind as never as Record<string, never>).nope })) };
   });
   assert.throws(() => mount(Bad, host()), /状態にキー nope はありません/);
 });
 
 test("focus の束縛が false から true になると、その要素へフォーカスが移る", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ on: false }, { on: () => ({ on: true }), off: () => ({ on: false }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ on: false }, { on: () => ({ on: true }), off: () => ({ on: false }) });
     return { view: html(jsx("div", { children: [
       jsx("input", { id: "f", focus: state.bind.on }),
       jsx("button", { id: "on", onClick: actions.on, children: "on" }),
@@ -300,8 +300,8 @@ test("focus の束縛が false から true になると、その要素へフォ�
 });
 
 test("focus の束縛が最初から true でも、最初の描画ではフォーカスを動かさない", () => {
-  const S = stanza(({ useState }) => {
-    const [state] = useState({ on: true }, { x: st => st });
+  const S = stanza(() => {
+    const [state] = defineState({ on: true }, { x: st => st });
     return { view: html(jsx("div", { children: jsx("input", { id: "f", focus: state.bind.on }) })) };
   });
   const place = host();
@@ -310,8 +310,8 @@ test("focus の束縛が最初から true でも、最初の描画ではフォ�
 });
 
 test("すでに中にフォーカスがあれば、focus の束縛でも動かさない", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ on: false }, { on: () => ({ on: true }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ on: false }, { on: () => ({ on: true }) });
     return { view: html(jsx("div", { id: "box", tabindex: -1, focus: state.bind.on, children: [
       jsx("input", { id: "inner" }),
       jsx("button", { onClick: actions.on, children: "on" }),
@@ -327,8 +327,8 @@ test("すでに中にフォーカスがあれば、focus の束縛でも動か�
 });
 
 test("aria-* / data-* の真偽値が、実行時に true から false に戻ると \"false\" になる", () => {
-  const S = stanza(({ useState }) => {
-    const [state, actions] = useState({ on: true }, { off: () => ({ on: false }) });
+  const S = stanza(() => {
+    const [state, actions] = defineState({ on: true }, { off: () => ({ on: false }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "aria-expanded": state.bind.on, "data-open": state.bind.on, children: "p" }),
       jsx("button", { onClick: actions.off, children: "x" }),

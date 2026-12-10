@@ -68,8 +68,8 @@ function flatten(children: unknown): Child[] {
 }
 
 export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown): Child {
-  // key は React の習慣。Poetic では一覧のキーを useEach が決めるので、書いても効かない。黙って捨てずに知らせる
-  if (key !== undefined || "key" in props) throw new Error("key は書けません。一覧の行のキーは useEach(元, 項目の一覧, 項目 => キー) の関数で決めます");
+  // key は React の習慣。Poetic では一覧のキーを defineEach が決めるので、書いても効かない。黙って捨てずに知らせる
+  if (key !== undefined || "key" in props) throw new Error("key は書けません。一覧の行のキーは defineEach(元, 項目の一覧, 項目 => キー) の関数で決めます");
   const { children, present, ...rest } = props;
   if (type === Fragment) {
     if (present !== undefined) throw new Error("Fragment(<>…</>)に present は付けられません。出し入れする要素かスタンザに present を付けます");
@@ -97,7 +97,7 @@ export const jsxs = jsx;
 /** 属性に書ける値。実行時の値(関数、オブジェクト)は書けない。 */
 type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean>;
 
-/** どの要素にも書ける、Poetic の欄。T はタグ名で、ref はタグ名が一致する useRef("T") だけを受け付ける。 */
+/** どの要素にも書ける、Poetic の欄。T はタグ名で、ref はタグ名が一致する defineRef("T") だけを受け付ける。 */
 type PoeticProps<T extends string> = {
   /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
   style?: never;
@@ -132,7 +132,7 @@ type OtherAttributes = {
   className?: never;
   /** React の名前は書けない。for と書く */
   htmlFor?: never;
-  /** 一覧のキーは useEach(元, 項目の一覧, 項目 => キー) で決める。key は書けない */
+  /** 一覧のキーは defineEach(元, 項目の一覧, 項目 => キー) で決める。key は書けない */
   key?: never;
 } & PoeticProps<string>;
 

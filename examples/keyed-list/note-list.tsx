@@ -1,16 +1,16 @@
-import { stanza, html, css } from "poetic";
+import { stanza, html, css, defineState, defineRef, defineEach } from "poetic";
 import * as model from "./notes.model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
-export const NoteList = stanza(({ useState, useRef, useEach }) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const add = useRef("button");
-  const shuffle = useRef("button");
-  const sort = useRef("select");
-  const list = useRef("ul");
-  const main = useRef("button");     // 行の中
-  const rename = useRef("input");    // 行の中
-  const rows = useEach(state, model.rows, row => row.id);
+export const NoteList = stanza(() => {
+  const [state, actions] = defineState(model.initial, model.actions);
+  const add = defineRef("button");
+  const shuffle = defineRef("button");
+  const sort = defineRef("select");
+  const list = defineRef("ul");
+  const main = defineRef("button");     // 行の中
+  const rename = defineRef("input");    // 行の中
+  const rows = defineEach(state, model.rows, row => row.id);
 
   return {
     view: html(

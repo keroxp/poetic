@@ -1,4 +1,4 @@
-// 状態(useState)の実体。set するとその場で描き直し、描き終えてから subscribe の関数を呼ぶ。
+// 状態(defineState)の実体。set するとその場で描き直し、描き終えてから subscribe の関数を呼ぶ。
 
 import type { StateView } from "../define.ts";
 import type { StateCell } from "./context.ts";

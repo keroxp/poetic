@@ -1,15 +1,15 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings.model.ts";
 
 /**
  * タブを開くたびに秒数を 0 から数える。開いた累計は親が持つ。
  */
-export const GeneralPanel = stanza(({ useState }, props: Props<{
+export const GeneralPanel = stanza((props: Props<{
   visits: number;
   visit: () => void;
 }>) => {
-  const [state, actions] = useState({ seconds: 0 }, {
+  const [state, actions] = defineState({ seconds: 0 }, {
     tick: st => ({ seconds: st.seconds + 1 }),
   });
 
@@ -36,10 +36,10 @@ interface AppearanceProps extends model.Appearance {
 }
 
 /** 見た目のパネル。ページが持つ配色と文字サイズを編集する。 */
-export const AppearancePanel = stanza(({ useRef }, props: Props<AppearanceProps>) => {
-  const light = useRef("input");
-  const dark = useRef("input");
-  const size = useRef("input");
+export const AppearancePanel = stanza((props: Props<AppearanceProps>) => {
+  const light = defineRef("input");
+  const dark = defineRef("input");
+  const size = defineRef("input");
 
   return {
     view: html(
@@ -78,9 +78,9 @@ export const AppearancePanel = stanza(({ useRef }, props: Props<AppearanceProps>
  * 文字のプレビュー。<FontPreview present={…} /> で置かれ、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
-export const FontPreview = stanza(({ useState, useDerive }) => {
-  const [state, actions] = useState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
-  const view = useDerive(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
+export const FontPreview = stanza(() => {
+  const [state, actions] = defineState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
+  const view = defineDerived(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
 
   return {
     view: html(
@@ -103,8 +103,8 @@ interface ShortcutRowProps extends model.Shortcut {
 }
 
 /** ショートカットの 1 行。記録中かどうかは自分の状態に持つ。 */
-export const ShortcutRow = stanza(({ useState }, props: Props<ShortcutRowProps>) => {
-  const [state, actions] = useState({ recording: false }, {
+export const ShortcutRow = stanza((props: Props<ShortcutRowProps>) => {
+  const [state, actions] = defineState({ recording: false }, {
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
   });
@@ -148,11 +148,11 @@ export const ShortcutRow = stanza(({ useState }, props: Props<ShortcutRowProps>)
 /**
  * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
  */
-export const ShortcutsPanel = stanza(({ useEach }, props: Props<{
+export const ShortcutsPanel = stanza((props: Props<{
   shortcuts: model.Shortcut[];
   setCombo: ShortcutRowProps["setCombo"];
 }>) => {
-  const rows = useEach(props, p => p.shortcuts, s => s.id);
+  const rows = defineEach(props, p => p.shortcuts, s => s.id);
 
   return {
     view: html(

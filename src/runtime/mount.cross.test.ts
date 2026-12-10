@@ -20,11 +20,11 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- mount の props の型と、実行時の欠け ----
 
-const Labeled = stanza((_, props: Props<{ label: string; go: () => void }>) => ({
+const Labeled = stanza((props: Props<{ label: string; go: () => void }>) => ({
   view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onClick: props.go, children: "go" })] })),
 }));
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -42,7 +42,7 @@ const Labeled = stanza((_, props: Props<{ label: string; go: () => void }>) => (
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 

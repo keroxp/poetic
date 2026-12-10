@@ -3,7 +3,7 @@
 
 import { deferred, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, defineTask } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,15 +18,15 @@ import assert from "node:assert/strict";
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 type TaskView = { get(): { pending: boolean; error: string | null }; run(arg?: unknown): Promise<void> };
 
 function taskStanza(mode: "replace" | "queue") {
   const gates: Array<ReturnType<typeof deferred<string>>> = [];
   const box: { task?: TaskView } = {};
-  const S = stanza(({ useTask }) => {
-    const task = useTask(async () => { const g = deferred<string>(); gates.push(g); return g.promise; }, { mode });
+  const S = stanza(() => {
+    const task = defineTask(async () => { const g = deferred<string>(); gates.push(g); return g.promise; }, { mode });
     return { view: html(jsx("p", { children: task.bind.pending })), connect: ({ use }) => { box.task = use(task); } };
   });
   return { S, gates, box };
@@ -48,7 +48,7 @@ function taskStanza(mode: "replace" | "queue") {
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 

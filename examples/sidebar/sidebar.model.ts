@@ -31,7 +31,7 @@ export function restore(value: unknown): Layout {
   };
 }
 
-/** 状態の遷移。スタンザは useState(initial, actions) で使う。 */
+/** 状態の遷移。スタンザは defineState(initial, actions) で使う。 */
 export const actions = {
   toggle: (state: SidebarState): SidebarState => ({ ...state, layout: { ...state.layout, open: !state.layout.open } }),
   nudge: (state: SidebarState, delta: number): SidebarState => ({ ...state, layout: resize(state.layout, state.layout.width + delta) }),

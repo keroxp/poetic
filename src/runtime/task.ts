@@ -1,11 +1,11 @@
-// useTask の実行(replace / queue / drop)。
+// defineTask の実行(replace / queue / drop)。
 
 import type { Def } from "../define.ts";
 import type { Instance } from "./context.ts";
 import { operation } from "./operation.ts";
 
 /**
- * useTask の実行。状態(TaskStatus)を書き、終わったら done / fail の操作を呼ぶ。
+ * defineTask の実行。状態(TaskStatus)を書き、終わったら done / fail の操作を呼ぶ。
  * replace は前の実行を中断して結果を捨て、queue は前が終わるのを待ち、drop は実行中なら呼び出しを捨てる。
  */
 export function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown) => Promise<void> {

@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, defineState, defineRef, defineDerived } from "poetic";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.tsx";
 import * as model from "./settings.model.ts";
 
@@ -6,13 +6,13 @@ import * as model from "./settings.model.ts";
  * 開いているタブのパネルだけを置き、再表示するときに使う状態は設定側が持つ。
  * 配色と文字の大きさはページから受け取る。
  */
-export const Settings = stanza(({ useState, useRef, useDerive }, props: Props<model.Appearance & {
+export const Settings = stanza((props: Props<model.Appearance & {
   setMode: (mode: model.Mode) => void;
   setFontSize: (size: number) => void;
 }>) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, model.view);
-  const dialog = useRef("dialog");
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, model.view);
+  const dialog = defineRef("dialog");
 
   return {
     view: html(

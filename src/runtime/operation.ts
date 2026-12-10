@@ -11,7 +11,7 @@ export function operation(inst: Instance, target: string): (...args: unknown[]) 
     fn = inst.stores[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
   }
   else {
-    // 自分のアクションは "番号.名前"(useState ごとの番号。名前が同じでも取り違えない)。useTask の実行は "$task番号"
+    // 自分のアクションは "番号.名前"(defineState ごとの番号。名前が同じでも取り違えない)。defineTask の実行は "$task番号"
     const dot = target.indexOf(".");
     fn = dot < 0 ? inst.actions.at(-1)?.[target] : inst.actions[Number(target.slice(0, dot))]?.[target.slice(dot + 1)];
   }

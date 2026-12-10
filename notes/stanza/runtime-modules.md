@@ -27,7 +27,7 @@
 | | `handle.ts` | 島の生の要素と、要素の取っ手 |
 | | `rows-live.ts` | `use(rows)` |
 | | `operation.ts` / `deps.ts` | 操作の名前の解決 / 子に渡す依存と、子の描き直しの判定 |
-| | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `useState` の実体 / ストアの提供の表 / `useTask` / 外の購読の包み |
+| | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `defineState` の実体 / ストアの提供の表 / `defineTask` / 外の購読の包み |
 | 開発時 | `watch.ts` | 見張り(違反と描き直しの数え上げ) |
 | 例外 | `error.ts` | 例外の境界(`guard` / `fail`)と `onError`(W5)。`update` / `start`(`startChild`)/ `state` / `connect` / `events` から呼ぶ |
 | 共有 | `context.ts` | `Instance` などの型と、文書に 1 つの状態 |
@@ -46,7 +46,7 @@
 | `bind.ts` | `bind.test.ts`(19)、`bind.cross.test.ts`(3。SVG の `xlink:href`) |
 | `each.ts` | `each.test.ts`(48)、`each.cross.test.ts`(1) |
 | `when.ts` | `when.test.ts`(36) |
-| `values.ts` | `values.test.ts`(4。useDerive)、`values.cross.test.ts`(1) |
+| `values.ts` | `values.test.ts`(4。defineDerived)、`values.cross.test.ts`(1) |
 | `ownership.ts` | `ownership.test.ts`(8) |
 | `events.ts` | `events.test.ts`(33)、`events.cross.test.ts`(1) |
 | `install.ts` | `install.test.ts`(3)、`install.cross.test.ts`(1) |
