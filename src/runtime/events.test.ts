@@ -759,3 +759,72 @@ test("島の外では、connect が preventDefault したイベントにも宣�
   fire(m.element.querySelector("form")!, "submit");
   assert.equal(out(m.element), "1");
 });
+
+test("島の中に mount したスタンザから来たイベントも、島のライブラリが処理した後に、島の外の宣言へ配る(処理済みなら配らない)", () => {
+  const Inner = stanza(() => ({ view: html(jsx("input", {})) }));
+  let input: Element | undefined;
+  const log: string[] = [];
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { key: st => ({ n: st.n + 1 }) });
+    const body = defineRef(Island);
+    const section = defineRef("section");
+    return {
+      view: html(jsx("section", { ref: section, onKeyDown: actions.key, children: [jsx("output", { children: state.bind.n }), jsx(Island, { ref: body })] })),
+      connect: ({ use, unsafeElement, signal }) => {
+        const editor = unsafeElement(use(body));
+        const widget = document.createElement("div");
+        editor.append(widget);
+        // ライブラリ役:置き場所より上(島の要素)で Enter を処理する
+        editor.addEventListener("keydown", e => { if ((e as KeyboardEvent).key === "Enter") e.preventDefault(); }, { signal });
+        use(section).addEventListener("keydown", () => log.push("connect"), { signal });
+        input = mount(Inner, widget).element;
+      },
+    };
+  });
+  const m = track(mount(S, host()));
+  fire(input!, "keydown", { key: "Enter" });
+  assert.equal(out(m.element), "0");
+  fire(input!, "keydown", { key: "a" });
+  assert.equal(out(m.element), "1");
+  assert.deepEqual(log, ["connect", "connect"]);   // connect のリスナーは、外側の宣言より先に動いている
+});
+
+test("入れ子の根:内側の宣言が配り終えたら外側の根は配らない。泡立たない種類も、いちばん内側の宣言だけ", () => {
+  const Inner = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.hit, onFocus: actions.hit })] })) };
+  });
+  let inner: Element | undefined;
+  const Outer = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    const body = defineRef(Island);
+    return {
+      view: html(jsx("div", { onClick: actions.hit, onFocus: actions.hit, children: [jsx("output", { children: state.bind.n }), jsx(Island, { ref: body })] })),
+      connect: ({ use, unsafeElement }) => { inner = mount(Inner, unsafeElement(use(body))).element; },
+    };
+  });
+  const o = track(mount(Outer, host()));
+  const button = inner!.querySelector("button")!;
+  click(button);
+  fire(button, "focus", { bubbles: false });
+  assert.equal(out(inner!), "2");
+  assert.equal(o.element.querySelector(":scope > output")!.textContent, "0");
+});
+
+test("同じ Event を dispatch し直すと、もう一度配る", () => {
+  const m = track(mount(Count(), host()));
+  const event = new MouseEvent("click", { bubbles: true });
+  const button = m.element.querySelector("button")!;
+  button.dispatchEvent(event);
+  button.dispatchEvent(event);
+  assert.equal(out(m.element), "2");
+});
+
+test("同じ置き場所に 2 つ置いて 1 つ止めても、残った方の宣言は動く", () => {
+  const place = host();
+  const a = mount(Count(), place);
+  const b = track(mount(Count(), place));
+  a.stop();
+  click(b.element.querySelector("button")!);
+  assert.equal(out(b.element), "1");
+});

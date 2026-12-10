@@ -49,7 +49,7 @@
 | `when.ts` | `when.test.ts`(36) |
 | `values.ts` | `values.test.ts`(4。defineDerived)、`values.cross.test.ts`(1) |
 | `ownership.ts` | `ownership.test.ts`(8) |
-| `events.ts` | `events.test.ts`(42)、`events.cross.test.ts`(1) |
+| `events.ts` | `events.test.ts`(46)、`events.cross.test.ts`(1) |
 | `install.ts` | `install.test.ts`(3)、`install.cross.test.ts`(1) |
 | `channel-write.ts` | `channel-write.test.ts`(22) |
 | `connect.ts` | `connect.test.ts`(21) |

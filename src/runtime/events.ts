@@ -15,8 +15,22 @@ const types = new Set<string>();
 /** 委譲の根(フォリオの根、mount した置き場所)。同じ要素に何度置いてもリスナーは 1 組 */
 const roots = new Map<Element, { count: number; attached: Set<string>; controller: AbortController }>();
 
-/** 入れ子の根(フォリオの根の中に mount した置き場所)の、どちらか先に受けた方だけが配る */
-const dispatched = new WeakSet<Event>();
+/**
+ * イベントごとの配り具合。根は入れ子になりうる(フォリオの根の中の置き場所、島の中の置き場所)ので、
+ * 各根は自分が受け持つ宣言(いちばん近い根が自分の要素)だけを配り、残りは外側の根が受けたときに配る。
+ * 外側の宣言は、間にある要素(島の中のライブラリ、connect のリスナー)が動いた後に配られる
+ */
+interface Delivery {
+  /** 受けた根。同じ根が 2 回受けたら、同じ Event を dispatch し直したとみなして初めから配る */
+  seen: Set<Element>;
+  /** いちばん内側の宣言が配り終えた(bubble でない)。外側の根は配らない */
+  done: boolean;
+  /** 宣言の .on({ prevent }) が止めた */
+  ours: boolean;
+  /** ランタイムの外(島の中のライブラリなど)が止めた */
+  others: boolean;
+}
+const deliveries = new WeakMap<Event, Delivery>();
 
 /** source(とその中のテンプレート)にある data-on のイベントの種類を覚え、今ある根に委譲のリスナーを付ける */
 export function listenFor(source: Document | DocumentFragment | Element) {
@@ -57,7 +71,7 @@ function attach(root: Element, state: { attached: Set<string>; controller: Abort
   state.attached.add(type);
   // 泡立たないイベント(focus、blur、mouseenter など)は、根まで上がってこないので捕獲で受ける
   const capture = NON_BUBBLING.has(type);
-  root.addEventListener(type, event => deliver(type, event), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
+  root.addEventListener(type, event => deliver(root, type, event, capture), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
 }
 
 /** 種類と扱い(click!prevent!bubble:save=… の click と prevent・bubble) */
@@ -65,38 +79,57 @@ function entryType(entry: string): string {
   return entry.slice(0, entry.indexOf(":")).split("!")[0]!;
 }
 
-function deliver(type: string, event: Event) {
-  if (dispatched.has(event)) return;
-  dispatched.add(event);
-  // Text ノードは親の要素から辿る。document や window(ページ本体の scroll など)は照合しない
-  const target = event.target;
-  const start = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
-  if (!start) return;
-  // 島の中のライブラリが処理済みにした(defaultPrevented)イベントは、島の外の宣言に配らない(W35)。
-  // 宣言の .on({ prevent }) が後で止めた分と混ざらないよう、配り始める前に見る
-  const island = event.defaultPrevented ? start.closest("[data-island]") : null;
-  for (let el: Element | null = start; el; el = el.parentElement) {
+function deliver(root: Element, type: string, event: Event, capture: boolean) {
+  let state = deliveries.get(event);
+  if (!state || state.seen.has(root)) {
+    state = { seen: new Set(), done: false, ours: false, others: false };
+    deliveries.set(event, state);
+  }
+  state.seen.add(root);
+  if (state.done) return;
+  if (event.defaultPrevented && !state.ours) state.others = true;
+  // 標的から上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は影の外で付け替えられる)。
+  // Text ノード、document、window(ページ本体の scroll など)は照合しない
+  const path = event.composedPath().filter((n): n is Element => n instanceof Element);
+  if (!path.length) return;
+  // 各要素を受け持つ根(いちばん近い委譲の根)
+  const owners: (Element | null)[] = new Array(path.length);
+  let current: Element | null = null;
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (roots.has(path[i]!)) current = path[i]!;
+    owners[i] = current;
+  }
+  // 捕獲で受ける種類(泡立たない)は外側の根が先に受けるので、標的にいちばん近い根がまとめて配る
+  if (capture && owners[0] !== root) return;
+  // 島の中のライブラリが処理済みにした(defaultPrevented)イベントは、島の外の宣言に配らない(W35)
+  const islandAt = path.findIndex(el => el.hasAttribute("data-island"));
+  for (let i = 0; i < path.length; i++) {
+    if (!capture && owners[i] !== root) continue;
+    const el = path[i]!;
     const entry = el.getAttribute("data-on")?.split(" ").find(e => entryType(e) === type);
     if (!entry) continue;
-    if (island && !island.contains(el)) return;
+    if (state.others && islandAt >= 0 && i > islandAt) { state.done = true; return; }
     const owner = ownerElement(el);
     const inst = owner && instances.get(owner);
-    if (!inst) return;
+    if (!inst) { state.done = true; return; }
     const colon = entry.indexOf(":");
     const flags = entry.slice(0, colon).split("!").slice(1);
     const spec = entry.slice(colon + 1);
     const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
     const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
-    if (flags.includes("prevent")) event.preventDefault();
+    if (flags.includes("prevent")) {
+      if (event.defaultPrevented && !state.ours) state.others = true;
+      event.preventDefault();
+      state.ours = true;
+    }
     // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
-    const element = el;
     guard(inst.def.id, "event", () => {
       const action = operation(inst, name);
-      if (arg) action(argValue(inst, element, arg));
+      if (arg) action(argValue(inst, el, arg));
       else action();
     });
     // 既定では、いちばん内側の宣言だけが動く。.on({ bubble: true }) なら外側の宣言にも配る
-    if (!flags.includes("bubble")) return;
+    if (!flags.includes("bubble")) { state.done = true; return; }
   }
 }
 
