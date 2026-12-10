@@ -11,7 +11,7 @@ const dir = new URL(".", import.meta.url);
 const INDIRECT: Record<string, string> = {
   "index.ts": "公開の入口(再エクスポートだけ)。root.test.ts / mount.test.ts が公開の API から確かめる",
   "context.ts": "型と、文書に 1 つの状態の置き場(関数を持たない)。どのテストからも使われる",
-  "deps.ts": "子に渡す依存と、束縛を受け取る子の描き直しの判定。mount.test.ts(props)と each.test.ts(行のスタンザ)、connect.test.ts の renders で確かめる",
+  "deps.ts": "子に渡す依存と、束縛を受け取る子の描き直しの判定。mount.test.ts(props)と each.test.ts(行のスタンザ)、update.connect.test.ts の renders(束縛が変わらない子は描き直さない)で確かめる",
   "start.ts": "インスタンスの起動の順序。connect.test.ts(起動順)、store.test.ts(提供と読み)、when.test.ts / each.test.ts(子の起動)で確かめる",
 };
 
