@@ -1,0 +1,302 @@
+// 束縛の表と索引(W34)。
+// 束縛(data-bind)、条件(present / &&)、束縛を受け取る子を「記録(Rec)」にして、インスタンスごとに持つ。
+// 記録は、場所(出どころと欄)から引ける索引に載る。状態が変わったら、変わった欄の記録だけを当て直す。
+// 記録は、構造が変わるとき(行の複製・取り外し、条件で置く・外す)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
+
+import { type ParsedPath, parsePath } from "../define.ts";
+import type { Instance, NeedSpec } from "./context.ts";
+import { islandInside, ownerElement, placementOwner } from "./ownership.ts";
+import { rawValueAt } from "./values.ts";
+
+type RecKind = "bind" | "when" | "stanza-when" | "child";
+const NONE = Symbol("none");
+
+export interface UnitNode {
+  /** 行・条件で置いた要素・子のスタンザの根。インスタンスの根の単位は root が根の要素 */
+  root: Element;
+  recs: Set<Rec>;
+  kids: Set<UnitNode>;
+  parent: UnitNode | undefined;
+  /** この単位の中にある、inst が置いた子のインスタンスの根(止めるときに引く) */
+  childEls: Set<Element>;
+}
+
+interface EqGroup {
+  /** 相手の側の、前に見た値 */
+  last: unknown;
+  /** こちら側の値 → その値の記録(相手が変わったら、前と後の値の記録だけ当て直す) */
+  byValue: Map<unknown, Set<Rec>>;
+}
+
+interface Watch {
+  /** 欄(最初の段)→ その欄を読む記録 */
+  fields: Map<string, Set<Rec>>;
+  /** 欄ごとの、前に見た値 */
+  last: Map<string, unknown>;
+  /** 出どころそのものを読む記録 */
+  whole: Set<Rec>;
+  lastWhole: unknown;
+  /** 場所(key)→ 「行の値と比べる」束縛 */
+  eq: Map<string, EqGroup>;
+}
+
+export interface Rec {
+  kind: RecKind;
+  el: Element;
+  /** bind の属性名 */
+  name: string;
+  /** bind / when / stanza-when の場所(Binding.path)。child は "" */
+  path: string;
+  parsed: ParsedPath | undefined;
+  unit: UnitNode | undefined;
+  dead: boolean;
+  unlinks: (() => void)[];
+  /** 行の項目だけを読む記録の、読む欄(最初の段)と前の値。変わっていない行の記録は当て直さない */
+  row: { top: string | undefined; last: unknown } | undefined;
+  /** 「行の値と比べる」束縛の、こちら側の値と、載せた群 */
+  eq: { group: EqGroup; value: unknown } | undefined;
+}
+
+export interface Table {
+  root: UnitNode;
+  units: Map<Element, UnitNode>;
+  pending: Record<RecKind, Set<Rec>>;
+  watch: Map<string, Watch>;
+  /** "一覧の番号:行のキー" → その行の項目を読む記録 */
+  rowRecs: Map<string, Set<Rec>>;
+  /** 単位を足し引きした数(置かれていない一覧を、構造が変わるまで探し直さないために数える) */
+  version: number;
+}
+
+export function createTable(root: Element): Table {
+  const rootUnit: UnitNode = { root, recs: new Set(), kids: new Set(), parent: undefined, childEls: new Set() };
+  return {
+    root: rootUnit, units: new Map(),
+    pending: { bind: new Set(), when: new Set(), "stanza-when": new Set(), child: new Set() },
+    watch: new Map(), rowRecs: new Map(), version: 0,
+  };
+}
+
+/** 単位の根になる要素か(行、条件で置いた要素、inst が置いた子のスタンザの根)。持ち主は呼ぶ側が確かめる。 */
+function unitRootCandidate(el: Element): boolean {
+  return el.hasAttribute("data-key") || el.hasAttribute("data-when-shown") || el.hasAttribute("data-stanza");
+}
+
+function unitFor(inst: Instance, el: Element | null): UnitNode {
+  const { units, root } = inst.table;
+  for (let e = el; e && e !== inst.root; e = e.parentElement) {
+    const unit = units.get(e);
+    if (unit) return unit;
+  }
+  return root;
+}
+
+export function ensureUnit(inst: Instance, el: Element): UnitNode {
+  const { units } = inst.table;
+  if (el === inst.root) return inst.table.root;
+  let unit = units.get(el);
+  if (unit) return unit;
+  inst.table.version++;
+  const parent = unitFor(inst, el.parentElement);
+  unit = { root: el, recs: new Set(), kids: new Set(), parent, childEls: new Set() };
+  parent.kids.add(unit);
+  units.set(el, unit);
+  return unit;
+}
+
+/** 単位(とその中の単位)の記録を外す。 */
+export function dropUnit(inst: Instance, el: Element) {
+  const unit = inst.table.units.get(el);
+  if (!unit) return;
+  inst.table.version++;
+  unit.parent?.kids.delete(unit);
+  const drop = (u: UnitNode) => {
+    for (const rec of u.recs) unlinkRec(inst, rec);
+    for (const kid of u.kids) drop(kid);
+    inst.table.units.delete(u.root);
+    u.recs.clear();
+    u.kids.clear();
+  };
+  drop(unit);
+}
+
+function unlinkRec(inst: Instance, rec: Rec) {
+  rec.dead = true;
+  for (const unlink of rec.unlinks) unlink();
+  rec.unlinks.length = 0;
+  inst.table.pending[rec.kind].delete(rec);
+}
+
+function watchOf(inst: Instance, source: string): Watch {
+  let watch = inst.table.watch.get(source);
+  if (!watch) inst.table.watch.set(source, watch = { fields: new Map(), last: new Map(), whole: new Set(), lastWhole: NONE, eq: new Map() });
+  return watch;
+}
+
+/** 場所の最初の段(状態 "0.doc.title" なら "doc")。 */
+function topOf(key: string): string {
+  const dot = key.indexOf(".");
+  return dot < 0 ? key : key.slice(0, dot);
+}
+
+/** 記録が読む場所を、索引に載せる。 */
+function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean) {
+  const { source, key } = parsed;
+  if (source.startsWith("r")) {
+    const rowKey = rec.el.closest("[data-key]")?.getAttribute("data-key");
+    if (rowKey == null) return;
+    const id = `${source.slice(1)}:${rowKey}`;
+    let set = inst.table.rowRecs.get(id);
+    if (!set) inst.table.rowRecs.set(id, set = new Set());
+    set.add(rec);
+    rec.unlinks.push(() => { set.delete(rec); if (!set.size) inst.table.rowRecs.delete(id); });
+    if (single && !rec.row) rec.row = { top: key === undefined ? undefined : topOf(key), last: NONE };
+    return;
+  }
+  const watch = watchOf(inst, source);
+  if (key === undefined) {
+    if (!watch.whole.size) watch.lastWhole = rawValueAt(inst, inst.root, source, undefined, "");
+    watch.whole.add(rec);
+    rec.unlinks.push(() => { watch.whole.delete(rec); });
+    return;
+  }
+  const top = topOf(key);
+  let set = watch.fields.get(top);
+  if (!set) {
+    watch.fields.set(top, set = new Set());
+    watch.last.set(top, rawValueAt(inst, inst.root, source, top, ""));
+  }
+  set.add(rec);
+  rec.unlinks.push(() => { set.delete(rec); if (!set.size) { watch.fields.delete(top); watch.last.delete(top); } });
+}
+
+/** 「行の値と比べる」束縛の相手の側を、値で引ける群に載せる。相手が行の項目なら、ふつうの場所として載せる。 */
+function linkEq(inst: Instance, rec: Rec, other: ParsedPath) {
+  if (other.source.startsWith("r")) { linkPath(inst, rec, other, false); return; }
+  const watch = watchOf(inst, other.source);
+  const id = other.key ?? "";
+  let group = watch.eq.get(id);
+  if (!group) watch.eq.set(id, group = { last: rawValueAt(inst, inst.root, other.source, other.key, ""), byValue: new Map() });
+  rec.eq = { group, value: NONE };
+  // 群は空になっても残す(まだ当て直していない記録が、この群に載る)
+  rec.unlinks.push(() => {
+    const e = rec.eq;
+    if (!e) return;
+    const bucket = e.group.byValue.get(e.value);
+    bucket?.delete(rec);
+    if (bucket && !bucket.size) e.group.byValue.delete(e.value);
+  });
+}
+
+function addRec(inst: Instance, rec: Rec, pending: boolean) {
+  const unit = unitFor(inst, rec.el);
+  rec.unit = unit;
+  unit.recs.add(rec);
+  const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
+  const single = paths.length === 1;
+  for (const path of paths) {
+    const parsed = parsePath(path);
+    if (rec.kind !== "child") rec.parsed = parsed;
+    linkPath(inst, rec, parsed, single);
+    if (parsed.test?.bind !== undefined) {
+      const other = parsePath(parsed.test.bind);
+      if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
+      else linkEq(inst, rec, other);
+    }
+  }
+  if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
+  if (pending) inst.table.pending[rec.kind].add(rec);
+}
+
+/** 子の根の data-stanza-needs にある、束縛(props)の場所。 */
+function childPaths(el: Element): string[] {
+  const text = el.getAttribute("data-stanza-needs");
+  if (text === null) return [];
+  return Object.values(JSON.parse(text) as Record<string, NeedSpec>).flatMap(need => need.bind !== undefined ? [need.bind] : []);
+}
+
+const TABLE_SELECTOR = "[data-bind],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
+
+/** scope(とその中)にある、inst の束縛・条件・単位を表に足す。起動時と、行や条件で要素を置いたときに呼ぶ。 */
+export function registerSubtree(inst: Instance, scope: Element) {
+  const all = [...(scope.matches(TABLE_SELECTOR) ? [scope] : []), ...scope.querySelectorAll(TABLE_SELECTOR)];
+  for (const el of all) {
+    // 子のスタンザの根は、置いた側(placementOwner)の単位に数える。それ以外は、要素の持ち主が inst のものだけ
+    if (el.hasAttribute("data-stanza")) {
+      if (placementOwner(el) === inst.root && unitRootCandidate(el)) ensureUnit(inst, el);
+    }
+    if (ownerElement(el) !== inst.root || islandInside(inst.root, el)) continue;
+    if (el.hasAttribute("data-key") || el.hasAttribute("data-when-shown")) ensureUnit(inst, el);
+    if (el.localName === "template") {
+      if (el.hasAttribute("data-when")) addRec(inst, newRec("when", el, "", el.getAttribute("data-when")!), true);
+      if (el.hasAttribute("data-stanza-when")) addRec(inst, newRec("stanza-when", el, "", el.getAttribute("data-stanza-when")!), true);
+      continue;
+    }
+    const bind = el.getAttribute("data-bind");
+    if (bind === null) continue;
+    for (const entry of bind.split(" ")) {
+      const separator = entry.indexOf(":");
+      if (separator < 0) continue;
+      addRec(inst, newRec("bind", el, decodeURIComponent(entry.slice(0, separator)), entry.slice(separator + 1)), true);
+    }
+  }
+}
+
+function newRec(kind: RecKind, el: Element, name: string, path: string): Rec {
+  return { kind, el, name, path, parsed: undefined, unit: undefined, dead: false, unlinks: [], row: undefined, eq: undefined };
+}
+
+/** inst が置いた子のインスタンスを、表に足す(止める単位と、束縛を受け取る子の記録)。 */
+export function trackChild(inst: Instance, el: Element) {
+  const unit = unitFor(inst, el);
+  unit.childEls.add(el);
+  if (childPaths(el).length) addRec(inst, newRec("child", el, "", ""), false);
+}
+
+/** 変わった出どころの欄を読む記録を、当て直す対象に積む。描き直しの最初に呼ぶ。 */
+export function detectChanges(inst: Instance) {
+  const { pending } = inst.table;
+  const mark = (recs: Iterable<Rec>) => { for (const rec of recs) pending[rec.kind].add(rec); };
+  for (const [source, watch] of inst.table.watch) {
+    if (watch.whole.size) {
+      const now = rawValueAt(inst, inst.root, source, undefined, "");
+      if (!Object.is(now, watch.lastWhole)) { watch.lastWhole = now; mark(watch.whole); }
+    }
+    for (const [top, recs] of watch.fields) {
+      const now = rawValueAt(inst, inst.root, source, top, "");
+      if (!Object.is(now, watch.last.get(top))) { watch.last.set(top, now); mark(recs); }
+    }
+    for (const [key, group] of watch.eq) {
+      const now = rawValueAt(inst, inst.root, source, key === "" ? undefined : key, "");
+      if (Object.is(now, group.last)) continue;
+      const before = group.last;
+      group.last = now;
+      // 相手が前の値から今の値に変わった。比べる値がそのどちらかの記録だけが、答えが変わる
+      const a = group.byValue.get(before);
+      const b = group.byValue.get(now);
+      if (a) mark(a);
+      if (b) mark(b);
+    }
+  }
+}
+
+/** 項目の変わった行の、項目を読む記録を、当て直す対象に積む。 */
+export function markRow(inst: Instance, index: number, key: string, item: object) {
+  const recs = inst.table.rowRecs.get(`${index}:${key}`);
+  if (!recs) return;
+  for (const rec of recs) {
+    if (rec.row) {
+      const now = rec.row.top === undefined ? item : (item as Record<string, unknown>)[rec.row.top];
+      if (Object.is(now, rec.row.last)) continue;
+    }
+    inst.table.pending[rec.kind].add(rec);
+  }
+}
+
+/** 記録の行の項目の、いまの値(行の項目だけを読む記録が、当て直したあとに覚える)。 */
+export function rememberRow(inst: Instance, rec: Rec) {
+  if (!rec.row || !rec.parsed) return;
+  const row = rec.el.closest("[data-key]");
+  const item = row && inst.rows[Number(rec.parsed.source.slice(1))]?.get(row.getAttribute("data-key")!);
+  rec.row.last = item === undefined ? NONE : rec.row.top === undefined ? item : (item as Record<string, unknown>)[rec.row.top];
+}

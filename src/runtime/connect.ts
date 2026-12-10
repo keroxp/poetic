@@ -1,0 +1,85 @@
+// connect の起動と、connect の use(ハンドル)の解決。
+
+import { HANDLE, type HandleInfo } from "../define.ts";
+import type { Instance } from "./context.ts";
+import { handleOf, islandOf, rawOf } from "./handle.ts";
+import { operation } from "./operation.ts";
+import { owned } from "./ownership.ts";
+import { rowsLive } from "./rows-live.ts";
+import { deriveAt } from "./values.ts";
+import { userCode } from "./watch.ts";
+import { guard } from "./error.ts";
+import type { StoreEntry } from "./context.ts";
+
+/** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
+export function connectInstance(inst: Instance) {
+  const { signal } = inst;
+  if (signal.aborted) return;
+  userCode(() => {
+    for (const connect of inst.def.connects) {
+      connect({
+        signal,
+        use: handle => useIn(inst, handle),
+        unsafeElement: handle => rawOf(handle) as HTMLElement,
+      });
+    }
+  });
+}
+
+function useIn(inst: Instance, handle: unknown): never {
+  const info = (handle as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
+  if (!info) throw new TypeError(`${inst.def.id}: use に渡せない値です`);
+  if (info.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザ(${info.owner.id})のハンドルを use しています`);
+  switch (info.kind) {
+    case "state": return inst.states[info.index]!.view as never;
+    case "actions": return inst.actions[info.index] as never;
+    case "needs": return inst.deps as never;
+    case "store": {
+      const entry = inst.stores[info.index]!;
+      // 知らせる関数が投げたら、読んでいるこのスタンザの例外として知らせる(外の値のストアなら、外の subscribe に返さない)
+      const subscribe: StoreEntry["subscribe"] = (listener, options) =>
+        entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), options);
+      return Object.freeze({ get: entry.get, subscribe, actions: entry.actions }) as never;
+    }
+    case "task": {
+      const cell = inst.states[inst.def.tasks[info.index]!.state]!;
+      const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
+      return Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }) as never;
+    }
+    case "derive": {
+      const cell = inst.derived[info.index]!;
+      return Object.freeze({
+        get: () => deriveAt(inst, info.index),
+        subscribe(listener: (value: object) => void, options?: { signal?: AbortSignal }) {
+          if (cell.last === undefined) cell.last = deriveAt(inst, info.index);
+          cell.listeners.add(listener);
+          const off = () => { cell.listeners.delete(listener); };
+          options?.signal?.addEventListener("abort", off, { once: true });
+          return off;
+        },
+      }) as never;
+    }
+    case "each": return rowsLive(inst, info.index) as never;
+    case "ref": {
+      const tag = inst.def.refs[info.name]!;
+      if (tag === "island") {
+        // 島は生の要素を渡す。中はランタイムの外で、外のライブラリが自由に書いてよい
+        if (owned(inst.root, "template[data-each]").some(t => (t as HTMLTemplateElement).content.querySelector(`[data-island][data-ref="${info.name}"]`))) {
+          throw new Error(`${inst.def.id}: 島 ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
+        }
+        const el = owned(inst.root, `[data-island][data-ref="${info.name}"]`)[0];
+        if (!el) throw new Error(`${inst.def.id}: 島 ${info.name} の要素が見つかりません`);
+        return islandOf(el) as never;
+      }
+      // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く
+      for (const template of owned(inst.root, "template[data-each]") as HTMLTemplateElement[]) {
+        const inRow = [...template.content.querySelectorAll(`[data-ref="${info.name}"]`)].some(el => !el.closest("[data-stanza]"));
+        if (inRow) throw new Error(`${inst.def.id}: ref ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
+      }
+      const el = owned(inst.root, `[data-ref="${info.name}"]`)[0];
+      if (!el) throw new Error(`${inst.def.id}: ref ${info.name} の要素が見つかりません`);
+      if (el.localName !== tag) throw new Error(`${inst.def.id}: ref ${info.name} は <${tag}> のはずですが <${el.localName}> です`);
+      return handleOf(el) as never;
+    }
+  }
+}

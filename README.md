@@ -52,7 +52,7 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - **Vite 7 以前では動かない。**JSX を esbuild で変換し、ビルドは通るが、ブラウザで `React is not defined` になって画面が真っ白になる(先に止める仕組みはない。`peerDependencies` の `vite: ">=8"` が警告するだけ)。
 - 型検査では Poetic のソースも利用側の設定で検査される。`strict` を前提に書いてある。
 - `.tsx` は Node の `--test` では読めない(JSX を変換しない)。Node で動かすテストが import するのは `.ts`(`.model.ts` など)にし、スタンザの `.tsx` と分ける。
-- DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/runtime.test.ts](src/runtime.test.ts)。
+- DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。ランタイムのモジュールとテストの対応は [notes/stanza/runtime-modules.md](notes/stanza/runtime-modules.md)。
 - フォリオを書かずにスタンザを置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` / `provide` を使う(テストごとに `view` のないフォリオを起動する)。
 - テストで作った `mount` / `createRoot` / `provide` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
