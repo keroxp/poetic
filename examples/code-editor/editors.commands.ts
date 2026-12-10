@@ -4,6 +4,6 @@ import { createCommand } from "poetic";
 
 export const bold = createCommand("bold");
 export const heading = createCommand("heading");
-export const undoEdit = createCommand("undo");
+export const undoEdit = createCommand("undo-edit");
 /** 指定の行へ移る(アウトラインから) */
 export const jump = createCommand<number>("jump");

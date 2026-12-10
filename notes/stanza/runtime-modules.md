@@ -60,7 +60,7 @@
 | `state.ts` | `state.test.ts`(17) |
 | `store.ts` | `store.test.ts`(35)、`store.cross.test.ts`(11) |
 | `task.ts` | `task.test.ts`(36)、`task.cross.test.ts`(2) |
-| `command.ts` | `command.test.ts`(7) |
+| `command.ts` | `command.test.ts`(8) |
 | `live.ts` | `live.test.ts`(8) |
 | `watch.ts` | `watch.test.ts`(22)、`watch.state.test.ts`(2) |
 | `error.ts` | `error.test.ts`(旧 `runtime-error.test.ts`。W5 で main に入った分) |

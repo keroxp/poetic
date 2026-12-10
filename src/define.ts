@@ -982,7 +982,7 @@ function applyDefinition(def: Def, value: unknown): void {
   if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
   if (viewless) {
     // 置き場所だけのフォリオ:根がないので、style の範囲もない
-    if (record.style !== undefined) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
+    if (styleParts(record.style).length) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
     applyFields(def, record);
     return;
   }

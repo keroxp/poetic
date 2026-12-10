@@ -1306,7 +1306,7 @@ open-questions.md で、作業で解消したのに開いたままだった項�
   - 送信は操作の名前 `$cmd番号` で、`defineTask` の `$task番号` と同じ道を通る(`data-on`、子の props、`operation`)。
 - **退けた案。**(a)状態に置く形を書き方にする:上の不便が残る。(b)ストアのアクションを外の関数で提供する:`defineState` のアクションと外の関数を 1 つのストアに混ぜられず、エディタを登録して外す仕組みを別に書くことになる。
 - サンプル `examples/code-editor` の `command` 状態・`run` / `jump` アクションを、`editors.commands.ts` の 4 つの命令に置き換えた。エディタは `use(props).current` が真のときだけ実行する。状態からエディタへの経路は `revision` と `readOnly` だけになった。
-- テスト:`src/runtime/command.test.ts`(7 本。送る・引数・`use(…).send`・props で渡す・止まると外れる・例外の境界・誤用)と、`jsx-types.check.tsx` に引数の型の検査。`npm test` は 761 件、失敗 0。
+- テスト:`src/runtime/command.test.ts`(8 本。送る・引数・`use(…).send`・props で渡す・止まると外れる・例外の境界・誤用)と、`jsx-types.check.tsx` に引数の型の検査。`npm test` は 761 件、失敗 0。
 
 ## 島の中身に向けた css.island
 

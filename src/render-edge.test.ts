@@ -510,6 +510,8 @@ test("style に css`…` / css.island`…` 以外を渡すと、定義でエラ�
   assert.throws(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: 1 as never }))), /css\.island/);
   assert.throws(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: [css`a{}`, { text: "x" }] as never }))), /css\.island/);
   assert.doesNotThrow(() => defOf(stanza(() => ({ view: html(jsx("i", {})), style: [] }))));
+  assert.doesNotThrow(() => defOf(folio(() => ({ style: [] }))));
+  assert.throws(() => defOf(folio(() => ({ style: css.island`.x {}` }))), /view のないフォリオには style を書けません/);
 });
 
 test("CSS が空(空白だけを含む)のスタンザは、styles に出さない。styles は描いた順で、css はそれを改行でつなぐ", () => {

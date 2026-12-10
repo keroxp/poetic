@@ -103,6 +103,47 @@ test("受けたスタンザが止まると、受けなくなる(connect の sign
   assert.equal(defOf(Sender).states.length, 0);
 });
 
+test("送っている途中で外れた受け手は呼ばない。handle の戻り値でも外せる。止まった送り手の send は何もしない", () => {
+  const log: string[] = [];
+  const control = { send() {}, off() {}, abortB() {} };
+  const Sender = stanza(() => {
+    const b = defineCommand(bold);
+    return { view: html(jsx("i", {})), connect: ({ use }) => { control.send = () => use(b).send(); } };
+  });
+  const Pair = stanza(() => {
+    const b = defineCommand(bold);
+    return {
+      view: html(jsx("i", {})),
+      connect: ({ use, signal }) => {
+        const inner = new AbortController();
+        use(b).handle(() => { log.push("a"); control.abortB(); }, { signal });
+        use(b).handle(() => log.push("b"), { signal: AbortSignal.any([signal, inner.signal]) });
+        control.abortB = () => inner.abort();
+      },
+    };
+  });
+  const sender = mount(Sender, host());
+  track(mount(Pair, host()));
+  control.send();                 // a が b を外すので、b は呼ばれない
+  assert.deepEqual(log, ["a"]);
+
+  log.length = 0;
+  const Off = stanza(() => {
+    const b = defineCommand(bold);
+    return { view: html(jsx("i", {})), connect: ({ use, signal }) => { control.off = use(b).handle(() => log.push("off"), { signal }); } };
+  });
+  track(mount(Off, host()));
+  control.off();
+  control.send();
+  assert.deepEqual(log, ["a"]);
+
+  log.length = 0;
+  const stale = control.send;
+  sender.stop();
+  stale();
+  assert.deepEqual(log, []);
+});
+
 test("受け手が投げても残りの受け手は呼ばれ、例外は受けたスタンザのものとして onError に送る(送った側には投げない)", () => {
   const log: string[] = [];
   const control = { send() {} };
