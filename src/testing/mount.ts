@@ -15,7 +15,7 @@
 import { track } from "./dom.ts";
 import { afterEach } from "node:test";
 import { createRoot as startRoot, folio, type FolioComponent, type LiveValue, type Mounted, type RootHandle, type StanzaComponent } from "../index.ts";
-import type { MountArgs } from "../runtime.ts";
+import type { MountArgs } from "../runtime/index.ts";
 import type { StoreActions, StoreContract, StoreProvide } from "../define.ts";
 
 /** いま動いているルート。implicit は mount が起動した、view のないフォリオ */

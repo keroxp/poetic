@@ -1,0 +1,20 @@
+// 操作の名前から関数を引く(自分のアクション、置き場所で受け取った依存、ストアのアクション)。
+
+import type { Instance } from "./context.ts";
+
+/** 操作の名前から関数を引く。@ で始まるなら置き場所で受け取った依存の関数、^ で始まるならストアのアクション("^番号.名前")。 */
+export function operation(inst: Instance, target: string): (...args: unknown[]) => void {
+  let fn: unknown;
+  if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
+  else if (target.startsWith("^")) {
+    const dot = target.indexOf(".");
+    fn = inst.stores[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
+  }
+  else {
+    // 自分のアクションは "番号.名前"(useState ごとの番号。名前が同じでも取り違えない)。useTask の実行は "$task番号"
+    const dot = target.indexOf(".");
+    fn = dot < 0 ? inst.actions.at(-1)?.[target] : inst.actions[Number(target.slice(0, dot))]?.[target.slice(dot + 1)];
+  }
+  if (typeof fn !== "function") throw new Error(`${inst.def.id}: 操作 ${target} がありません`);
+  return fn as (...args: unknown[]) => void;
+}

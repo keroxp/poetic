@@ -1,0 +1,86 @@
+// ランタイムが共有する型と、文書に 1 つの状態(インスタンスの表、定義の表、文書全体の後片付け、ルート)。
+// どのモジュールからも引かれる土台なので、ほかのモジュールの関数は持たない。
+
+import type { Def, StateView } from "../define.ts";
+import type { Table } from "./table.ts";
+
+export interface Instance {
+  def: Def;
+  root: Element;
+  signal: AbortSignal;
+  /** 最初の描画を終えたか(focus の束縛は、最初の描画では動かさない) */
+  mounted: boolean;
+  states: StateCell<object>[];
+  actions: Record<string, (...args: unknown[]) => void>[];
+  deps: Record<string, unknown> | undefined;
+  /** 固定で置いた子(条件 && で置いた子を含む)。根の要素 → インスタンス。同じスタンザを何度置いてもよい */
+  children: Map<Element, Instance>;
+  /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
+  rows: Map<string, object>[];
+  /** 一覧ごとの索引(テンプレート・コンテナ・キー → 行の要素)。querySelector で探さずに引く */
+  eachSites: (EachSite | undefined)[];
+  /** 置かれていなかった一覧を探した時の table.version(構造が変わるまで探し直さない) */
+  eachAbsent: number[];
+  /** 一覧ごとの、前に作った項目の表の元(出どころ・項目の配列・キーの並び) */
+  eachState: ({ source: unknown; items: readonly object[]; keys: string[] } | undefined)[];
+  /** 束縛・条件・子の記録と、出どころの欄の索引(W34) */
+  table: Table;
+  /** 1 回の描き直しの間だけ覚えておく派生の値(番号 → 値) */
+  deriveRound: Map<number, object> | undefined;
+  /** 一覧の行に置いたスタンザのインスタンス(attach)。行の要素 → インスタンス */
+  attached: Map<Element, Instance>;
+  /** 描き直しの最中か。最中に状態が変わったら dirty を立て、終わってからもう一度描く */
+  rendering: boolean;
+  dirty: boolean;
+  /** use(derive) で購読された派生の値(前の値と、知らせる先) */
+  derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
+  /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
+  inputs: unknown[] | undefined;
+  /** useStore したストアの実体(番号は def.stores と同じ) */
+  stores: StoreEntry[];
+  stop(): void;
+}
+
+/** 一覧 1 つぶんの索引。テンプレートが DOM から外れたら(present で外された)作り直す。 */
+export interface EachSite {
+  template: HTMLTemplateElement;
+  container: Element;
+  /** data-key → 行の要素。reconcile が行を足し引きするときに保つ */
+  byKey: Map<string, Element>;
+  /** 最後に行を合わせたキーの並び(いまのと同じ配列なら、並べ直しを飛ばす) */
+  applied: string[] | undefined;
+  /** まだインスタンスを作っていない、スタンザの行 */
+  unstarted: Element[];
+}
+
+export const instances = new WeakMap<Element, Instance>();
+
+/** 提供されたストアの実体:読むだけの状態と、呼べるアクション */
+export interface StoreEntry {
+  get(): object;
+  subscribe(listener: (state: object) => void, options?: { signal?: AbortSignal }): () => void;
+  actions: Readonly<Record<string, (...args: unknown[]) => void>>;
+  /** 提供した側(エラーの文面に使う) */
+  by: string;
+}
+
+export interface StateCell<S> extends StateView<S> {
+  /** 状態を変える。書き手には渡さない(アクションだけが呼ぶ) */
+  set(next: S): void;
+  /** 書き手に渡す、読むだけの実体 */
+  view: StateView<S>;
+  /** 前に知らせてから変わったか */
+  changed: boolean;
+  notify(): void;
+}
+
+export interface NeedSpec { action?: string; need?: string; store?: string; arg?: string; state?: number; bind?: string; value?: unknown }
+
+
+/** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */
+export const defs = new Map<string, Def>();
+/** 文書全体の後片付け(イベントの委譲、見張り) */
+export const app = new AbortController();
+
+/** createRoot で引き継いだ根の要素(文書に 1 つ)と、ルートが根の直下に足したノード。ルートの根の中で、見張るのはその中だけ */
+export const docRoot: { element: Element | null; placed: Node[] } = { element: null, placed: [] };

@@ -1,5 +1,5 @@
 // スタンザとページの定義。定義関数はモジュールを読み込んだときに 1 回だけ動き、
-// ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime.ts が作る。
+// ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime/ が作る。
 
 import { ChannelWrite, type ChannelValue, type Shape } from "./channel.ts";
 import type { JSX } from "./jsx-runtime.ts";

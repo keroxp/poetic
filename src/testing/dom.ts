@@ -2,7 +2,7 @@
  * DOM の要るテストの基盤(テスト専用。配布物には入らない。package.json の files で除外)。
  *
  * ## import の順序(必ず守る)
- * runtime.ts はモジュールを読む時点で DEV(src/env.ts)を決め、実行時に document などのグローバルを参照する。
+ * runtime/(runtime/index.ts)はモジュールを読む時点で DEV(src/env.ts)を決め、実行時に document などのグローバルを参照する。
  * そのため、テストファイルでは **このファイルを最初に import** する(ES モジュールは import の書いた順に評価される)。
  *
  *     import { click, flush, host, track } from "./testing/dom.ts";   // 最初
@@ -14,7 +14,7 @@
  * ## DOM 実装:happy-dom を選んだ理由(jsdom と、使う API を実際に動かして比べた)
  * - どちらも adoptedStyleSheets / CSSStyleSheet.replaceSync、<template> の content と cloneNode、closest / matches、
  *   MutationObserver と takeRecords、CSS.escape、capture と bubbling、focus と document.activeElement は動いた。
- * - 決め手は <dialog>:happy-dom は show / showModal / close が動き、jsdom は showModal / show が未実装。runtime.ts は
+ * - 決め手は <dialog>:happy-dom は show / showModal / close が動き、jsdom は showModal / show が未実装。runtime/ は
  *   ダイアログの取っ手(showModal / close / open)を持つ。jsdom は requestAnimationFrame も既定で無い。
  *
  * ## 足りない・違う API(テストでは skip にするか、期待しない)
@@ -30,7 +30,7 @@
  * (happy-dom の window のものに差し替えない。signal を AbortSignal.any で合成するため、Node のものに揃える)。
  *
  * ## 後片付け(afterEach に自動で登録される。import するだけで効く)
- * runtime.ts はモジュール直下に状態を持つ。公開の API だけで戻すために、次の約束にする。
+ * runtime/(runtime/index.ts)はモジュール直下に状態を持つ。公開の API だけで戻すために、次の約束にする。
  * - テストの中で作った mount / createRoot / provide の戻り値は、**必ず自前で止めるか track(…) に渡す**。
  *   track は afterEach で作った逆順に止める(mount の stop、RootHandle.stop、provide の戻り値のどれも渡せる)。
  *   フォリオを書かずに置く mount と、外の値のストアの provide は testing/mount.ts にある(テストごとに view のないフォリオを起動する)。
@@ -39,7 +39,7 @@
  * - 消してはいけないもの:<head> の <template data-stanza-template>(定義の ID とテンプレートのキャッシュと対応している。
  *   消すと次の定義が「入っている」と思い込んだまま、テンプレートが無くなる)と、adoptedStyleSheets(定義ごとの CSS のキャッシュ)。
  * - 戻らないもの:見張りと委譲のリスナー(文書に付けたまま)、mount テンプレートのキャッシュ。これは戻さなくてよい。
- * - 定義の登録(runtime.ts の defs)はファイルの中でテストをまたいで溜まるが、干渉しない。createRoot が調べるのは、
+ * - 定義の登録(runtime/context.ts の defs)はファイルの中でテストをまたいで溜まるが、干渉しない。createRoot が調べるのは、
  *   渡したフォリオから辿れる定義が useStore するストアだけ。
  * - createRoot が起動の途中で失敗したら(子の connect が投げるなど)、ランタイムが置いたものを外して元に戻すので、
  *   RootHandle が返らなくても、次の createRoot は動く。
@@ -74,7 +74,7 @@ import assert from "node:assert";
 import { afterEach } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
-// runtime.ts が DEV を読む前に決める(env.ts を参照)。このテスト基盤は開発時の経路を動かす
+// runtime/ が DEV を読む前に決める(env.ts を参照)。このテスト基盤は開発時の経路を動かす
 (globalThis as { __POETIC_DEV__?: boolean }).__POETIC_DEV__ = true;
 
 const window = new Window({ url: "http://localhost/", settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true } });
@@ -282,7 +282,7 @@ export function devStats(): { violations: Record<string, number>; renders: Recor
 
 /**
  * ランタイムが構築可能なスタイルシートに入れた CSS の文字列。
- * happy-dom は @layer のブロックを解析できず cssRules が空になるので、入れた元の文字列(runtime.ts の source)を読む
+ * happy-dom は @layer のブロックを解析できず cssRules が空になるので、入れた元の文字列(runtime/install.ts の source)を読む
  */
 export function sheetText(sheet: CSSStyleSheet): string {
   return (sheet as CSSStyleSheet & { source?: string }).source ?? "";
