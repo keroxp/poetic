@@ -4,7 +4,7 @@
 
 import { assertDev, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, html, stanza, type LiveValue, type Props, useStore } from "../index.ts";
+import { createStore, html, stanza, type LiveValue, type Props, defineStore } from "../index.ts";
 import { mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -66,7 +66,7 @@ const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 
 const extStore = createStore<{ n: number }, { bump(): void }>("unsubscribe-ext");
 const Reader = stanza(() => {
-  const s = useStore(extStore);
+  const s = defineStore(extStore);
   return { view: html(jsx("output", { children: s.bind.n })) };
 });
 
@@ -151,7 +151,7 @@ test("外の値のストア(provide):connect の use(store).subscribe も、sign
   const seen: number[] = [];
   let returned: unknown;
   const Probe = stanza(() => {
-    const s = useStore(extStore);
+    const s = defineStore(extStore);
     return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(v => seen.push(v.n), { signal }); } };
   });
   const m = mount(Probe, host());
@@ -172,7 +172,7 @@ test("外の値のストア(provide):subscribe が何も返さないアダプタ
   track(provide(extStore, state, { bump() {} }));
   let returned: unknown;
   const Probe = stanza(() => {
-    const s = useStore(extStore);
+    const s = defineStore(extStore);
     return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(() => {}, { signal }); } };
   });
   track(mount(Probe, host()));

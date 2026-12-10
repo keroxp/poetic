@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createChannel, folio, html, oneOf, px, stanza, bool, type Props as PropsHandle, useState, useEach } from "../index.ts";
+import { createChannel, folio, html, oneOf, px, stanza, bool, type Props as PropsHandle, defineState, defineEach } from "../index.ts";
 import { createRoot } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ const layout = createChannel("lay", {
   dense: bool({ default: false }),
 });
 const layoutApp = () => folio(() => {
-  const [state, actions] = useState({ mode: "list" as "list" | "grid", gap: 8, dense: false }, {
+  const [state, actions] = defineState({ mode: "list" as "list" | "grid", gap: 8, dense: false }, {
     grid: st => ({ ...st, mode: "grid" as const }),
     gap: st => ({ ...st, gap: 100 }),
     dense: st => ({ ...st, dense: true }),
@@ -84,7 +84,7 @@ test("createRoot にスタンザを渡すと例外になる", () => {
 
 test("createRoot を 2 回呼ぶと、2 回目は例外になり、1 つ目は動き続ける", () => {
   const Counter = stanza(() => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
   });
   const a = withDiv("a");
@@ -123,7 +123,7 @@ test("stop を 2 回呼んでも壊れない", () => {
 
 test("stop した後は、外れた要素を文書に戻しても、置いたスタンザの操作が効かない(abort される)", () => {
   const Counter = stanza(() => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
   });
   const root = track(createRoot(folioOf(jsx(Counter, {})), document.body));
@@ -145,7 +145,7 @@ test("フォリオが管理しない静的な HTML は、起動しても操作�
   document.body.innerHTML = `<header id="h" class="x">見出し</header><main><div id="a"></div></main><footer>脚注</footer>`;
   const before = document.body.innerHTML;
   const App = folio(() => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(body(jsx("button", { onClick: actions.inc, children: state.bind.n }))) };
   });
   const errors = captureErrors();
@@ -178,7 +178,7 @@ test("フォリオの props を持たない状態と操作は、根の直下の�
     return { view: html(jsx("button", { onClick: props.inc, children: props.bind.n })) };
   });
   const App = folio(() => {
-    const [state, actions] = useState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(body(jsx(Item, { n: state.bind.n, inc: actions.inc }))) };
   });
   track(createRoot(App, document.body));
@@ -245,16 +245,16 @@ test("チャネルが書く <html> の属性を手で書き換えると報告さ
 /** 根の直下に、present で出し入れする要素・スタンザと、それを開閉するボタンを書いたフォリオ */
 const lateApp = (wrap: (...children: unknown[]) => unknown) => {
   const Child = stanza(() => {
-    const [state, actions] = useState({ c: 0 }, { inc: st => ({ c: st.c + 1 }) });
+    const [state, actions] = defineState({ c: 0 }, { inc: st => ({ c: st.c + 1 }) });
     return { view: html(jsx("button", { class: "child", onClick: actions.inc, children: state.bind.c })) };
   });
   return folio(() => {
-    const [state, actions] = useState({ open: false, n: 0, items: [{ id: "a" }] }, {
+    const [state, actions] = defineState({ open: false, n: 0, items: [{ id: "a" }] }, {
       toggle: st => ({ ...st, open: !st.open }),
       inc: st => ({ ...st, n: st.n + 1 }),
       add: st => ({ ...st, items: [...st.items, { id: "b" }] }),
     });
-    const rows = useEach(state, st => st.items, item => item.id);
+    const rows = defineEach(state, st => st.items, item => item.id);
     return {
       view: html(body(wrap(
         jsx("button", { class: "toggle", onClick: actions.toggle, children: "開閉" }),

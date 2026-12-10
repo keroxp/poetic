@@ -6,8 +6,8 @@ export const App = folio(() => {
     view: html(
       <body>
         <header class="sample-header">
-          <h1>非同期の操作と名前付きの引数:useTask と .with({"{ … }"})</h1>
-          <p>アクションは純粋なまま、非同期の処理は useTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
+          <h1>非同期の操作と名前付きの引数:defineTask と .with({"{ … }"})</h1>
+          <p>アクションは純粋なまま、非同期の処理は defineTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Reader />

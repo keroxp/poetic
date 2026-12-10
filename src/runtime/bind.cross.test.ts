@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, useState } from "../index.ts";
+import { html, stanza, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ const XLINK = "http://www.w3.org/1999/xlink";
 
 function svgUse(initial: string) {
   return stanza(() => {
-    const [state, actions] = useState({ href: initial }, { set: (_st, v: { href: string }) => ({ href: v.href }) });
+    const [state, actions] = defineState({ href: initial }, { set: (_st, v: { href: string }) => ({ href: v.href }) });
     return {
       view: html(jsx("div", { children: [
         jsx("svg", { children: jsx("use", { "xlink:href": state.bind.href }) }),
@@ -53,7 +53,7 @@ const isXlinkPlain = (c: { args: unknown[] }) => String(c.args[0]).toLowerCase()
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -71,7 +71,7 @@ const isXlinkPlain = (c: { args: unknown[] }) => String(c.args[0]).toLowerCase()
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 

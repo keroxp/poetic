@@ -3,7 +3,7 @@
 
 import { host, live, sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, css, folio, html, stanza, useState, useRef, useStore } from "../index.ts";
+import { createStore, css, folio, html, stanza, defineState, defineRef, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -35,7 +35,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
 const Clicker = () => stanza(() => {
-  const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 });
 
@@ -46,12 +46,12 @@ const Clicker = () => stanza(() => {
 const Failing = () => stanza(() => ({ view: html(jsx("p", { class: "failing", children: "x" })), connect: () => { throw new Error("子の connect が失敗"); } }));
 const failStore = createStore<{ n: number }, { bump(): void }>("integration-fail");
 const Reader = () => stanza(() => {
-  const s = useStore(failStore);
+  const s = defineStore(failStore);
   return { view: html(jsx("p", { class: "reader", children: s.bind.n })) };
 });
 /** ストアを提供し、子の connect が失敗するフォリオ */
 const failingApp = () => folio(() => {
-  const [state, actions] = useState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("body", { children: jsx("div", { id: "app", children: [jsx(Failing(), {}), jsx(Reader(), {})] }) })),
     stores: [failStore.from(state, actions)],
@@ -60,7 +60,7 @@ const failingApp = () => folio(() => {
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
@@ -86,8 +86,8 @@ test("フォリオの connect で、use(state) が読め、use(ref) が根の直
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
   const App = folio(() => {
-    const [state] = useState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
-    const badge = useRef("span");
+    const [state] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
+    const badge = defineRef("span");
     return {
       view: html(jsx("body", { children: [jsx("span", { ref: badge, class: "badge", children: state.bind.n }), jsx("div", { id: "app", children: jsx("i", {}) })] })),
       connect: ({ use, unsafeElement }) => {
@@ -106,7 +106,7 @@ test("フォリオの use(actions) で状態を変えると、根の直下の束
   withApp();
   let inc!: () => void;
   const App = folio(() => {
-    const [state, actions] = useState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("body", { children: jsx("output", { children: state.bind.n }) })),
       connect: ({ use }) => { inc = () => use(actions).inc(); },
@@ -162,13 +162,13 @@ test("createRoot が失敗しても、直したフォリオでもう一度 creat
   assert.doesNotThrow(() => track(createRoot(Ok, document.body)));
 });
 
-test("createRoot は、フォリオから辿ったスタンザが useStore するストアを、フォリオが提供していなければ例外にする", async () => {
+test("createRoot は、フォリオから辿ったスタンザが defineStore するストアを、フォリオが提供していなければ例外にする", async () => {
   withApp();
   const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Reader(), {}) }) })) }));
   assert.throws(() => createRoot(App, document.body), /ストア integration-fail を使っていますが、フォリオ .* が提供していません/);
 });
 
-test("mount して止めた useStore のスタンザがあっても、そのストアと無関係なフォリオの createRoot は通る", async () => {
+test("mount して止めた defineStore のスタンザがあっても、そのストアと無関係なフォリオの createRoot は通る", async () => {
   const state = live({ n: 1 });
   const off = provide(failStore, state, { bump: () => {} });
   const m = mount(Reader(), host());

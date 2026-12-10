@@ -1,11 +1,11 @@
 // 対象:src/runtime/error.ts(境界は update / start / state / connect / events / each / when から呼ぶ)
 // 例外の境界(W5)と onError のテスト。
 // 起動(createRoot / mount)の中の例外は呼び出し元に投げ、起動した後の知らせの中の例外は、スタンザごとに閉じ込めて onError に送る。
-// 定義の登録はファイルの中で残るので、useStore するのは errStore だけにし、createRoot するフォリオは必ずそれを提供する。
+// 定義の登録はファイルの中で残るので、defineStore するのは errStore だけにし、createRoot するフォリオは必ずそれを提供する。
 import { captureErrors, click, host, live, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createChannel, createStore, folio, html, num, stanza, type ErrorInfo, useState, useDerive, useEach, useStore } from "../index.ts";
+import { createChannel, createStore, folio, html, num, stanza, type ErrorInfo, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
 import { collectErrors, createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { PropsHandle as Props } from "../define.ts";
@@ -16,8 +16,8 @@ const errStore = createStore<S, { bump(): void }>("err");
 /** ストアを読み、n が bad のとき描き直しで投げる(派生の関数が投げる) */
 function reader(name: string, bad: number) {
   return stanza(() => {
-    const s = useStore(errStore);
-    const d = useDerive(s, st => {
+    const s = defineStore(errStore);
+    const d = defineDerived(s, st => {
       if (st.n === bad) throw new Error(`${name} は ${bad} を描けない`);
       return { text: `${name}:${st.n}` };
     });
@@ -47,7 +47,7 @@ test("subscribe の関数が投げても、残りの関数は呼ばれ、アク�
   const seen: number[] = [];
   const control = { bump() {} };
   const Counter = stanza(() => {
-    const [st, actions] = useState({ n: 0 }, { bump: s => ({ n: s.n + 1 }) });
+    const [st, actions] = defineState({ n: 0 }, { bump: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),
       connect: ({ use, signal }) => {
@@ -69,7 +69,7 @@ test("外の値のストアを use(store).subscribe した関数が投げても�
   const state = live<S>({ n: 0 });
   provide(errStore, state, { bump() {} });
   const Sub = stanza(() => {
-    const s = useStore(errStore);
+    const s = defineStore(errStore);
     return { view: html(jsx("i", {})), connect: ({ use, signal }) => { use(s).subscribe(() => { throw new Error("outside"); }, { signal }); } };
   });
   const got = collectErrors();
@@ -81,7 +81,7 @@ test("外の値のストアを use(store).subscribe した関数が投げても�
 
 test("宣言したイベントの操作が投げたら onError に送り、ブラウザのイベントの配送には返さない", () => {
   const Btn = stanza(() => {
-    const [, actions] = useState({ n: 0 }, { boom: (): { n: number } => { throw new Error("reducer"); } });
+    const [, actions] = defineState({ n: 0 }, { boom: (): { n: number } => { throw new Error("reducer"); } });
     return { view: html(jsx("button", { onClick: actions.boom })) };
   });
   const got = collectErrors();
@@ -103,8 +103,8 @@ test("一覧の行の connect が投げたら、行ごとに 1 回だけ知ら�
   }));
   const control = { set(_ids: string[]) {}, bump() {} };
   const List = stanza(() => {
-    const [st, actions] = useState({ ids: ["a"], n: 0 }, { set: (s, ids: string[]) => ({ ...s, ids }), bump: s => ({ ...s, n: s.n + 1 }) });
-    const rows = useEach(st, s => s.ids.map(id => ({ id })), r => r.id);
+    const [st, actions] = defineState({ ids: ["a"], n: 0 }, { set: (s, ids: string[]) => ({ ...s, ids }), bump: s => ({ ...s, n: s.n + 1 }) });
+    const rows = defineEach(st, s => s.ids.map(id => ({ id })), r => r.id);
     return {
       view: html(jsx("div", { children: [jsx("ul", { children: rows.map(row => jsx(Row, { id: row.bind.id })) }), jsx("output", { children: st.bind.n })] })),
       connect: ({ use }) => { const a = use(actions); control.set = ids => a.set(ids); control.bump = () => a.bump(); },
@@ -131,7 +131,7 @@ test("条件で置くスタンザの connect が投げたら、置いたまま�
   const Boom = stanza(() => ({ view: html(jsx("i", {})), connect: () => { starts++; throw new Error("cond"); } }));
   const control = { toggle() {}, bump() {} };
   const View = stanza(() => {
-    const [st, actions] = useState({ open: false, n: 0 }, { toggle: s => ({ ...s, open: !s.open }), bump: s => ({ ...s, n: s.n + 1 }) });
+    const [st, actions] = defineState({ open: false, n: 0 }, { toggle: s => ({ ...s, open: !s.open }), bump: s => ({ ...s, n: s.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx(Boom, { present: st.bind.open }), jsx("output", { children: st.bind.n })] })),
       connect: ({ use }) => { const a = use(actions); control.toggle = () => a.toggle(); control.bump = () => a.bump(); },
@@ -157,12 +157,12 @@ const scale = createChannel("sca", { size: num({ min: 0, max: 100, default: 0 })
 
 test("フォリオのチャネルが投げても、ストアを読むスタンザは描き直される", () => {
   const Show = stanza(() => {
-    const s = useStore(errStore);
+    const s = defineStore(errStore);
     return { view: html(jsx("output", { children: s.bind.n })), connect: () => {} };
   });
   const control = { bump() {} };
   const App = folio(() => {
-    const [state, actions] = useState({ n: 0 }, { bump: s => ({ n: s.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { bump: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("body", { children: jsx(Show, {}) })),
       stores: [errStore.from(state, actions)],
@@ -187,14 +187,14 @@ test("起動の中の例外は、onError に送らずに createRoot / mount の�
 test("onError が投げても、例外は既定の送り先に回り、呼び出し元には投げない", () => {
   const control = { boom() {} };
   const Boom = stanza(() => {
-    const [st, actions] = useState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
+    const [st, actions] = defineState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),
       connect: ({ use, signal }) => { use(st).subscribe(() => { throw new Error("inner"); }, { signal }); control.boom = () => use(actions).boom(); },
     };
   });
   const App = folio(() => {
-    const [state, actions] = useState({ n: 0 }, { bump: s => s });
+    const [state, actions] = defineState({ n: 0 }, { bump: s => s });
     return { view: html(jsx("body", { children: jsx(Boom, {}) })), stores: [errStore.from(state, actions)] };
   });
   const captured = captureErrors();
@@ -207,7 +207,7 @@ test("onError が投げても、例外は既定の送り先に回り、呼び出
 test("onError を渡さなければ、既定の送り先(reportError がなければ console.error)に送る", () => {
   const control = { boom() {} };
   const Boom = stanza(() => {
-    const [st, actions] = useState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
+    const [st, actions] = defineState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),
       connect: ({ use, signal }) => { use(st).subscribe(() => { throw new Error("default"); }, { signal }); control.boom = () => use(actions).boom(); },
@@ -223,7 +223,7 @@ test("onError を渡さなければ、既定の送り先(reportError がなけ�
 
 test("createRoot の onError に関数以外を渡すと例外になる", () => {
   const App = folio(() => {
-    const [state, actions] = useState({ n: 0 }, { bump: s => s });
+    const [state, actions] = defineState({ n: 0 }, { bump: s => s });
     return { stores: [errStore.from(state, actions)] };
   });
   assert.throws(() => createRoot(App, undefined, { onError: "x" as never }), /onError には関数/);

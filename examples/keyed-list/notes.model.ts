@@ -117,5 +117,5 @@ export const finishRename = (st: ListState, title: string | null, now: number): 
   };
 };
 
-/** 状態の遷移。スタンザは useState(initial, actions) で使う。 */
+/** 状態の遷移。スタンザは defineState(initial, actions) で使う。 */
 export const actions = { add, remove, select, toggleStar, setSort, touch, startRename, finishRename };

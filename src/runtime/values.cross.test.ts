@@ -1,9 +1,9 @@
-// 対象:src/runtime/values.ts。useDerive の get は、購読していなくても今の値を返す(領域をまたぐ抜けの補い)。
+// 対象:src/runtime/values.ts。defineDerived の get は、購読していなくても今の値を返す(領域をまたぐ抜けの補い)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, useState, useDerive } from "../index.ts";
+import { html, stanza, defineState, defineDerived } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -38,18 +38,18 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
-test("状態が変わった後の use(useDerive).get() は、購読していなくても今の値を返す", () => {
+test("状態が変わった後の use(defineDerived).get() は、購読していなくても今の値を返す", () => {
   let get!: () => { double: number };
   let inc!: () => void;
   const S = stanza(() => {
-    const [state, actions] = useState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
-    const view = useDerive(state, st => ({ double: st.n * 2 }));
+    const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
+    const view = defineDerived(state, st => ({ double: st.n * 2 }));
     return {
       view: html(jsx("p", { children: view.bind.double })),
       connect: ({ use }) => { get = () => use(view).get(); inc = () => use(actions).inc(); },

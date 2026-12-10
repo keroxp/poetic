@@ -40,7 +40,7 @@
  *   消すと次の定義が「入っている」と思い込んだまま、テンプレートが無くなる)と、adoptedStyleSheets(定義ごとの CSS のキャッシュ)。
  * - 戻らないもの:見張りと委譲のリスナー(文書に付けたまま)、mount テンプレートのキャッシュ。これは戻さなくてよい。
  * - 定義の登録(runtime/context.ts の defs)はファイルの中でテストをまたいで溜まるが、干渉しない。createRoot が調べるのは、
- *   渡したフォリオから辿れる定義が useStore するストアだけ。
+ *   渡したフォリオから辿れる定義が defineStore するストアだけ。
  * - createRoot が起動の途中で失敗したら(子の connect が投げるなど)、ランタイムが置いたものを外して元に戻すので、
  *   RootHandle が返らなくても、次の createRoot は動く。
  * - ID は読み込み順で付くので、スタンザの定義はテスト間で使い回しても、作り直してもよい。ただし
@@ -58,8 +58,8 @@
  * - track(h): 止める手段を登録して h をそのまま返す。`const m = track(mount(S, host()))`、`track(createRoot(App, document.body))`、
  *   `track(provide(…))`。
  * - fire(el, type, init?) / click(el): イベントを発火する(bubbles、cancelable)。click は el.click() ではなく MouseEvent を送る。
- * - flush(): マイクロタスクとタイマー 0 を消化する(await flush())。MutationObserver の通知や useTask の完了を待つ。
- * - deferred<T>(): 外から resolve / reject できる Promise。useTask の中身を、テストの好きな時に終わらせる。
+ * - flush(): マイクロタスクとタイマー 0 を消化する(await flush())。MutationObserver の通知や defineTask の完了を待つ。
+ * - deferred<T>(): 外から resolve / reject できる Promise。defineTask の中身を、テストの好きな時に終わらせる。
  * - captureErrors(): console.error を捕まえる。`const errors = captureErrors(); … errors.calls`(引数の配列の配列)。
  *   戻すのは afterEach に任せてよい(途中で戻すなら errors.restore())。
  * - devStats(): 見張りの数。{ violations, renders }(スタンザの ID ごと)。

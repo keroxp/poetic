@@ -388,7 +388,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
   let ref: RefMarker | undefined;
   for (const [name, value] of Object.entries(node.props)) {
     if (name === "ref") {
-      if (!(value instanceof RefMarker) || value.tag !== "island") throw new Error(`${owner.id}: Island の ref には useRef(Island) を渡します`);
+      if (!(value instanceof RefMarker) || value.tag !== "island") throw new Error(`${owner.id}: Island の ref には defineRef(Island) を渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの ref です`);
       ref = value;
       continue;
@@ -401,7 +401,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
     const text = attrText(node.tag, name, value);
     if (text !== null) attrs.set(name, text);
   }
-  if (!ref) throw new Error(`${owner.id}: Island には ref を付けます(const body = useRef(Island)、<Island ref={body} />)`);
+  if (!ref) throw new Error(`${owner.id}: Island には ref を付けます(const body = defineRef(Island)、<Island ref={body} />)`);
   attrs.set("data-ref", ref.name);
   for (const [name, value] of options.extra ?? []) attrs.set(name, value);
   return elementNode("div", attrs);
@@ -632,7 +632,7 @@ function checkSubjects(def: Def, css: string) {
 
 /**
  * @keyframes、@property、@font-face は @scope の中に置いても大域になる。
- * スタンザでは、名前を useName で得たものに限る(直書きだと、同じ名前のスタンザどうしで黙って上書きし合う)。
+ * スタンザでは、名前を defineName で得たものに限る(直書きだと、同じ名前のスタンザどうしで黙って上書きし合う)。
  * フォリオは文書に 1 つだけなので直書きしてよい。
  */
 function checkGlobalNames(def: Def, css: string) {
@@ -640,9 +640,9 @@ function checkGlobalNames(def: Def, css: string) {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const bad = (rule: string, name: string, hint: string) => {
     if (def.names.includes(name)) return;
-    throw new Error(`${def.id}: ${rule} の名前「${name}」は大域です。他のスタンザと衝突しないよう、useName で得た名前を使います(${hint})。共有するものはフォリオの css に書きます`);
+    throw new Error(`${def.id}: ${rule} の名前「${name}」は大域です。他のスタンザと衝突しないよう、defineName で得た名前を使います(${hint})。共有するものはフォリオの css に書きます`);
   };
-  for (const m of text.matchAll(/@(?:-\w+-)?keyframes\s+("?)([^\s{"]+)\1/g)) bad("@keyframes", m[2]!, "const x = useName(\"x\") と css`@keyframes ${x} { … }`");
+  for (const m of text.matchAll(/@(?:-\w+-)?keyframes\s+("?)([^\s{"]+)\1/g)) bad("@keyframes", m[2]!, "const x = defineName(\"x\") と css`@keyframes ${x} { … }`");
   for (const m of text.matchAll(/@property\s+--([^\s{]+)/g)) bad("@property", m[1]!, "css`@property --${x} { … }`");
   for (const m of text.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
     const family = /font-family\s*:\s*(?:"([^"]*)"|'([^']*)'|([^;}]+))/.exec(m[1]!);

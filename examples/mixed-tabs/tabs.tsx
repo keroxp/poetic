@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props, useState, useRef, useDerive, useEach } from "poetic";
+import { stanza, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs.model.ts";
 
@@ -15,7 +15,7 @@ interface DocNeeds {
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
 export const DocView = stanza((props: Props<DocNeeds>) => {
-  const area = useRef("textarea");
+  const area = defineRef("textarea");
 
   return {
     view: html(
@@ -129,10 +129,10 @@ export const TabBody = stanza((props: Props<BodyProps>) => {
 // ---- 全体 ----
 
 export const Workspace = stanza((props: Props<FontProps>) => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const view = useDerive(state, model.view);
-  const strip = useEach(state, model.tabs, tab => tab.id);
-  const bodies = useEach(state, model.tabs, tab => tab.id);
+  const [state, actions] = defineState(model.initial, model.actions);
+  const view = defineDerived(state, model.view);
+  const strip = defineEach(state, model.tabs, tab => tab.id);
+  const bodies = defineEach(state, model.tabs, tab => tab.id);
 
   return {
     view: html(

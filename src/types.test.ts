@@ -25,7 +25,7 @@ test("JSX の属性:React の名前(className、htmlFor、小文字の on*、key
     const c: Div = { onclick: "alert(1)" };
     // @ts-expect-error 小文字の on* は ActionRef でも書けない
     const d: Div = { onclick: actions.go };
-    // @ts-expect-error key は書けない(一覧のキーは useEach で決める)
+    // @ts-expect-error key は書けない(一覧のキーは defineEach で決める)
     const e: Div = { key: "a" };
     // @ts-expect-error 知らないタグでも同じ
     const f: Custom = { className: "a" };

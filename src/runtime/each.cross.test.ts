@@ -3,7 +3,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, useState, useEach } from "../index.ts";
+import { html, stanza, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -36,7 +36,7 @@ import assert from "node:assert/strict";
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
@@ -52,8 +52,8 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   try {
     let set!: (ids: string[]) => void;
     const S = stanza(() => {
-      const [state, actions] = useState({ ids: ["a", "b", "c"] }, { set: (_st, ids: string[]) => ({ ids }) });
-      const rows = useEach(state, st => st.ids.map(id => ({ id })), i => i.id);
+      const [state, actions] = defineState({ ids: ["a", "b", "c"] }, { set: (_st, ids: string[]) => ({ ids }) });
+      const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
       return {
         view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.id })) })),
         connect: ({ use }) => { const a = use(actions); set = ids => a.set(ids); },

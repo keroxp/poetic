@@ -1,5 +1,5 @@
 // スタンザの公開 API。
-export { stanza, folio, createStore, html, css, Island, Slot, useState, useRef, useDerive, useEach, useName, useTask, useStore,
+export { stanza, folio, createStore, html, css, Island, Slot, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore,
   type StanzaTools, type StanzaDefinition, type FolioDefinition, type FolioComponent, type StanzaComponent, type StyleSheet, type View,
   type RootTag, type IslandRef, type IslandElement, type StateView, type ConnectTools,
   type ElementHandle, type InputHandle, type TextFieldHandle, type SelectHandle, type DialogHandle, type RowsLive, type PropsHandle as Props,

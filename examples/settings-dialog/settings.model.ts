@@ -49,7 +49,7 @@ export const setCombo = (st: SettingsState, id: string, combo: string): Settings
   shortcuts: st.shortcuts.map(s => (s.id === id ? { ...s, combo } : s)),
 });
 
-/** 設定の状態の遷移。スタンザは useState(initial, actions) で使う。 */
+/** 設定の状態の遷移。スタンザは defineState(initial, actions) で使う。 */
 export const actions = { open, close, showGeneral, showAppearance, showShortcuts, visitGeneral, setCombo };
 
 /** マークアップに写す派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */

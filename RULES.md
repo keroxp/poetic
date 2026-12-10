@@ -9,7 +9,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 ## 1. 守るべき不変条件
 
 1. **JS は DOM の構造を作らない。**構造はすべて `view` に書き、ランタイムが定義ごとに 1 回だけテンプレートにする。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
-2. **表示は状態だけで決まる。**状態はスタンザの中(`useState`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
+2. **表示は状態だけで決まる。**状態はスタンザの中(`defineState`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
 3. **見た目は CSS が決める。**JS は `style` を直接書かない。状態はチャネル(data-* と CSS 変数)を通して CSS に渡す。
 4. **DOM を書くのはランタイムだけ。**属性・テキスト・構造・スタイルは、状態からランタイムが描く。`connect` が要素に対してしてよいのは、聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、`<dialog>` の開閉、ポインタの捕捉)を動かすことだけ。`use(refs)` が生の要素ではなく取っ手を返すのはこのため(8 章)。開発中は、描き直し以外の DOM の変化をランタイムが見つけて知らせる。
 
@@ -23,7 +23,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 | `app.tsx` | フォリオ(`folio(…)`。`view` がなくても `app.tsx`。文書に 1 つのルートスタンザ。根は `<body>`)。`index.html` の `<script type="module">` で `createRoot(App, document.body)` する。部分導入では `view` のないフォリオを `createRoot(App)` し、戻り値の `mount()` で置く(9 章) |
 | `xxx.model.ts` | 状態の型、初期値、遷移(`(state, ...args) => state` の純粋な関数)。DOM を知らない |
 | `xxx.channel.ts` | フォリオやスタンザの CSS が共有するチャネルの定義 |
-| `xxx.store.ts` | フォリオが提供し、スタンザが `useStore` で読むストアの契約(型と名前だけ。9 章) |
+| `xxx.store.ts` | フォリオが提供し、スタンザが `defineStore` で読むストアの契約(型と名前だけ。9 章) |
 | `index.html` | 静的な HTML。見出しや説明など振る舞いのない部分は手で書き、スタンザの置き場所(`<div id="…">`)を用意する。`<html>` は JSX に書かない |
 
 - **`.tsx` は UI(スタンザとフォリオ)だけ。**JSX を書くのはこのファイルで、種類を表す接尾辞は付けない(スタンザかフォリオかは `stanza(…)` / `folio(…)` で分かる)。
@@ -36,14 +36,14 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 ## 3. スタンザの形
 
 ```tsx
-import { stanza, html, css, useRef, type Props } from "poetic";
+import { stanza, html, css, defineRef, type Props } from "poetic";
 import { themeChannel } from "./theme.channel.ts";
 
 export const ThemeSwitch = stanza((props: Props<{
   dark: boolean;
   toggle: () => void;
 }>) => {
-  const button = useRef("button");
+  const button = defineRef("button");
 
   return {
     view: html(
@@ -62,7 +62,7 @@ export const ThemeSwitch = stanza((props: Props<{
 });
 ```
 
-- `.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は中で道具(`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- `.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineTask`、`defineName`、`defineStore`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする(`stanza((props: Props<…>) => …)`)。受け取るものがなければ引数を書かない。フォリオの定義関数は引数を取らない。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。フォリオ(`folio(…)`)はこれに `channels`(7 章)と `stores`(9 章)を加えられる。ほかの欄を返すと例外になる。`channels` と `stores` を `stanza(…)` に書くと型エラー。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
@@ -76,9 +76,11 @@ export const ThemeSwitch = stanza((props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`useName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`useName` は名前の文字列を返す)。
+- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineTask`、`defineName`、`defineStore`。`defineName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`defineName` は名前の文字列を返す)。
+  - **`define*` は、定義に欄を 1 つ設けて、その名前(ハンドル)を返す。**値ではない。定義ごとに 1 回だけ動き(インスタンスごとではない)、値はインスタンスごとに `connect` の中の `use(x)` で引く。定義して(define)、使う(use)。`defineStore` はストアを作るのではなく(作るのは `createStore`)、提供されたストアを読む欄を定義する。
+  - **`create*` との違い。**`create*`(`createStore`、`createChannel`、`createRoot`)は呼んだ時点で値を作る。`define*` は定義に欄を設けるだけ。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。定義関数の外(`connect` の中など)で呼ぶと例外になる。
-  - 道具を組み合わせた自分の関数を作ってよい(定義関数の中から同期的に呼ぶ)。名前は道具と同じく `use*` にする。
+  - 道具を組み合わせた自分の関数を作ってよい(定義関数の中から同期的に呼ぶ)。名前は道具と同じく `define*` にする(`defineDraft()`)。
 - **大文字で始まる名前は、スタンザとフォリオだけ**(`export const Sidebar = stanza(…)`、`export const App = folio(…)`)。JSX で `<Sidebar />` と置けるのも大文字の名前だから。契約を作る関数は小文字の `create*`(`createChannel`、`createStore`)、作った契約は小文字の変数(`sidebarChannel`、`editorStore`)に入れる。`poetic` が出す `Island` / `Slot` は JSX の要素として書く部品なので大文字。
 - **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、フォリオのチャネルは `channels`、ストアは `stores`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
 
@@ -86,14 +88,14 @@ export const ThemeSwitch = stanza((props: Props<{
 
 | 道具 | 書き方 | 意味 |
 |---|---|---|
-| `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
-| `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
+| `defineState` | `const [state, actions] = defineState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
+| `defineRef` | `const button = defineRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`defineRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `props` | `stanza((props: Props<{ title: string }>) => …)` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
-| `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
-| `useTask` | `const save = useTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
-| `useStore` | `const editor = useStore(editorStore)` | フォリオが提供するストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`useEach` / `useDerive` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
-| `useDerive` | `const view = useDerive(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`useDerive(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
-| `useName` | `const spin = useName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
+| `defineEach` | `const rows = defineEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`defineEach(props, p => p.rows, r => r.id)`) |
+| `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
+| `defineStore` | `const editor = defineStore(editorStore)` | フォリオが提供するストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`defineEach` / `defineDerived` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
+| `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
+| `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
 返す欄:
 
@@ -107,17 +109,17 @@ export const ThemeSwitch = stanza((props: Props<{
 
 - **状態とアクションは必ず組で宣言する。**アクションのない状態は定数で、アクションは状態なしに作れない。
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
-- **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `useState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`useState({ recording: false }, { start: () => ({ recording: true }) })`)。
+- **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `defineState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`defineState({ recording: false }, { start: () => ({ recording: true }) })`)。
 
-書く順序:ハンドル(`useStore` → `useState` → `useTask` → `useDerive` → `useRef` → `useEach` → `useName`)→ `return { view, style, connect }`。
+書く順序:ハンドル(`defineStore` → `defineState` → `defineTask` → `defineDerived` → `defineRef` → `defineEach` → `defineName`)→ `return { view, style, connect }`。
 
-### 4.3 非同期の操作:`useTask`
+### 4.3 非同期の操作:`defineTask`
 
-アクションは純粋な同期関数のままにし、保存・読み込み・IPC などの非同期の処理は `useTask` で宣言する。結果は `done` のアクションで状態に入れる。
+アクションは純粋な同期関数のままにし、保存・読み込み・IPC などの非同期の処理は `defineTask` で宣言する。結果は `done` のアクションで状態に入れる。
 
 ```tsx
-const [state, actions] = useState({ doc: null as Doc | null }, { loaded: (st, doc: Doc) => ({ ...st, doc }) });
-const load = useTask(async (id: string, { signal }) => fetchDoc(id, signal), { mode: "replace", done: actions.loaded });
+const [state, actions] = defineState({ doc: null as Doc | null }, { loaded: (st, doc: Doc) => ({ ...st, doc }) });
+const load = defineTask(async (id: string, { signal }) => fetchDoc(id, signal), { mode: "replace", done: actions.loaded });
 
 view: html(
   <>
@@ -146,11 +148,11 @@ view: html(
 |---|---|---|
 | `state` | `state.bind.open`(属性の値に書く) | `get()`、`subscribe(fn, { signal })`。読むだけで、`set` はない。`subscribe` は登録したときには呼ばれないので、今の値が要るなら `get()` で読む |
 | `actions` | `actions.toggle`(`onClick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
-| `button`(`useRef`) | `ref={button}`(タグ名が一致する要素にだけ書ける。違えば型エラー) | 要素の取っ手(生の要素ではない。8 章) |
-| `rows`(`useEach`) | `rows.map(row => …)` | `element(key)`、`ref(key, rename)`、`keyOf(event, rename?)` |
-| `save`(`useTask`) | `save.run`、`save.run.with(…)`(`onClick` などに書く)、`save.bind.pending` / `save.bind.error` | `run(arg)`(終わったら解決する Promise)、`get()`、`subscribe(fn, { signal })` |
-| `view`(`useDerive`) | `view.bind.x` | `get()`、`subscribe(fn, { signal })` |
-| `editor`(`useStore`) | `editor.bind.x`、`editor.actions.save` | `get()`、`subscribe(fn, { signal })`、`actions` |
+| `button`(`defineRef`) | `ref={button}`(タグ名が一致する要素にだけ書ける。違えば型エラー) | 要素の取っ手(生の要素ではない。8 章) |
+| `rows`(`defineEach`) | `rows.map(row => …)` | `element(key)`、`ref(key, rename)`、`keyOf(event, rename?)` |
+| `save`(`defineTask`) | `save.run`、`save.run.with(…)`(`onClick` などに書く)、`save.bind.pending` / `save.bind.error` | `run(arg)`(終わったら解決する Promise)、`get()`、`subscribe(fn, { signal })` |
+| `view`(`defineDerived`) | `view.bind.x` | `get()`、`subscribe(fn, { signal })` |
+| `editor`(`defineStore`) | `editor.bind.x`、`editor.actions.save` | `get()`、`subscribe(fn, { signal })`、`actions` |
 | `props` | `props.bind.title`(値の束縛)、`props.select`(受け取った操作) | 親から渡された値 |
 
 `use` は `connect` の引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
@@ -168,10 +170,10 @@ view: html(
 - `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
-- **イベント**:`onClick={actions.toggle}` のように、`useState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
-- **参照**:`ref={button}`。`useRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
+- **イベント**:`onClick={actions.toggle}` のように、`defineState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **参照**:`ref={button}`。`defineRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
-- **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `useDerive` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `useDerive` で値にする。
+- **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `defineDerived` で値にする。
 - **条件で出し入れする**:`<ul present={state.bind.open}>…</ul>` と書くと、条件が true の間だけ要素を DOM ごと置く。スタンザにも書ける(`<Panel present={state.bind.open} />`)。DOM ごと出し入れする書き方はこれだけ。
   - 2 つのうち 1 つを置くなら、条件と反転した条件を並べる:`<ImageView present={item.bind.kind.is("image")} />` と `<DocView present={item.bind.kind.is("image").not()} />`。種類が 3 つ以上なら `.is(…)` を並べる。
   - 値は束縛か、`.is(…)` / `.not()` を付けた束縛。真偽値の定数も書ける(`false` なら置かない)。
@@ -180,9 +182,9 @@ view: html(
   - 外すと、中のスタンザのインスタンスは捨てられる。置き直すと初期状態から。
   - 見せる/隠すだけなら、CSS か `hidden={…}` で書く(DOM と状態が残る)。
 - **テキストの束縛**:`<span>{state.bind.x}</span>`。束縛は**要素のただ 1 つの子**にする(他のテキストや要素と並べると描画エラー)。
-- **一覧**:`useEach` で宣言し、`<ul>{rows.map(row => <li>…</li>)}</ul>` と書く。
+- **一覧**:`defineEach` で宣言し、`<ul>{rows.map(row => <li>…</li>)}</ul>` と書く。
   - `rows.map(…)` は要素のただ 1 つの子にする。行は根の要素を 1 つにする。
-  - 1 つの `useEach` の `map` は 1 か所にだけ書く(2 か所目は例外)。同じ一覧を 2 か所に描くときは、同じ元とキーで `useEach` を 2 つ宣言する。
+  - 1 つの `defineEach` の `map` は 1 か所にだけ書く(2 か所目は例外)。同じ一覧を 2 か所に描くときは、同じ元とキーで `defineEach` を 2 つ宣言する。
   - 行の中では `row.bind.x` で項目に束縛する。項目全体は `row.value` で束縛する。どちらもその `map` の中で使う。
   - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る。新しいキーの行だけテンプレートを複製する。
   - 項目には、行に写す値をすべて入れる(選択中か、星付きかなど)。行の見た目は `data-*` に束縛して CSS で決める。行ごとに要素を出し入れしない(名前の変更中の入力欄も、最初から置いて CSS で出し分ける)。
@@ -193,7 +195,7 @@ view: html(
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値は定義の時点で 1 回だけ評価され、テンプレートにも、すべてのインスタンスにも同じ値が入る。時刻や乱数は `connect` で決めて操作の引数に渡す。
 - **スタンザの `view` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
-- **派生した値**:状態から計算した値(条件、表示用の文字列)は `useDerive` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件に使える。`connect` で `textContent` を書かない。
+- **派生した値**:状態から計算した値(条件、表示用の文字列)は `defineDerived` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件に使える。`connect` で `textContent` を書かない。
 - **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい。子に渡す値と操作は `props` に書く。子要素は、子が `<Slot />` を持つときに渡せる(8 章)。
 - **フォーカス**:状態から決まるフォーカスは `focus={pane.bind.active}` と束縛する。値が false から true になったときに、その要素へフォーカスを移す(すでに中にフォーカスがあれば動かさない)。属性は書かない。最初の描画では動かさず、後から複製した行では動かす。
 
@@ -251,12 +253,12 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 - **枠の CSS は、差し込み口の要素までで止まる。**中身には届かない(枠の `button { width: 100% }` は中身のボタンに効かない)。子の根の要素を親が配置するのと同じで、差し込み口の要素は「中身を持たない子」として枠が並べ方を決める。
 - **差し込み口の要素は枠のもの。**書いた側の、根を主語にした規則(`:scope { … }`、`&.x { … }`、`${ch.is(…)} { … }`)は差し込み口に当たらない(ランタイムが `:not([data-slot])` を付ける)。差し込み口の中では、先祖の位置の `:scope` は差し込み口の要素を指す(`:scope > p` は中身の最上位の `p`)。
 - 継承する値(`color`、`font`、CSS 変数)は木に沿って枠から中身へ継承される。枠から中身へ見た目の調整値を渡すなら CSS 変数を使う。
-- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きは描画エラー)。フォリオの `style` は直書きしてよい。
+- **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `defineName` の戻り値を使う(直書きは描画エラー)。フォリオの `style` は直書きしてよい。
 
 ```tsx
 stanza(() => {
-  const spin = useName("spin");     // "spin-3" のように、ほかのスタンザと重ならない名前
-  const angle = useName("angle");
+  const spin = defineName("spin");     // "spin-3" のように、ほかのスタンザと重ならない名前
+  const angle = defineName("angle");
   return {
     view: …,
     style: css`
@@ -288,13 +290,13 @@ export const layout = createChannel("layout", {
 
 ```tsx
 // app.tsx
-import { folio, html, useState } from "poetic";
+import { folio, html, defineState } from "poetic";
 import { layout } from "./layout.channel.ts";
 import { List } from "./list.tsx";
 
 export const App = folio(() => {
   const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
-  const [state] = useState(initial, {});
+  const [state] = defineState(initial, {});
 
   return {
     view: html(<body><List /></body>),
@@ -357,7 +359,7 @@ style: css`
 
 ### 要素の取っ手
 
-`use(ref)` と `use(rows)` が返すのは、見た目を作らない操作だけを持つ取っ手。型は `useRef` のタグ名で決まる。
+`use(ref)` と `use(rows)` が返すのは、見た目を作らない操作だけを持つ取っ手。型は `defineRef` のタグ名で決まる。
 
 | 取っ手 | 操作 |
 |---|---|
@@ -370,7 +372,7 @@ style: css`
 - **一覧の行**は `use(rows)` で引く:`element(key)` は行の根、`ref(key, rename)` は行の中の ref。イベントがどの行で起きたかは `keyOf(event)`、どの行のどの ref かは `keyOf(event, rename)`(その ref の中で起きたときだけキーを返す)。
 - **フォームの値はブラウザが持つ。**入力中の値を状態に写さない。始めるときに `value` を入れ、確定のときに読んで操作に渡す。
   - **入力中の値から計算した表示**(文字数、頻出語)は、`input` のリスナーで `value` を読んで計算し、**結果だけ**を操作で状態に入れてよい。値そのものは状態に入れない。
-  - 数の決まった入力欄(エディタ A と B)は、`useRef("textarea")` を欄の数だけ書く。初めの値はマークアップに書いてよい(`<textarea>{model.texts.a}</textarea>`)。
+  - 数の決まった入力欄(エディタ A と B)は、`defineRef("textarea")` を欄の数だけ書く。初めの値はマークアップに書いてよい(`<textarea>{model.texts.a}</textarea>`)。
   - 一覧の行の入力欄に初めの値を入れるときは、`connect` で `use(rows).ref(key, field).value = …` と入れる。行の項目をテキストとして束縛しない(ユーザーが入力した後は効かない)。
   - **取っ手で `value` を書けるのは、利用者が編集する値を持つ欄だけ**(テキストの類の `input`、`range`、`color`、日付の類、`textarea`、`select`)。`input` の `type` が `checkbox` / `radio` / `hidden` / `button` / `submit` / `reset` / `image` / `file` のとき、取っ手に `value` を書くと例外になる(読むことはできる)。これらの `value` は属性に映るか、書けない。JSX の属性に書き、変わる値は状態から束縛する(`<input type="checkbox" value={state.bind.id} />`)。チェックの状態は `checked` で動かす。
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
@@ -383,7 +385,7 @@ style: css`
 ```tsx
 import { Island } from "poetic";
 
-const body = useRef(Island);
+const body = defineRef(Island);
 
 return {
   view: html(
@@ -444,7 +446,7 @@ export const Header = stanza((props: Props<{ title: string; close: () => void }>
 - 他のスタンザが持つハンドルは渡せない(描画エラー)。
 - 定義関数が引数で `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すと描画エラーになる。
 - **受け取った値をマークアップで束縛する(props)**:`<span>{props.bind.title}</span>`、`<img src={props.bind.src} />`、オブジェクトなら欄まで下りて `{props.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(props).title` で今の値を読める(読むたびに親の値を引く)。
-- 受け取った値から計算するときは `useDerive(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
+- 受け取った値から計算するときは `defineDerived(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
 - 条件(`<X present={x} />`)を付けても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
 
 ### 描き直しの差分
@@ -460,11 +462,11 @@ export const Header = stanza((props: Props<{ title: string; close: () => void }>
 置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
-import { stanza, html, Slot, css, useState, type Props } from "poetic";
+import { stanza, html, Slot, css, defineState, type Props } from "poetic";
 
 // 枠:中身を知らない
 export const Collapsible = stanza((props: Props<{ title: string }>) => {
-  const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
+  const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
       <section data-open={state.bind.open}>
@@ -502,7 +504,7 @@ view: html(
 `rows.map` の中で付けた要素 ref は、一覧のキーと組にして引く。たとえば分割エディタでは、ペインとツールバーを同じスタンザに置き、クリック時に選択中の行の入力欄を引く。
 
 ```tsx
-const field = useRef("textarea");
+const field = defineRef("textarea");
 // panes.map(row => <section><textarea ref={field} /></section>) で配置する
 
 connect: ({ use, signal }) => {
@@ -519,8 +521,8 @@ connect: ({ use, signal }) => {
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
 - 分けるときは、状態を共通の親(フォリオでもよい)に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
-- **文書全体の値は、フォリオのストアで配る**(9 章の「ストア」)。使うスタンザが `useStore` で読み、間のスタンザは何も中継しない。部分木ごとに値を変える仕組み(Context)はない。
-- 局所的な受け渡し(一覧 → 行、パネル → 中身)は、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`useEach(props, d => d.rows, r => r.id)`)。
+- **文書全体の値は、フォリオのストアで配る**(9 章の「ストア」)。使うスタンザが `defineStore` で読み、間のスタンザは何も中継しない。部分木ごとに値を変える仕組み(Context)はない。
+- 局所的な受け渡し(一覧 → 行、パネル → 中身)は、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`defineEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。
 
 ---
@@ -536,7 +538,7 @@ connect: ({ use, signal }) => {
 - 条件が false になると DOM を外し、子孫の `connect` に渡した `signal` も中断する。あとで表示を戻したときに要る値は、置く側の状態に持ち、属性で渡す。
 - DOM を保ったまま表示を切り替えるときは `hidden` や CSS を使う。
 - **一覧の行に置くスタンザ**も、置き場所の属性で `props` を受け取る。表示などに必要な欄は `rows.map(row => <Row title={row.bind.title} />)`、項目全体が要る場合は `rows.map(row => <TreeNode item={row.value} />)` と書く。属性の型は TypeScript で確認できる。
-  - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `useState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
+  - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `defineState` に持ち、自分の根の要素の `data-*` に束縛する。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - 操作に行のキーが要るなら、`id={row.bind.id}` と渡し、子で `props.pick.with(props.bind.id)` と書く。置く側で `pick={actions.pick.with(row.bind.id)}` と引数を束縛してもよい。
 
 ## 9. フォリオ
@@ -568,7 +570,7 @@ app.mount(NoteList, document.querySelector("#notes")!);
 | `style` | 書けない(効かせる根がない) | 根を `:scope` で指す |
 | `stores`、`channels`、`connect`、状態 | 書ける | 書ける |
 
-部分導入から全体導入へは、`view` を足して `createRoot` に根を渡すだけ。`useStore` する側も、`mount` で置いた側も変わらない。
+部分導入から全体導入へは、`view` を足して `createRoot` に根を渡すだけ。`defineStore` する側も、`mount` で置いた側も変わらない。
 
 ### フォリオを定義する:`folio`
 
@@ -600,7 +602,7 @@ createRoot(Editor, { onError });   // view のないフォリオは、根の代�
   - `channel`:外の値(`LiveValue`)から書くチャネルの関数。
   - `start`:一覧の行、条件(`present`)、差し込み口の中身として後から置いたスタンザの起動(`connect` を含む)。その子の要素は置いたまま動かさず、親の描き直しでは起動し直さない。行や条件が外して置き直すと、起動し直す。
 - **`info.stanza` は、例外が起きたスタンザ(フォリオを含む)の ID。**
-- **`useTask` の関数の例外は、ここに来ない。**状態の `error` に入り、`fail` の操作に渡る(4 章)。
+- **`defineTask` の関数の例外は、ここに来ない。**状態の `error` に入り、`fail` の操作に渡る(4 章)。
 
 ### 根を引き継ぐ:`view`(全体導入)
 
@@ -621,12 +623,12 @@ createRoot(Editor, { onError });   // view のないフォリオは、根の代�
 
 ```tsx
 // app.tsx
-import { folio, html, css, useState } from "poetic";
+import { folio, html, css, defineState } from "poetic";
 import { Sidebar } from "./sidebar.tsx";
 import { sidebar } from "./sidebar.channel.ts";   // createChannel("sidebar", { open: bool({ default: true }) })
 
 export const App = folio(() => {
-  const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
+  const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
       <body>
@@ -642,7 +644,7 @@ export const App = folio(() => {
 - **`view` の根は `<html>` か `<body>` 1 つ**で、それ以外は例外。根の要素は作らずに、`createRoot` に渡した要素そのものを引き継ぐ。根に属性は書けない(描画エラー)。`<html>` と `<body>` は、フォリオの根の位置にだけ書ける。
 - **根の直下に書いた子(要素やスタンザ)は、根の末尾に足す。**
 - 根の直下に置いたスタンザには、フォリオの状態と操作を props で渡せる。
-- **離れた場所(根の中の既存の要素)には、戻り値の `mount` で置く**(下の「置く:`mount`」)。`mount` で置いたスタンザに、フォリオの `useState` を束縛で渡す手段はない。共有する状態と操作はストアにして、`useStore` で読む。
+- **離れた場所(根の中の既存の要素)には、戻り値の `mount` で置く**(下の「置く:`mount`」)。`mount` で置いたスタンザに、フォリオの `defineState` を束縛で渡す手段はない。共有する状態と操作はストアにして、`defineStore` で読む。
 - **管理するのは、根の直下に足した中身(と `mount` で置いたスタンザ)だけ。**根の中のほかの DOM は読みも書きもせず、開発中の見張りも見ない。`<head>` や、振る舞いのない見出し・説明文は `index.html` に手で書く。
 - **フォリオの `style` は根を `:scope` で指す。**`@scope` の根は `<body>`(または `<html>`)なので、足した中身の外の静的な要素にも効く(子のスタンザの中には効かない)。根が `<body>` なら `body { … }` は描画エラーで、`:scope { … }` と書く。`@keyframes` などの大域の名前は直書きしてよい。
 - `channels` の値は、`stop()` したとき(と、起動に失敗したとき)に外す。フォリオが書いた名前の属性と CSS 変数を外し(同じ名前の属性がもとからあっても、上書き前の値には戻さない)、ほかの属性は残す。
@@ -675,9 +677,9 @@ outline.stop();                      // 止めて DOM から外す
 - `element` は置いた側(既存のコード)のもの。スタンザはその中に根の要素を足すだけで、外は書かない。開発中の見張りも、スタンザの中だけを見る。
 - `signal` を渡すと、中断したときに外す。`stop()` は何度呼んでもよい。
 
-### ストア:`createStore` / `stores` / `useStore`
+### ストア:`createStore` / `stores` / `defineStore`
 
-文書に 1 つの状態と操作(開いている文書、選択、設定)は、フォリオがストアとして提供し、どの深さのスタンザでも `useStore` で読む。props の中継が要らない。
+文書に 1 つの状態と操作(開いている文書、選択、設定)は、フォリオがストアとして提供し、どの深さのスタンザでも `defineStore` で読む。props の中継が要らない。
 
 ```ts
 // editor.store.ts — 契約。型と名前だけ(チャネルと同じ)
@@ -688,14 +690,14 @@ export const editorStore = createStore<{ activeId: string | null; dirty: boolean
 ```tsx
 // app.tsx — 提供するのはフォリオ
 export const App = folio(() => {
-  const [state, actions] = useState(model.initial, model.actions);
+  const [state, actions] = defineState(model.initial, model.actions);
   return { view: html(<body><Workbench /></body>), stores: [editorStore.from(state, actions)] };
 });
 
 // status-bar.tsx — 何段下でも
 export const StatusBar = stanza(() => {
-  const editor = useStore(editorStore);
-  const view = useDerive(editor, st => ({ label: st.activeId ?? "(なし)" }));
+  const editor = defineStore(editorStore);
+  const view = defineDerived(editor, st => ({ label: st.activeId ?? "(なし)" }));
   return { view: html(
     <footer>
       <span>{view.bind.label}</span>
@@ -707,7 +709,7 @@ export const StatusBar = stanza(() => {
 
 - **契約は `createStore<状態, アクション>(名前)`。**アクションは引数を受け取って何も返さない関数の型で書く(interface でよい)。
 - **提供はフォリオの `stores` 欄。**`store.from(state, actions)` の状態とアクションの型が契約と合わなければ型エラー。同じストアを 2 回書くと例外。`stanza(…)` に `stores` を書くと型エラー。
-- **既存のコードが持つ状態も、フォリオから提供できる**(`useState` に移さなくてよい)。`store.from(外の値, アクションの関数)` と書く。外の値は `get` / `subscribe` を持つ値(`LiveValue`)、アクションは契約の名前ごとの関数。外の値が知らせたら、`useStore` したスタンザを描き直す。購読はフォリオの `stop()` で外れる(`subscribe` が返す解除関数も呼ぶ)。
+- **既存のコードが持つ状態も、フォリオから提供できる**(`defineState` に移さなくてよい)。`store.from(外の値, アクションの関数)` と書く。外の値は `get` / `subscribe` を持つ値(`LiveValue`)、アクションは契約の名前ごとの関数。外の値が知らせたら、`defineStore` したスタンザを描き直す。購読はフォリオの `stop()` で外れる(`subscribe` が返す解除関数も呼ぶ)。
 
   ```tsx
   export const App = folio(() => ({
@@ -715,13 +717,13 @@ export const StatusBar = stanza(() => {
     stores: [editorStore.from(app.editorLive, { open: id => app.open(id), save: () => app.save() })],
   }));
   ```
-- **読むのは `useStore(store)`。**`editor.bind.x` は自分の状態と同じように束縛・条件・`.with(…)` の引数に使え、`useEach(editor, …)` / `useDerive(editor, …)` の元にできる。`editor.actions.x` は操作(`.with(…)` も可、子の props にも渡せる)。`connect` では `use(editor)` で `get()` / `subscribe()` / `actions`。
-- **ストアが変わると、`useStore` したスタンザを描き直す。**値の変わらない束縛は DOM を書かない。一覧の行のように数の多いスタンザは `useStore` せず、一覧が `useStore` して行に props で渡す(行は差分で描き直される)。
-- **提供は文書にストアごと 1 つ。**`createRoot` の時点で、フォリオから辿ったスタンザが `useStore` するストアをフォリオが提供していなければ例外。`mount` で置いたスタンザは、置いた時点で提供がなければ例外。
+- **読むのは `defineStore(store)`。**`editor.bind.x` は自分の状態と同じように束縛・条件・`.with(…)` の引数に使え、`defineEach(editor, …)` / `defineDerived(editor, …)` の元にできる。`editor.actions.x` は操作(`.with(…)` も可、子の props にも渡せる)。`connect` では `use(editor)` で `get()` / `subscribe()` / `actions`。
+- **ストアが変わると、`defineStore` したスタンザを描き直す。**値の変わらない束縛は DOM を書かない。一覧の行のように数の多いスタンザは `defineStore` せず、一覧が `defineStore` して行に props で渡す(行は差分で描き直される)。
+- **提供は文書にストアごと 1 つ。**`createRoot` の時点で、フォリオから辿ったスタンザが `defineStore` するストアをフォリオが提供していなければ例外。`mount` で置いたスタンザは、置いた時点で提供がなければ例外。
 - **ストアの提供は、フォリオと一緒に終わる**(上の「起動と停止」)。
 
 ```ts
-// 既存のコードが持つ一覧を、ストアとして提供する(フォリオの useState に移さなくてよい)
+// 既存のコードが持つ一覧を、ストアとして提供する(フォリオの defineState に移さなくてよい)
 export const Legacy = folio(() => ({
   stores: [itemsStore.from({
     get: () => ({ items: legacy.get() }),
@@ -729,14 +731,14 @@ export const Legacy = folio(() => ({
   }, { clear: () => legacy.set([]), pop: () => legacy.pop() })],
 }));
 const app = createRoot(Legacy);
-app.mount(Toolbar, document.querySelector("#toolbar")!);   // Toolbar は useStore(itemsStore) で読む
+app.mount(Toolbar, document.querySelector("#toolbar")!);   // Toolbar は defineStore(itemsStore) で読む
 ```
 
 ---
 
 ## 10. 保存(PoC 1 の仮の方針)
 
-localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `restore` のような操作で入れ、`subscribe` で確定した変更のたびに書く。ドラッグ中の値と保存する値が同じ状態にあるときは、保存する部分だけを `useDerive` で取り出して購読する。保存した値は外部からの入力として、model の関数で検証する。
+localStorage への保存は、状態を持つスタンザの `connect` で行う。起動時に読んで検証してから `restore` のような操作で入れ、`subscribe` で確定した変更のたびに書く。ドラッグ中の値と保存する値が同じ状態にあるときは、保存する部分だけを `defineDerived` で取り出して購読する。保存した値は外部からの入力として、model の関数で検証する。
 
 ---
 

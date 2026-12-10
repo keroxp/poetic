@@ -60,7 +60,7 @@ function boot(inst: Instance) {
       if (!inst.signal.aborted) guard(def.id, "channel", () => runtimeWrite(() => writeChannel(inst, write)));
     }, { signal: inst.signal });
   }
-  // useStore したストア。変わったら描き直す
+  // defineStore したストア。変わったら描き直す
   inst.stores = def.stores.map(store => {
     const entry = provided.get(store);
     if (!entry) {

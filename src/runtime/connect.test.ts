@@ -3,7 +3,7 @@
 
 import { assertDev, click, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, html, stanza, type Props, type ElementHandle, type InputHandle, type IslandElement, useState, useRef, useEach } from "../index.ts";
+import { Island, html, stanza, type Props, type ElementHandle, type InputHandle, type IslandElement, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 function recording() {
   const log = { calls: 0, textAtConnect: "", signal: undefined as AbortSignal | undefined };
   const S = stanza(() => {
-    const [state, actions] = useState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
       connect: ({ signal, unsafeElement, use }) => {
@@ -130,7 +130,7 @@ test("条件で置く子は、条件が true になったときに connect さ�
     connect: ({ signal }) => { log.push("child"); childSignal = signal; },
   }));
   const Parent = stanza(() => {
-    const [state, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
+    const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return {
       view: html(jsx("div", { children: [jsx("button", { onClick: actions.toggle }), jsx(Child, { present: state.bind.open })] })),
       connect: () => { log.push("parent"); },
@@ -169,7 +169,7 @@ test("use はハンドルでない値を TypeError にする", () => {
 
 test("ref のタグと要素が違うと、描画の時点で例外になる", () => {
   const S = stanza(() => {
-    const b = useRef("button");
+    const b = defineRef("button");
     return { view: html(jsx("div", { children: jsx("input", { ref: b }) })) };
   });
   assert.throws(() => mount(S, host()), /ref 0 は <button> のはずですが <input> に付いています/);
@@ -177,7 +177,7 @@ test("ref のタグと要素が違うと、描画の時点で例外になる", (
 
 test("ref を宣言しても、view のどの要素にも付けていなければ、use で例外になる", () => {
   const S = stanza(() => {
-    const unused = useRef("button");
+    const unused = defineRef("button");
     return {
       view: html(jsx("div", { children: "x" })),
       connect: ({ use }) => { use(unused); },
@@ -190,8 +190,8 @@ test("ref を宣言しても、view のどの要素にも付けていなけれ�
 
 test("条件で外れている要素の ref を use すると、要素が見つからない例外になる", () => {
   const S = stanza(() => {
-    const b = useRef("button");
-    const [state] = useState({ shown: false }, {});
+    const b = defineRef("button");
+    const [state] = defineState({ shown: false }, {});
     return {
       view: html(jsx("div", { children: jsx("button", { ref: b, present: state.bind.shown }) })),
       connect: ({ use }) => { use(b); },
@@ -203,11 +203,11 @@ test("条件で外れている要素の ref を use すると、要素が見つ�
 test("子のスタンザの中の要素は、同じ番号の ref があっても、親の ref として引けない", () => {
   // 子の ref も 0 番なので、子の span にも data-ref="0" が付く。親の ref 0 はどこにも付いていない
   const Child = stanza(() => {
-    const s = useRef("span");
+    const s = defineRef("span");
     return { view: html(jsx("span", { ref: s, children: "c" })) };
   });
   const Parent = stanza(() => {
-    const s = useRef("span");
+    const s = defineRef("span");
     return {
       view: html(jsx("div", { children: jsx(Child, {}) })),
       connect: ({ use }) => { use(s); },
@@ -220,14 +220,14 @@ test("親が同じ番号の ref を自分の要素に付けていれば、子の
   let childHandle: ElementHandle | undefined;
   let parentHandle: InputHandle | undefined;
   const Child = stanza(() => {
-    const s = useRef("span");
+    const s = defineRef("span");
     return {
       view: html(jsx("span", { ref: s, children: "c" })),
       connect: ({ use }) => { childHandle = use(s); },
     };
   });
   const Parent = stanza(() => {
-    const f = useRef("input");
+    const f = defineRef("input");
     return {
       // 子を先に置く: 絞り込みがないと、子の span が先に当たる
       view: html(jsx("div", { children: [jsx(Child, {}), jsx("input", { ref: f })] })),
@@ -243,7 +243,7 @@ test("親が同じ番号の ref を自分の要素に付けていれば、子の
 test("Island の ref は、取っ手ではなく生の要素を返し、中は何を書いてもよい", () => {
   let el: IslandElement | undefined;
   const S = stanza(() => {
-    const body = useRef(Island);
+    const body = defineRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body, class: "body" }) })),
       connect: ({ use }) => { el = use(body); },
@@ -263,9 +263,9 @@ test("Island の ref は、取っ手ではなく生の要素を返し、中は�
 
 test("Island を一覧の行の中に置いて use(island) すると、use(rows).ref を案内する例外になる", () => {
   const S = stanza(() => {
-    const [state] = useState({ items: [{ id: "a" }] }, {});
-    const rows = useEach(state, st => st.items, item => item.id);
-    const body = useRef(Island);
+    const [state] = defineState({ items: [{ id: "a" }] }, {});
+    const rows = defineEach(state, st => st.items, item => item.id);
+    const body = defineRef(Island);
     return {
       view: html(jsx("ul", { children: rows.map(() => jsx("li", { children: jsx(Island, { ref: body }) })) })),
       connect: ({ use }) => { use(body); },
@@ -276,7 +276,7 @@ test("Island を一覧の行の中に置いて use(island) すると、use(rows)
 
 test("Island の要素が view にないと、use で例外になる", () => {
   const S = stanza(() => {
-    const body = useRef(Island);
+    const body = defineRef(Island);
     return {
       view: html(jsx("div", {})),
       connect: ({ use }) => { use(body); },
@@ -288,8 +288,8 @@ test("Island の要素が view にないと、use で例外になる", () => {
 test("別のスタンザのハンドル(ref、状態、アクション)を use すると例外になる", () => {
   const foreign: { ref?: import("../define.ts").RefHandle<"p">; state?: unknown; actions?: unknown } = {};
   const Owner = stanza(() => {
-    foreign.ref = useRef("p");
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    foreign.ref = defineRef("p");
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     foreign.state = state;
     foreign.actions = actions;
     return { view: html(jsx("p", { ref: foreign.ref, children: state.bind.n })) };
@@ -307,8 +307,8 @@ test("別のスタンザのハンドル(ref、状態、アクション)を use �
 test("connect を抜けた後(イベントのリスナーの中)でも use でき、そのときの最新の状態が読める", () => {
   const seen: number[] = [];
   const S = stanza(() => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    const b = useRef("button");
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b, onClick: actions.inc, children: state.bind.n })),
       connect: ({ use, signal }) => {
@@ -328,7 +328,7 @@ test("connect を抜けた後の use(ref) は、connect の中と同じ取っ手
   let inside: unknown;
   let later: (() => unknown) | undefined;
   const S = stanza(() => {
-    const b = useRef("button");
+    const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
       connect: ({ use }) => { inside = use(b); later = () => use(b); },

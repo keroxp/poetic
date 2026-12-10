@@ -1,9 +1,9 @@
-import { stanza, html, css, useState } from "poetic";
+import { stanza, html, css, defineState } from "poetic";
 import { describeRoot } from "../support.ts";
 
 /** 学習用:<html> に書かれた data-* と CSS 変数を表示する。 */
 export const DomView = stanza(() => {
-  const [state, actions] = useState({ text: "" }, { show: (_, text: string) => ({ text }) });
+  const [state, actions] = defineState({ text: "" }, { show: (_, text: string) => ({ text }) });
 
   return {
     view: html(

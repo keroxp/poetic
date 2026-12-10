@@ -151,5 +151,5 @@ const describeTree = (tree: Tree): string =>
   "pane" in tree ? `ペイン${tree.pane}` : `${tree.direction}(${describeTree(tree.children[0])}, ${describeTree(tree.children[1])})`;
 export const describe = (st: PanesState) => `tree = ${describeTree(st.tree)}`;
 
-/** 状態の遷移。スタンザは useState(initial, actions) で使う。 */
+/** 状態の遷移。スタンザは defineState(initial, actions) で使う。 */
 export const actions = { splitRow, splitColumn, close, setActive, setRatio, resetRatio, startDrag, endDrag };

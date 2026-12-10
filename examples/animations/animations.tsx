@@ -1,13 +1,13 @@
-import { stanza, html, css, useState, useName } from "poetic";
+import { stanza, html, css, defineState, defineName } from "poetic";
 
 /**
- * 回るリング。@keyframes と @property は @scope の中に書いても大域になるので、名前は useName で得る。
+ * 回るリング。@keyframes と @property は @scope の中に書いても大域になるので、名前は defineName で得る。
  * Pulse も同じラベル "spin" を使うが、返る名前が違うので衝突しない。
  */
 export const Spinner = stanza(() => {
-  const [state, actions] = useState({ running: true }, { toggle: st => ({ running: !st.running }) });
-  const spin = useName("spin");
-  const angle = useName("angle");
+  const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
+  const spin = defineName("spin");
+  const angle = defineName("angle");
 
   return {
     view: html(
@@ -33,8 +33,8 @@ export const Spinner = stanza(() => {
 
 /** 拡大縮小する点。ラベルは Spinner と同じ "spin" だが、別の @keyframes になる */
 export const Pulse = stanza(() => {
-  const [state, actions] = useState({ running: true }, { toggle: st => ({ running: !st.running }) });
-  const spin = useName("spin");
+  const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
+  const spin = defineName("spin");
 
   return {
     view: html(

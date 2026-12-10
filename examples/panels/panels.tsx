@@ -1,4 +1,4 @@
-import { stanza, html, Slot, css, type Props, useState, useEach } from "poetic";
+import { stanza, html, Slot, css, type Props, defineState, defineEach } from "poetic";
 import * as model from "./board.model.ts";
 
 /**
@@ -6,7 +6,7 @@ import * as model from "./board.model.ts";
  * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
  */
 export const Collapsible = stanza((props: Props<{ title: string }>) => {
-  const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
+  const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   return {
     view: html(
@@ -63,8 +63,8 @@ export const Counter = stanza((props: Props<{ value: number; reset: () => void }
  * Board の CSS は、枠の中にある中身にも効く(枠の要素には効かない)。
  */
 export const Board = stanza(() => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const notes = useEach(state, st => st.notes, note => note.id);
+  const [state, actions] = defineState(model.initial, model.actions);
+  const notes = defineEach(state, st => st.notes, note => note.id);
 
   return {
     view: html(

@@ -1,10 +1,10 @@
-import { folio, html, css, useState } from "poetic";
+import { folio, html, css, defineState } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { appearanceActions, appearanceInitial } from "./settings.model.ts";
 import { Settings } from "./settings.tsx";
 
 export const App = folio(() => {
-  const [appearance, actions] = useState(appearanceInitial, appearanceActions);
+  const [appearance, actions] = defineState(appearanceInitial, appearanceActions);
 
   return {
     view: html(

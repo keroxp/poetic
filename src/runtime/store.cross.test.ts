@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createChannel, createStore, folio, html, oneOf, Slot, stanza, useState, useEach, useStore } from "../index.ts";
+import { createChannel, createStore, folio, html, oneOf, Slot, stanza, defineState, defineEach, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ function reported(fn: () => void): string[] {
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -46,7 +46,7 @@ function reported(fn: () => void): string[] {
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
 const Clicker = () => stanza(() => {
-  const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 });
 
@@ -56,16 +56,16 @@ const Clicker = () => stanza(() => {
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 const sharedStore = createStore<{ n: number }, { bump(): void }>("integration-shared");
 const sharedChannel = createChannel("shared", { mode: oneOf(["list", "grid"], { default: "list" }) });
 const Shown = () => stanza(() => {
-  const s = useStore(sharedStore);
+  const s = defineStore(sharedStore);
   return { view: html(jsx("div", { children: [jsx("output", { class: "shown", children: s.bind.n }), jsx("button", { class: "bump", onClick: s.actions.bump })] })) };
 });
 const sharedApp = (start: number) => folio(() => {
-  const [state, actions] = useState({ n: start }, { bump: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: start }, { bump: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Clicker(), {}) }) })), stores: [sharedStore.from(state, actions)] };
 });
 
@@ -73,7 +73,7 @@ const sharedApp = (start: number) => folio(() => {
 
 /** connect の signal を外に出す、ストアを読むスタンザ */
 const Watched = (signals: AbortSignal[], onAbort?: () => void) => stanza(() => {
-  const s = useStore(sharedStore);
+  const s = defineStore(sharedStore);
   return {
     view: html(jsx("div", { class: "watched", children: s.bind.n })),
     connect: ({ signal }) => { signals.push(signal); if (onAbort) signal.addEventListener("abort", onAbort, { once: true }); },
@@ -84,7 +84,7 @@ const Watched = (signals: AbortSignal[], onAbort?: () => void) => stanza(() => {
 
 /** ストアを読み、connect の中でその提供を終わらせるスタンザ */
 const Quitter = (off: () => void) => stanza(() => {
-  const s = useStore(sharedStore);
+  const s = defineStore(sharedStore);
   return { view: html(jsx("div", { class: "quitter", children: s.bind.n })), connect: () => { off(); } };
 });
 
@@ -120,7 +120,7 @@ test("ストアを読むのが入れ子の子スタンザでも、いちばん�
   const Inner = Shown();
   const Middle = stanza(() => ({ view: html(jsx("section", { class: "middle", children: jsx(Inner, {}) })) }));
   const Outer = stanza(() => {
-    const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("article", { class: "outer", children: [jsx("button", { class: "outer-inc", onClick: actions.inc }), jsx("output", { class: "outer-n", children: state.bind.n }), jsx(Middle, {})] })) };
   });
   const first = track(createRoot(sharedApp(2), document.body));
@@ -138,7 +138,7 @@ test("フォリオの木の中でそのフォリオのストアを読むスタ�
   withApp();
   const signals: AbortSignal[] = [];
   const App = folio(() => {
-    const [state, actions] = useState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Watched(signals), {}) }) })), stores: [sharedStore.from(state, actions)] };
   });
   const root = track(createRoot(App, document.body));
@@ -233,7 +233,7 @@ test("mount したスタンザの操作の中からフォリオを stop して�
   withApp();
   let stopRoot = () => {};
   const Closer = stanza(() => {
-    const s = useStore(sharedStore);
+    const s = defineStore(sharedStore);
     return {
       view: html(jsx("div", { class: "closer", children: [jsx("output", { children: s.bind.n }), jsx("button", { class: "close" })] })),
       connect: ({ signal }) => { document.addEventListener("click", event => { if ((event.target as Element).matches(".close")) stopRoot(); }, { signal }); },
@@ -278,8 +278,8 @@ for (const how of ["スタンザに present", "要素に present"] as const) {
     let root: { stop(): void } | undefined;
     const Inner = Quitter(() => root!.stop());
     const App = folio(() => {
-      const [st, actions] = useState({ mode: "grid" as "list" | "grid", open: false }, { open: s => ({ ...s, open: true }) });
-      const [shared, sharedActions] = useState({ n: 5 }, { bump: s => s });
+      const [st, actions] = defineState({ mode: "grid" as "list" | "grid", open: false }, { open: s => ({ ...s, open: true }) });
+      const [shared, sharedActions] = defineState({ n: 5 }, { bump: s => s });
       const child = how === "スタンザに present" ? jsx(Inner, { present: st.bind.open }) : jsx("section", { present: st.bind.open, children: jsx(Inner, {}) });
       return {
         view: html(jsx("body", { children: jsx("div", { id: "app", children: [jsx("button", { class: "open", onClick: actions.open }), child] }) })),
@@ -314,8 +314,8 @@ for (const how of ["present の付いた 1 つの要素の中に並べる", "pre
     const Second = Shown();
     const Frame = stanza(() => ({ view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) }));
     const Gate = stanza(() => {
-      const [state, actions] = useState({ open: false, items: [] as { id: string }[] }, { open: () => ({ open: true, items: [{ id: "a" }, { id: "b" }] }) });
-      const rows = useEach(state, st => st.items, item => item.id);
+      const [state, actions] = defineState({ open: false, items: [] as { id: string }[] }, { open: () => ({ open: true, items: [{ id: "a" }, { id: "b" }] }) });
+      const rows = defineEach(state, st => st.items, item => item.id);
       const open = state.bind.open;
       const content =
         how === "present の付いた 1 つの要素の中に並べる" ? [jsx("section", { present: open, children: [jsx(First, {}), jsx(Second, {})] })]

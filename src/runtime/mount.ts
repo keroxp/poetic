@@ -25,7 +25,7 @@ export type MountArgs<N> = {} extends N
 export interface Mounted {
   /** 置いたスタンザの根の要素 */
   readonly element: Element;
-  /** 止めて、DOM から外す。useStore しているストアの提供が終わったときも、同じように止まって外れる */
+  /** 止めて、DOM から外す。defineStore しているストアの提供が終わったときも、同じように止まって外れる */
   stop(): void;
 }
 

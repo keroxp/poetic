@@ -6,7 +6,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 
 入口はフォリオ(folio。文書に 1 つのルートスタンザ)だけで、部分導入も全体導入も同じ手順で入れる。`folio(…)` で定義し、`createRoot` で起動し、戻り値の `mount()` で置き場所ごとにスタンザを置く。全体導入では `view` で `<body>` を引き継ぎ(`createRoot(App, document.body)`)、根の直下にも足せる。部分導入では `view` を書かず(`createRoot(App)`)、既存のコードが持つ状態を `store.from(LiveValue, …)` でストアにする。文書は静的な `index.html` のままで、それ以外の DOM は管理しないので、全体を書き直さずに導入できる。[フォリオ](RULES.md#9-フォリオ)
 
-スタンザは `.tsx` で `export const X = stanza(() => ({ view: html(<div>…</div>), style, connect }))` と定義する。道具(`useState` など)は `poetic` から import して定義関数の中で呼び、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は定義関数の引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインはなく、構文の書き換えもない。[スタンザの書き方](RULES.md#3-スタンザの形)
+スタンザは `.tsx` で `export const X = stanza(() => ({ view: html(<div>…</div>), style, connect }))` と定義する。道具(`defineState` など)は `poetic` から import して定義関数の中で呼び、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は定義関数の引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインはなく、構文の書き換えもない。[スタンザの書き方](RULES.md#3-スタンザの形)
 
 ## 構成
 
@@ -56,4 +56,4 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - フォリオを書かずにスタンザを置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` / `provide` を使う(テストごとに `view` のないフォリオを起動する)。
 - テストで作った `mount` / `createRoot` / `provide` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
-- 定義の登録はファイル内で残る。`useStore` するスタンザを mount したファイルの後では、`createRoot` のフォリオも同じストアを提供する必要がある(ストアのテストと `createRoot` のテストはファイルを分ける)。`createRoot` が途中で例外になるテストはファイルの最後に置く。
+- 定義の登録はファイル内で残る。`defineStore` するスタンザを mount したファイルの後では、`createRoot` のフォリオも同じストアを提供する必要がある(ストアのテストと `createRoot` のテストはファイルを分ける)。`createRoot` が途中で例外になるテストはファイルの最後に置く。

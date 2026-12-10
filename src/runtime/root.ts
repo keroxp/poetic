@@ -47,7 +47,7 @@ export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOpti
   const root = el ?? document.createElement("poetic-folio");
   ensureWatch();
   const rendered = renderFolio(App, defs);
-  // 子孫が useStore するストアを、フォリオが提供しているか
+  // 子孫が defineStore するストアを、フォリオが提供しているか
   const offered = new Set(def.provides.map(p => p.store));
   for (const d of reachableDefs(def)) {
     for (const store of d.stores) {

@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { bool, createChannel, createRoot, createStore, css, folio, html, Island, stanza, type Props, useRef, useStore } from "../index.ts";
+import { bool, createChannel, createRoot, createStore, css, folio, html, Island, stanza, type Props, defineRef, defineStore } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -13,7 +13,7 @@ const panel = createChannel("fm", { open: bool({ default: false }) });
 
 /** ストアを読み、操作するスタンザ */
 const Title = stanza(() => {
-  const doc = useStore(docStore);
+  const doc = defineStore(docStore);
   return { view: html(jsx("div", { children: [
     jsx("output", { children: doc.bind.title }),
     jsx("button", { onClick: doc.actions.save, children: "save" }),
@@ -77,7 +77,7 @@ test("フォリオを stop すると、handle.mount で置いたものも止ま�
   app.mount(Title, place);
   let renders = 0;
   const Watch = stanza(() => {
-    const d = useStore(docStore);
+    const d = defineStore(docStore);
     return { view: html(jsx("i", { children: d.bind.title })), connect: ({ use, signal }) => { use(d).subscribe(() => renders++, { signal }); } };
   });
   const other = host();
@@ -126,7 +126,7 @@ test("置き先の検査:スタンザが描いた要素の中は例外、島の�
   const app = track(createRoot(App));
   let island: Element | undefined;
   const Host = stanza(() => {
-    const body = useRef(Island);
+    const body = defineRef(Island);
     return { view: html(jsx("div", { children: [jsx("span", { class: "drawn" }), jsx(Island, { ref: body })] })), connect: ({ use }) => { island = use(body) as unknown as Element; } };
   });
   const hostMounted = app.mount(Host, host());

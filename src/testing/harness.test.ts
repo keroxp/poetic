@@ -3,14 +3,14 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, folio, html, stanza, useState, useRef, useStore } from "../index.ts";
+import { createStore, folio, html, stanza, defineState, defineRef, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
 const Counter = stanza(() => {
-  const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -22,11 +22,11 @@ const Counter = stanza(() => {
 const App = () => folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Counter, {}) }) })) }));
 const withApp = () => document.body.replaceChildren();
 
-// ---- ストア(ここから下は、useStore するスタンザを mount する。定義は残るので、createRoot のテストはこれより前に置く。最後のテストを除く) ----
+// ---- ストア(ここから下は、defineStore するスタンザを mount する。定義は残るので、createRoot のテストはこれより前に置く。最後のテストを除く) ----
 
 const counterStore = createStore<{ n: number }, { bump(): void }>("counter");
 const Show = stanza(() => {
-  const c = useStore(counterStore);
+  const c = defineStore(counterStore);
   return { view: html(jsx("div", { children: [jsx("output", { children: c.bind.n }), jsx("button", { onClick: c.actions.bump })] })) };
 });
 
@@ -89,7 +89,7 @@ test("後片付けの後でも、前のテストの mount が残らず、同じ�
 
 test("開発時の見張り:connect が DOM を書くと、console.error と violations に出る", async () => {
   const Rogue = stanza(() => {
-    const p = useRef("p");
+    const p = defineRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
       connect: ({ use, unsafeElement }) => { unsafeElement(use(p)).setAttribute("data-rogue", "1"); },
@@ -134,7 +134,7 @@ test("input は value を変えて input イベントを送る。live は set �
   assert.equal(v.get(), 3);
 });
 
-test("外の値のストア(provide):外の状態を提供し、useStore するスタンザが読み、操作でき、変わると描き直す", () => {
+test("外の値のストア(provide):外の状態を提供し、defineStore するスタンザが読み、操作でき、変わると描き直す", () => {
   const state = live({ n: 5 });
   track(provide(counterStore, state, { bump: () => state.set({ n: state.get().n + 1 }) }));
   const place = host();
@@ -150,10 +150,10 @@ test("外の値のストア(provide)を止めた後は、提供されていな�
   assert.throws(() => mount(Show, host()), /提供されていません/);
 });
 
-test("フォリオの stores:createRoot が提供し、根の直下のスタンザが useStore で読む", () => {
+test("フォリオの stores:createRoot が提供し、根の直下のスタンザが defineStore で読む", () => {
   withApp();
   const Store = folio(() => {
-    const [state, actions] = useState({ n: 7 }, { bump: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 7 }, { bump: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
   });
   track(createRoot(Store, document.body));
@@ -165,7 +165,7 @@ test("フォリオの stores:createRoot が提供し、根の直下のスタン�
 test("createRoot が start の中で失敗しても、次の createRoot が動く", () => {
   withApp();
   const provide = (Child: ReturnType<typeof stanza>) => folio(() => {
-    const [state, actions] = useState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
+    const [state, actions] = defineState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Child, {}) }) })),
       stores: [counterStore.from(state, actions)],

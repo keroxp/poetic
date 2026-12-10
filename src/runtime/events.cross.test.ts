@@ -3,7 +3,7 @@
 
 import { fire, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, useState } from "../index.ts";
+import { html, stanza, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -38,7 +38,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
@@ -46,7 +46,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)も、その要素の操作で受けられる", () => {
   const S = stanza(() => {
-    const [state, actions] = useState({ log: "" }, {
+    const [state, actions] = defineState({ log: "" }, {
       seen: (st, v: { name: string }) => ({ log: st.log + v.name + "," }),
     });
     return { view: html(jsx("div", { children: [

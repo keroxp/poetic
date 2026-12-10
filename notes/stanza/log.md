@@ -1249,3 +1249,24 @@ open-questions.md で、作業で解消したのに開いたままだった項�
 - **移行期間は置かなかった。**引数の形と両方は受け付けない(第 1 引数が道具か props かを見分けられない)。単独の `mount` をなくしたときと同じく、1.0 の前で使い手は Poem だけ。src・examples・experiments の 58 ファイルをスクリプトで書き換えた(`({ useState, … })` を消して import に足す、`(_, props)` を `(props)` に)。
 - **名前は後で考える。**`use*` は React のフックを連想させる(「道具の名前の見直し(use*)」で残した懸念)。import の形にしてその連想はさらに強くなったので、名前は別に見直す。今は名前を変えていない。
 - テスト:定義関数の外での呼び出し、入れ子の定義、定義関数が投げた後、フォリオの引数(計 4 本)を足し、引数の道具を前提にしていたテストを直した。`npm test` は 748 件、失敗 0。`npm run build` で例をビルドした。
+
+## 道具の名前を define* にした
+
+> 問い:道具を import する形にして、`use*` が React のフックをいっそう連想させるようになった(前の節)。名前をどうするか。
+
+- **道具がしていることから決めた。**`defineName` 以外の道具は、どれも (1) 定義に欄を 1 つ設けて番号を振り(`def.states.push` など。定義ごとに 1 回で、インスタンスごとではない)、(2) 値ではなくその欄の名前(ハンドル)を返し、(3) 値はインスタンスごとに `connect` の中の `use(x)` で引く。インスタンス変数の宣言に近いが、動くのは定義のときで、返すのは参照。
+- **`define*` にした。**`defineState`、`defineDerived`、`defineEach`、`defineTask`、`defineStore`、`defineRef`、`defineName`。`connect` の `use(x)` はそのまま。データフロー解析の def-use(定義と使用)と同じ対になる。
+  - `create*` は呼んだ時点で値を作る(`createStore`、`createChannel`、`createRoot`)。`define*` は定義に欄を設けるだけ。2 つの動詞で役割が分かれる。`defineStore(editorStore)` はストアを作るのではなく、提供されたストアを読む欄を定義する(RULES.md 4.1)。
+  - `useDerive` は名詞にそろえて `defineDerived` にした。`defineName` は文字列を返すだけでハンドルではないが、定義のときに一意な名前を定義するので同じ系統に入れた。
+  - 自分の関数(道具を組み合わせたもの)も `define*` にする(`defineDraft()`)。そのため名前空間(`has.state`)ではなく接頭辞にした(名前空間には利用者の関数を足せない)。
+- **退けた案。**
+  - `use*`(今まで):宣言と使用が同じ語になり、React のフックと名前まで同じ。
+  - `has*` / `has.*`:インスタンスが持つ様子を言うだけで、呼び出しの動作(定義に欄を設ける)ではない。`hasRef` は真偽値を返す関数(`hasAttribute`)に読める。
+  - `hold*`:述語には読まれないが、意味は `has` と同じく動作を言わない。
+  - `def*`:意味は同じで短いが、Poetic は動詞を略さず(`createStore`)、JS にも前例がない(`Object.defineProperty`、`customElements.define`、Vue の `defineProps` は `define`)。Vue の `defineProps` も setup の中で 1 回だけ書く宣言なので、連想は誤解にならない。
+  - `let*`:Qwerty / Dvorak で打ちやすいが、`const x = letX(…)` と宣言の語が二重になる。
+  - `$state`(Svelte の runes):名前まで同じで、Svelte は値を返し、Poetic はハンドルを返す。`$` はコンパイラの変換と予約を約束する。前に退けたときの「Poetic の `$` とかち合う」は、公開の API から `$` がなくなったので当たらない。
+  - `create*`(Solid):Solid のコンポーネント関数はインスタンスごとに 1 回動き、`create*` は実体を返す。Poetic の定義関数は定義ごとに 1 回で、返すのは名前。`createStore` は契約を作る関数として既にある。
+  - 詩の用語(`verse.*`、`refrain` など):読めない。`state`、`ref`、`task` に当たる語がない。
+  - 名詞だけ(`state(…)`):受け取る変数の名前とかち合う。
+- コード・例・テスト・RULES.md・README・open-questions.md を書き換えた(log.md と design.md は経緯なので古い名前のまま)。`npm test` は 748 件、失敗 0。

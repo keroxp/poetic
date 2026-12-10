@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { folio, html, Slot, stanza, useState, useRef } from "../index.ts";
+import { folio, html, Slot, stanza, defineState, defineRef } from "../index.ts";
 import { createRoot, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,15 +18,15 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 function slotPair() {
   const seen: { parent?: Element; frame?: Element; parentBody?: Element } = {};
   const Frame = stanza(() => {
-    const root = useRef("section");
+    const root = defineRef("section");
     return {
       view: html(jsx("section", { ref: root, class: "frame", children: [jsx("h2", { children: "枠" }), jsx(Slot, { class: "body" })] })),
       connect: ({ use, unsafeElement }) => { seen.frame = unsafeElement(use(root)); },
     };
   });
   const Parent = stanza(() => {
-    // 枠の useRef と同じ番号になる(どちらも 1 つ目)
-    const inner = useRef("p");
+    // 枠の defineRef と同じ番号になる(どちらも 1 つ目)
+    const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, class: "inner", children: "中身" }) }) })),
       connect: ({ use, unsafeElement }) => { seen.parent = unsafeElement(use(inner)); },
@@ -41,7 +41,7 @@ function slotPair() {
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -54,7 +54,7 @@ function slotPair() {
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
 const Clicker = () => stanza(() => {
-  const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 });
 
@@ -72,7 +72,7 @@ function staticBody() {
 }
 
 const statefulApp = (Child?: ReturnType<typeof Clicker>) => folio(() => {
-  const [state, actions] = useState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
+  const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("body", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 });
 
@@ -84,7 +84,7 @@ const sameFormat = (own: Element | null, attr: string, written: string) =>
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
@@ -101,14 +101,14 @@ test("Slot:置いた側は差し込み口の中の ref を use(ref) で引け、
 
 test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(中身は置いた側のもの)", () => {
   const Frame = stanza(() => {
-    const mine = useRef("p");   // 枠の view には p が無い
+    const mine = defineRef("p");   // 枠の view には p が無い
     return {
       view: html(jsx("section", { children: jsx(Slot, {}) })),
       connect: ({ use }) => { use(mine); },
     };
   });
   const Parent = stanza(() => {
-    const inner = useRef("p");
+    const inner = defineRef("p");
     return { view: html(jsx("div", { children: jsx(Frame, { children: jsx("p", { ref: inner }) }) })) };
   });
   assert.throws(() => mount(Parent, host()), /ref .* の要素が見つかりません/);
@@ -117,7 +117,7 @@ test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(�
 test("Slot:置いた側の connect が差し込み口の中身を書くと、見張りはその違反を置いた側のスタンザに数える", async () => {
   const Frame = stanza(() => ({ view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) }));
   const Parent = stanza(() => {
-    const inner = useRef("p");
+    const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, children: "中身" }) }) })),
       connect: ({ use, unsafeElement }) => { unsafeElement(use(inner)).setAttribute("data-rogue", "1"); },
@@ -176,7 +176,7 @@ test("フォリオの use(ref) は、手書きの静的な要素の data-ref を
   document.body.replaceChildren();
   let get!: () => Element;
   const App = folio(() => {
-    const badge = useRef("span");
+    const badge = defineRef("span");
     return {
       view: html(jsx("body", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),
       connect: ({ use, unsafeElement }) => { get = () => unsafeElement(use(badge)); },

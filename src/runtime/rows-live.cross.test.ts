@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, useState, useRef, useEach } from "../index.ts";
+import { html, stanza, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 
 // ---- mount の props の型と、実行時の欠け ----
 
-// ---- useTask:replace で捨てた実行と queue の pending ----
+// ---- defineTask:replace で捨てた実行と queue の pending ----
 
 // ---- 泡立たないイベント(focus / blur 以外) ----
 
@@ -32,10 +32,10 @@ import assert from "node:assert/strict";
 function hiddenList(open: boolean, items: string[]) {
   const box: { rows?: { element(key: string): unknown; keyOf(event: Event): string | undefined; ref(key: string, ref: unknown): unknown }; mark?: unknown } = {};
   const S = stanza(() => {
-    const mark = useRef("li");
+    const mark = defineRef("li");
     box.mark = mark;
-    const [state] = useState({ open, items }, { noop: st => st });
-    const rows = useEach(state, st => st.items.map(id => ({ id })), i => i.id);
+    const [state] = defineState({ open, items }, { noop: st => st });
+    const rows = defineEach(state, st => st.items.map(id => ({ id })), i => i.id);
     return {
       view: html(jsx("div", { children: jsx("section", { present: state.bind.open, children: jsx("ul", { children: rows.map(row => jsx("li", { ref: mark, children: row.bind.id })) }) }) })),
       connect: ({ use }) => { box.rows = use(rows) as never; },
@@ -52,7 +52,7 @@ function hiddenList(open: boolean, items: string[]) {
 
 // ---- createRoot のストア検査の対象 ----
 
-// ---- フォリオを止めた後の、mount 済みの useStore のスタンザ ----
+// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
 // ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 

@@ -1,4 +1,4 @@
-import { stanza, html, css, type Props, useRef } from "poetic";
+import { stanza, html, css, type Props, defineRef } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {
@@ -11,8 +11,8 @@ interface SidebarProps {
 
 /** サイドバー本体と、幅を変えるつまみ。 */
 export const Sidebar = stanza((props: Props<SidebarProps>) => {
-  const sidebar = useRef("aside");
-  const resizer = useRef("div");
+  const sidebar = defineRef("aside");
+  const resizer = defineRef("div");
 
   return {
     view: html(

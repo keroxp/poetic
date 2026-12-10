@@ -1,4 +1,4 @@
-import { folio, html, css, useState, useDerive } from "poetic";
+import { folio, html, css, defineState, defineDerived } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.tsx";
@@ -6,8 +6,8 @@ import * as model from "./sidebar.model.ts";
 import { Sidebar, Toolbar } from "./sidebar.tsx";
 
 export const App = folio(() => {
-  const [state, actions] = useState(model.initial, model.actions);
-  const layout = useDerive(state, st => st.layout);
+  const [state, actions] = defineState(model.initial, model.actions);
+  const layout = defineDerived(state, st => st.layout);
 
   return {
     view: html(

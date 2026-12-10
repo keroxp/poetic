@@ -236,7 +236,7 @@ export interface ChannelValue<S extends Shape> {
   var<K extends KeysOf<S, "var">>(key: K): string;
   /**
    * 状態をこのチャネルに写す。フォリオの定義の channels 欄に並べる。map はチャネルのキーをすべて返す。
-   * 元はフォリオの useState の状態か、外の変わる値(LiveValue:既存のコードが持つ状態)
+   * 元はフォリオの defineState の状態か、外の変わる値(LiveValue:既存のコードが持つ状態)
    */
   from<T extends object>(state: StateHandle<T>, map: (state: T) => Values<S>): ChannelWrite;
   from<T>(source: LiveValue<T>, map: (value: T) => Values<S>): ChannelWrite;
