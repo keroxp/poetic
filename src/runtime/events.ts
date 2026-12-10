@@ -21,8 +21,9 @@ const roots = new Map<Element, { count: number; attached: Set<string>; controlle
  * 外側の宣言は、間にある要素(島の中のライブラリ、connect のリスナー)が動いた後に配られる
  */
 interface Delivery {
-  /** 受けた根。同じ根が 2 回受けたら、同じ Event を dispatch し直したとみなして初めから配る */
+  /** 受けた根と、標的。同じ根が 2 回受けたか、標的が変わったら、同じ Event を dispatch し直したとみなして初めから配る */
   seen: Set<Element>;
+  target: EventTarget | null;
   /** いちばん内側の宣言が配り終えた(bubble でない)。外側の根は配らない */
   done: boolean;
   /** 宣言の .on({ prevent }) が止めた */
@@ -80,17 +81,18 @@ function entryType(entry: string): string {
 }
 
 function deliver(root: Element, type: string, event: Event, capture: boolean) {
+  // 標的から上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は影の外で付け替えられる)。
+  // Text ノード、document、window(ページ本体の scroll など)は照合しない
+  const composed = event.composedPath();
   let state = deliveries.get(event);
-  if (!state || state.seen.has(root)) {
-    state = { seen: new Set(), done: false, ours: false, others: false };
+  if (!state || state.seen.has(root) || state.target !== (composed[0] ?? null)) {
+    state = { seen: new Set(), target: composed[0] ?? null, done: false, ours: false, others: false };
     deliveries.set(event, state);
   }
   state.seen.add(root);
   if (state.done) return;
   if (event.defaultPrevented && !state.ours) state.others = true;
-  // 標的から上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は影の外で付け替えられる)。
-  // Text ノード、document、window(ページ本体の scroll など)は照合しない
-  const path = event.composedPath().filter((n): n is Element => n instanceof Element);
+  const path = composed.filter((n): n is Element => n instanceof Element);
   if (!path.length) return;
   // 各要素を受け持つ根(いちばん近い委譲の根)
   const owners: (Element | null)[] = new Array(path.length);

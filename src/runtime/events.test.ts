@@ -818,6 +818,10 @@ test("同じ Event を dispatch し直すと、もう一度配る", () => {
   button.dispatchEvent(event);
   button.dispatchEvent(event);
   assert.equal(out(m.element), "2");
+  // 別の置き場所の標的に送り直しても配る
+  const other = track(mount(Count(), host()));
+  other.element.querySelector("button")!.dispatchEvent(event);
+  assert.equal(out(other.element), "1");
 });
 
 test("同じ置き場所に 2 つ置いて 1 つ止めても、残った方の宣言は動く", () => {
