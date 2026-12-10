@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, createChannel, folio, html, oneOf, stanza } from "../index.ts";
+import { Island, createChannel, folio, html, oneOf, stanza, useState, useRef, useEach } from "../index.ts";
 import { createRoot, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -27,7 +27,7 @@ const idOf = (m: { element: Element }): string => m.element.getAttribute("data-s
 
 /** connect の中で p を書く(書き方を渡す) */
 function rogue(write: (el: HTMLElement) => void) {
-  return stanza(({ useRef }) => {
+  return stanza(() => {
     const p = useRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
@@ -78,7 +78,7 @@ test("見張り:書いた回数だけ数える。スタンザごとに別々に�
 
 test("見張り:イベントのリスナーなど、connect を抜けた後の書き込みも知らせる", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const b = useRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -99,7 +99,7 @@ test("見張り:イベントのリスナーなど、connect を抜けた後の�
 
 test("見張り:書き込みの直後にランタイムが描き直しても、その書き込みは数えられる(取りこぼさず、二重にも数えない)", async () => {
   captureErrors();
-  const S = stanza(({ useState, useRef }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const b = useRef("button");
     return {
@@ -122,7 +122,7 @@ test("見張り:書き込みの直後にランタイムが描き直しても、�
 
 test("見張り:ランタイム自身の描き直し(束縛、属性、行の追加と削除)は数えない", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0, items: [{ id: "a" }] as { id: string }[], on: false }, {
       inc: st => ({ ...st, n: st.n + 1, on: !st.on }),
       more: st => ({ ...st, items: [...st.items, { id: String(st.items.length) + "x" }] }),
@@ -156,7 +156,7 @@ test("見張り:ランタイム自身の描き直し(束縛、属性、行の追
 
 test("見張り:島の中の書き込みと島自身の属性は数えない。島の外の書き込みは数える", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const body = useRef(Island);
     const p = useRef("p");
     return {
@@ -182,7 +182,7 @@ test("見張り:島の中の書き込みと島自身の属性は数えない。�
 
 test("見張り:一覧の行の中の島の書き込みも数えない", async () => {
   captureErrors();
-  const S = stanza(({ useState, useEach, useRef }) => {
+  const S = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const each = useEach(state, st => st.items, item => item.id);
     const body = useRef(Island);
@@ -199,7 +199,7 @@ test("見張り:一覧の行の中の島の書き込みも数えない", async (
 
 test("見張り:<dialog> と <details> の open は数えないが、ほかの属性は数える", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const d = useRef("dialog");
     const t = useRef("details");
     return {
@@ -291,7 +291,7 @@ test("見張り:何も書かない connect は、数も console.error も出さ�
 
 test("見張り:入力欄の value を取っ手で書くのは(属性ではなくプロパティなので)数えない", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const f = useRef("input");
     return {
       view: html(jsx("input", { ref: f })),
@@ -308,7 +308,7 @@ test("見張り:入力欄の value を取っ手で書くのは(属性ではな�
 
 test("見張り:input イベントで入力しても(ブラウザが値を持つ)数えない", async () => {
   captureErrors();
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const f = useRef("input");
     return { view: html(jsx("input", { ref: f })) };
   });
@@ -322,7 +322,7 @@ test("見張り:input イベントで入力しても(ブラウザが値を持つ
 test("見張り:描き直しの中で動く子の connect の書き込みは数え、直前のランタイムの書き込みは数えない", async () => {
   const errors = captureErrors();
   const Child = rogue(el => el.setAttribute("data-child", "1"));
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: false, n: 0 }, { go: st => ({ open: true, n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
@@ -345,7 +345,7 @@ test("見張り:描き直しの中で動く子の connect の書き込みは数�
 
 test("見張り:subscribe のリスナーの中の書き込みも数える", async () => {
   const errors = captureErrors();
-  const S = stanza(({ useState, useRef }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const p = useRef("p");
     return {
@@ -370,7 +370,7 @@ test("見張り:島の中に mount したスタンザの中は、島の中でも
   const errors = captureErrors();
   const Inner = rogue(el => el.setAttribute("data-inner", "1"));
   let innerId = "";
-  const S = stanza(({ useRef }) => {
+  const S = stanza(() => {
     const body = useRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
@@ -409,7 +409,7 @@ test("見張り(createRoot):根の直下に置いたスタンザの書き込み�
 
 test("見張り(createRoot):<html> の属性への書き込みは、チャネルの属性だけを根の ID で数える", async () => {
   captureErrors();
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ mode: "a" as "a" | "b" }, {});
     return {
       view: html(jsx("body", { children: jsx("p", { children: "x" }) })),

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, createStore, defOf, dig, folio, html, Island, parsePath, Slot, stanza,
-  type Def, type PropsHandle, type StanzaComponent, type StanzaTools,
+  type Def, type PropsHandle, type StanzaComponent, useState, useRef, useDerive, useEach, useName, useTask, useStore
 } from "./define.ts";
 import { createChannel, oneOf } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
@@ -27,7 +27,7 @@ test("Binding.path:状態・一覧・派生・props・ストアの出どころ�
 });
 
 test("Binding.bind:入れ子の欄は場所をつなぎ、Symbol の欄は束縛にしない", () => {
-  const Child = stanza((_, props: PropsHandle<{ doc: { meta: { title: string } } }>) => {
+  const Child = stanza((props: PropsHandle<{ doc: { meta: { title: string } } }>) => {
     const b = props.bind.doc.bind.meta.bind.title;
     assert.equal(b.path, "n.doc.meta.title");
     assert.equal(b.source, "n");
@@ -60,7 +60,7 @@ test("Binding.is の誤用:比べた束縛にさらに is を付ける、比べ�
 });
 
 test("状態の bind:ない欄は例外、ある欄は束縛。useTask の状態も同じ", () => {
-  defOf(stanza(({ useState, useTask }) => {
+  defOf(stanza(() => {
     const [state] = useState({ open: false, n: 0 }, {});
     assert.equal(state.bind.open.path, `0.open`);
     assert.throws(() => Reflect.get(state.bind, "nope"), /状態にキー nope はありません/);
@@ -73,7 +73,7 @@ test("状態の bind:ない欄は例外、ある欄は束縛。useTask の状態
 });
 
 test("状態の bind:Object.prototype の名前(constructor など)はない欄として例外にする", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [state] = useState({ open: false }, {});
     assert.throws(() => Reflect.get(state.bind, "constructor"), /状態にキー constructor はありません/);
     return { view: p() };
@@ -186,7 +186,7 @@ test("argPath:束縛は場所のまま。名前付きの値は {b} / {v} の JSO
 // ---- ActionRef ----
 
 test("ActionRef:アクションは 番号.名前。useState を複数書くと番号で分かれる", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [, a] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [, b] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     assert.equal(a.inc.target, "0.inc");
@@ -199,7 +199,7 @@ test("ActionRef:アクションは 番号.名前。useState を複数書くと�
 
 test("ActionRef.target:props の関数は @、ストアの操作は ^、非同期の操作は $task を前に付ける", () => {
   const store = createStore<{ n: number }, { add(n: number): void }>("counter");
-  defOf(stanza(({ useStore, useTask }, props: PropsHandle<{ go: (id: string) => void }>) => {
+  defOf(stanza((props: PropsHandle<{ go: (id: string) => void }>) => {
     assert.equal(props.go.target, "@go");
     assert.equal(props.go.via, "need");
     const s = useStore(store);
@@ -215,7 +215,7 @@ test("ActionRef.target:props の関数は @、ストアの操作は ^、非同�
 
 test("ActionRef.with:ストアの操作と props の関数に引数を束縛しても、接頭辞(^ / @)と名前は残る", () => {
   const store = createStore<{ n: number }, { add(n: number): void }>("with-prefix");
-  defOf(stanza(({ useState, useStore }, props: PropsHandle<{ go: (id: string) => void }>) => {
+  defOf(stanza((props: PropsHandle<{ go: (id: string) => void }>) => {
     const [state] = useState({ id: "" }, {});
     const s = useStore(store);
     const add = s.actions.add as unknown as ActionRef<[unknown]>;
@@ -233,7 +233,7 @@ test("ActionRef.with:ストアの操作と props の関数に引数を束縛し�
 
 // 現在の挙動の固定(spec_gap)。RULES.md に省略可能キーの束縛の記述は無く、型は許すのに実行時は例外になる。仕様が決まったら見直す。
 test("状態の bind:初期値に無いキーは、省略可能な型でも例外。初期値に undefined で書けば束縛になる(現在の挙動の固定)", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [absent] = useState({} as { a?: string }, {});
     assert.throws(() => Reflect.get(absent.bind, "a"), /状態にキー a はありません/);
     const [explicit] = useState({ a: undefined } as { a?: string }, {});
@@ -243,7 +243,7 @@ test("状態の bind:初期値に無いキーは、省略可能な型でも例�
 });
 
 test("ActionRef.with:束縛か名前付きの値を渡す。元の参照は変わらず、2 回目は例外", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [state, actions] = useState({ id: "" }, { pick: (st, _id: string) => st, open: (st, _a: { id: string; mode: string }) => st });
     const id = state.bind.id;
     const picked = actions.pick.with(id);
@@ -261,7 +261,7 @@ test("ActionRef.with:束縛か名前付きの値を渡す。元の参照は変�
 });
 
 test("束縛は文字列や数値にできない(`${b}`、\"t\" + b、String(b) は例外)。黙って [object Object] にならない", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [state] = useState({ title: "a", n: 1 }, {});
     const b = state.bind.title as unknown;
     assert.throws(() => `${b}`, /束縛\(0\.title\)は値ではないので、文字列や数値にできません/);
@@ -276,7 +276,7 @@ test("束縛は文字列や数値にできない(`${b}`、\"t\" + b、String(b) 
 });
 
 test("ActionRef.with の誤用:束縛でも欄のオブジェクトでもない値、欄に書けない値は例外", () => {
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     const [state, actions] = useState({ id: "" }, { pick: (st, _id: unknown) => st });
     const pick = actions.pick as ActionRef<[unknown]>;
     for (const bad of ["x", 1, null, undefined, true, [], [state.bind.id]]) {
@@ -298,23 +298,24 @@ test("ActionRef.with の誤用:束縛でも欄のオブジェクトでもない�
 // ---- 定義関数の道具 ----
 
 test("useState の誤用:アクションを渡さない、オブジェクトでないアクションは例外", () => {
-  const bad = (run: (t: StanzaTools) => void) => () => defOf(stanza(t => { run(t); return { view: p() }; }));
-  assert.throws(bad(t => (t.useState as unknown as (...a: unknown[]) => unknown)({ a: 1 })), /useState には初期値とアクションを渡します/);
-  assert.throws(bad(t => (t.useState as unknown as (...a: unknown[]) => unknown)({ a: 1 }, null)), /useState には初期値とアクションを渡します/);
-  assert.throws(bad(t => (t.useState as unknown as (...a: unknown[]) => unknown)({ a: 1 }, "x")), /useState には初期値とアクションを渡します/);
-  assert.doesNotThrow(bad(t => t.useState({ a: 1 }, {})));
+  const bad = (run: () => void) => () => defOf(stanza(() => { run(); return { view: p() }; }));
+  const loose = useState as unknown as (...a: unknown[]) => unknown;
+  assert.throws(bad(() => loose({ a: 1 })), /useState には初期値とアクションを渡します/);
+  assert.throws(bad(() => loose({ a: 1 }, null)), /useState には初期値とアクションを渡します/);
+  assert.throws(bad(() => loose({ a: 1 }, "x")), /useState には初期値とアクションを渡します/);
+  assert.doesNotThrow(bad(() => useState({ a: 1 }, {})));
 });
 
 test("useState:初期値は複製して持つ。後から元のオブジェクトを書き換えても、定義の初期値は変わらない", () => {
   const initial = { list: [1, 2], nested: { n: 1 } };
-  const def = defOf(stanza(({ useState }) => { useState(initial, {}); return { view: p() }; }));
+  const def = defOf(stanza(() => { useState(initial, {}); return { view: p() }; }));
   initial.list.push(3);
   initial.nested.n = 9;
   assert.deepEqual(def.states[0]!.initial, { list: [1, 2], nested: { n: 1 } });
 });
 
 test("useRef の誤用:タグ名か Island 以外は例外。名前は宣言順の番号で、Island は island タグ", () => {
-  defOf(stanza(({ useRef }) => {
+  defOf(stanza(() => {
     for (const bad of [undefined, null, 1, {}, () => {}, Slot]) assert.throws(() => (useRef as unknown as (v: unknown) => unknown)(bad), /useRef にはタグ名か Island を渡します/);
     const a = useRef("input");
     const b = useRef(Island);
@@ -328,7 +329,7 @@ test("useRef の誤用:タグ名か Island 以外は例外。名前は宣言順�
 
 test("useEach / useDerive の元:状態・props・ストアは通り、派生・一覧・ref・操作・非同期・ただの値は例外", () => {
   const store = createStore<{ items: { id: string }[] }, {}>("list");
-  defOf(stanza(({ useState, useEach, useDerive, useRef, useTask, useStore }, props: PropsHandle<{ items: { id: string }[] }>) => {
+  defOf(stanza((props: PropsHandle<{ items: { id: string }[] }>) => {
     const [state, actions] = useState({ items: [] as { id: string }[] }, { noop: st => st });
     const s = useStore(store);
     const key = (i: { id: string }) => i.id;
@@ -357,13 +358,13 @@ test("useEach / useDerive の元:状態・props・ストアは通り、派生・
 
 test("useEach / useDerive:ほかのスタンザのハンドルは例外", () => {
   let other!: unknown;
-  defOf(stanza(({ useState }) => { [other] = useState({ a: 1 }, {}); return { view: p() }; }));
-  assert.throws(() => defOf(stanza(({ useEach }) => { useEach(other as never, () => [], () => ""); return { view: p() }; })), /別のスタンザ\(.+\)のハンドルです/);
-  assert.throws(() => defOf(stanza(({ useDerive }) => { useDerive(other as never, () => ({})); return { view: p() }; })), /別のスタンザ\(.+\)のハンドルです/);
+  defOf(stanza(() => { [other] = useState({ a: 1 }, {}); return { view: p() }; }));
+  assert.throws(() => defOf(stanza(() => { useEach(other as never, () => [], () => ""); return { view: p() }; })), /別のスタンザ\(.+\)のハンドルです/);
+  assert.throws(() => defOf(stanza(() => { useDerive(other as never, () => ({})); return { view: p() }; })), /別のスタンザ\(.+\)のハンドルです/);
 });
 
 test("useEach / useDerive の束縛:番号は宣言順で、一覧の行は項目全体 r番号、欄 r番号.欄、派生は d番号.欄", () => {
-  defOf(stanza(({ useState, useEach, useDerive }) => {
+  defOf(stanza(() => {
     const [state] = useState({ items: [] as { id: string; meta: { n: number } }[] }, {});
     const rows0 = useEach(state, st => st.items, i => i.id);
     const rows1 = useEach(state, st => st.items, i => i.id);
@@ -382,7 +383,7 @@ test("useEach / useDerive の束縛:番号は宣言順で、一覧の行は項�
 
 test("useName の誤用:英数字とハイフンの名前以外は例外。同じ名前を何度頼んでも、スタンザをまたいでも衝突しない", () => {
   const names: string[] = [];
-  const make = () => defOf(stanza(({ useName }) => {
+  const make = () => defOf(stanza(() => {
     for (const bad of ["", "1a", "a b", "a-", "-a", "a--b", "a.b", "日本", undefined, 1, null]) {
       assert.throws(() => useName(bad as never), /useName には英数字とハイフンの名前を渡します/, String(bad));
     }
@@ -400,8 +401,8 @@ test("useName の誤用:英数字とハイフンの名前以外は例外。同�
 
 test("useTask の誤用:関数でない、done / fail が自分の操作でない・引数付きなら例外", () => {
   let foreign!: ActionRef<[]>;
-  defOf(stanza(({ useState }) => { const [, a] = useState({}, { go: st => st }); foreign = a.go as never; return { view: p() }; }));
-  defOf(stanza(({ useState, useTask }, props: PropsHandle<{ cb: (r: string) => void }>) => {
+  defOf(stanza(() => { const [, a] = useState({}, { go: st => st }); foreign = a.go as never; return { view: p() }; }));
+  defOf(stanza((props: PropsHandle<{ cb: (r: string) => void }>) => {
     const [state, actions] = useState({ s: "" }, { done: (st, _r: string) => st, fail: (st, _m: string) => st, plain: st => st });
     for (const bad of [undefined, null, "fn", {}]) assert.throws(() => (useTask as unknown as (v: unknown) => unknown)(bad), /useTask には非同期の関数を渡します/);
     assert.throws(() => useTask(async () => "", { done: foreign as never }), /useTask の done には自分のアクション/);
@@ -416,7 +417,7 @@ test("useTask の誤用:関数でない、done / fail が自分の操作でな�
 });
 
 test("useTask:既定の mode は replace。done / fail は操作の参照(自分は 番号.名前、props は @名前)で持つ", () => {
-  const def = defOf(stanza(({ useState, useTask }, props: PropsHandle<{ cb: (m: string) => void }>) => {
+  const def = defOf(stanza((props: PropsHandle<{ cb: (m: string) => void }>) => {
     const [, actions] = useState({}, { done: (st, _r: string) => st });
     useTask(async () => "");
     useTask(async () => "", { mode: "drop", done: actions.done as never, fail: props.cb });
@@ -434,7 +435,7 @@ test("useTask:既定の mode は replace。done / fail は操作の参照(自分
 test("useStore:契約以外は例外、同じ契約を 2 回は例外、番号は宣言順で束縛と操作に現れる", () => {
   const a = createStore<{ x: number }, { go(): void }>("sa");
   const b = createStore<{ y: number }, { stop(): void }>("sb");
-  defOf(stanza(({ useStore }) => {
+  defOf(stanza(() => {
     for (const bad of [undefined, null, "sa", { name: "sa" }, a.name]) assert.throws(() => useStore(bad as never), /useStore には createStore\(…\) で作った契約を渡します/);
     const sa = useStore(a);
     const sb = useStore(b);
@@ -446,36 +447,61 @@ test("useStore:契約以外は例外、同じ契約を 2 回は例外、番号�
     return { view: p() };
   }));
   // 別のスタンザなら、同じ契約を使える
-  assert.deepEqual(defOf(stanza(({ useStore }) => { useStore(a); return { view: p() }; })).stores, [a]);
+  assert.deepEqual(defOf(stanza(() => { useStore(a); return { view: p() }; })).stores, [a]);
 });
 
-test("定義関数の外で道具を呼ぶ(return の後)と例外。道具ごとに呼んだ名前を知らせる", () => {
-  let tools!: StanzaTools;
-  const def = defOf(stanza(t => { tools = t; return { view: p() }; }));
+test("定義関数の外で道具を呼ぶ(モジュールの最上位、return の後)と例外。道具ごとに呼んだ名前を知らせる", () => {
+  let later!: () => void;
+  const def = defOf(stanza(() => { later = () => useState({}, {}); return { view: p() }; }));
   const store = createStore<{}, {}>("g");
   const calls: [string, () => unknown][] = [
-    ["useState", () => tools.useState({}, {})],
-    ["useRef", () => tools.useRef("div")],
-    ["useEach", () => tools.useEach(undefined as never, () => [], () => "")],
-    ["useDerive", () => tools.useDerive(undefined as never, () => ({}))],
-    ["useTask", () => tools.useTask(async () => {})],
-    ["useStore", () => tools.useStore(store)],
+    ["useState", () => useState({}, {})],
+    ["useRef", () => useRef("div")],
+    ["useEach", () => useEach(undefined as never, () => [], () => "")],
+    ["useDerive", () => useDerive(undefined as never, () => ({}))],
+    ["useName", () => useName("x")],
+    ["useTask", () => useTask(async () => {})],
+    ["useStore", () => useStore(store)],
   ];
   for (const [name, call] of calls) {
-    assert.throws(call, new RegExp(`定義関数が return した後に ${name} を呼んでいます`), name);
+    assert.throws(call, new RegExp(`${name} は定義関数の中で、同期的に呼びます`), name);
   }
+  // 定義関数の中で作った関数を、return の後に呼んでも同じ
+  assert.throws(later, /useState は定義関数の中で、同期的に呼びます/);
   // 拒否されても、定義は増えない
   assert.equal(def.states.length, 0);
   assert.equal(def.stores.length, 0);
+});
+
+test("定義関数の中で別の定義が動いても、道具はそれぞれの定義に宣言される", () => {
+  const Inner = stanza(() => { useState({ inner: 1 }, {}); return { view: p() }; });
+  const outer = defOf(stanza(() => {
+    useState({ a: 1 }, {});
+    const inner = defOf(Inner);   // ここで Inner の定義関数が動く
+    useState({ b: 2 }, {});
+    assert.deepEqual(inner.states.map(s => s.initial), [{ inner: 1 }]);
+    return { view: p() };
+  }));
+  assert.deepEqual(outer.states.map(s => s.initial), [{ a: 1 }, { b: 2 }]);
+});
+
+test("定義関数が投げても、次の定義の道具は正しい持ち主に宣言される", () => {
+  assert.throws(() => defOf(stanza(() => { useState({}, {}); throw new Error("boom"); })), /boom/);
+  assert.throws(() => useState({}, {}), /定義関数の中で/);
+  const ok = defOf(stanza(() => { useState({ n: 1 }, {}); return { view: p() }; }));
+  assert.equal(ok.states.length, 1);
+});
+
+test("folio の定義関数は引数を受け取らない", () => {
+  assert.throws(() => folio(((_x: unknown) => ({})) as never), /folio の定義関数は引数を受け取りません/);
 });
 
 // ---- props ----
 
 test("props を引数に取る定義関数だけが needs になる。props の値は束縛、関数は操作の参照", () => {
   assert.equal(defOf(stanza(() => ({ view: p() }))).needs, false);
-  assert.equal(defOf(stanza(t => { void t; return { view: p() }; })).needs, false);
-  assert.equal(defOf(stanza((_, _props: PropsHandle<{}>) => ({ view: p() }))).needs, true);
-  defOf(stanza((_, props: PropsHandle<{ title: string; go: () => void }>) => {
+  assert.equal(defOf(stanza((_props: PropsHandle<{}>) => ({ view: p() }))).needs, true);
+  defOf(stanza((props: PropsHandle<{ title: string; go: () => void }>) => {
     assert.equal((props as { kind: string }).kind, "needs");
     assert.equal(props.bind.title.path, "n.title");
     assert.equal(props.bind.title.owner.kind, "stanza");
@@ -615,7 +641,7 @@ test("collectDefs:根の直下・一覧の行・条件・スロットの子に�
   const InSlot = stanza(() => ({ view: p() }));
   const Inside = stanza(() => ({ view: p() }));
   const Panel = stanza(() => ({ view: html(jsx("section", { children: [jsx(Inside, {}), jsx(Slot, {})] })) }));
-  const App = folio(({ useState, useEach }) => {
+  const App = folio(() => {
     const [state] = useState({ items: [] as { id: string }[], on: true }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("body", { children: [
@@ -671,7 +697,7 @@ test("createStore:名前は英字で始まる英数字・- だけ(_ の可否は
 
 test("StoreContract.from:状態とアクションを持つ提供を返す。フォリオの stores に書くと提供になる", () => {
   const store = createStore<{ n: number }, { add(n: number): void }>("c1");
-  const def = defOf(folio(({ useState }) => {
+  const def = defOf(folio(() => {
     const [state, actions] = useState({ n: 0 }, { add: (st, d: number) => ({ n: st.n + d }) });
     const provide = store.from(state, actions);
     assert.equal(provide.store, store);
@@ -687,8 +713,8 @@ test("StoreContract.from:状態とアクションを持つ提供を返す。フ�
 test("stores の誤用:提供でない値、2 回の提供(render.test.ts にも同じ確認がある)、別のスタンザの状態・アクション、状態でない取っ手は例外", () => {
   const store = createStore<{ n: number }, { add(n: number): void }>("c2");
   let foreign!: { state: any; actions: any };
-  defOf(stanza(({ useState }) => { const [state, actions] = useState({ n: 0 }, { add: (st, _d: number) => st }); foreign = { state, actions }; return { view: p() }; }));
-  const make = (stores: (state: any, actions: any) => unknown[]) => () => defOf(folio(({ useState }) => {
+  defOf(stanza(() => { const [state, actions] = useState({ n: 0 }, { add: (st, _d: number) => st }); foreign = { state, actions }; return { view: p() }; }));
+  const make = (stores: (state: any, actions: any) => unknown[]) => () => defOf(folio(() => {
     const [state, actions] = useState({ n: 0 }, { add: (st, _d: number) => st });
     return { view: html(jsx("body", {})), stores: stores(state, actions) as never };
   }));
@@ -723,14 +749,14 @@ test("channels 欄:フォリオでは、別のスタンザの状態・チャネ�
   const ch = createChannel("dt", { mode: oneOf(["a", "b"], { default: "a" }) });
 
   let foreign!: any;
-  defOf(stanza(({ useState }) => { [foreign] = useState({ mode: "a" as const }, {}); return { view: p() }; }));
+  defOf(stanza(() => { [foreign] = useState({ mode: "a" as const }, {}); return { view: p() }; }));
   assert.throws(() => defOf(folio(() => ({ view: html(jsx("body", {})), channels: [ch.from(foreign, st => st as never)] }))), /別のスタンザ\(.+\)のハンドルを使っています/);
   assert.throws(() => defOf(folio(() => ({ view: html(jsx("body", {})), channels: [{ channel: ch }] as never }))), /channels には channel\.from\(state, …\) を並べます/);
 });
 
 test("channels 欄:フォリオが 1 つのチャネルを書くと、定義に状態の番号と一緒に残る", () => {
   const ch = createChannel("dt2", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const def = defOf(folio(({ useState }) => {
+  const def = defOf(folio(() => {
     useState({ unused: 0 }, {});
     const [state] = useState({ mode: "b" as "a" | "b" }, {});
     return { view: html(jsx("body", {})), channels: [ch.from(state, st => ({ mode: st.mode }))] };
@@ -744,7 +770,7 @@ test("channels 欄:フォリオが 1 つのチャネルを書くと、定義に�
 // ---- useState の初期値の誤用 ----
 
 test("useState の初期値:関数を含む値は複製できず、定義時に例外になる", () => {
-  assert.throws(() => defOf(stanza(({ useState }) => {
+  assert.throws(() => defOf(stanza(() => {
     useState({ cb: () => {} }, {});
     return { view: p() };
   })));
@@ -752,7 +778,7 @@ test("useState の初期値:関数を含む値は複製できず、定義時に�
 
 test("useState の初期値:オブジェクトでない値(null・数)は、定義時に分かる例外にする", () => {
   for (const bad of [null, 1, "s"]) {
-    assert.throws(() => defOf(stanza(({ useState }) => {
+    assert.throws(() => defOf(stanza(() => {
       (useState as unknown as (i: unknown, a: object) => unknown)(bad, {});
       return { view: p() };
     })), /useState には/, String(bad));
@@ -760,7 +786,7 @@ test("useState の初期値:オブジェクトでない値(null・数)は、定�
 });
 
 test("useTask の bind:Object.prototype の名前(constructor など)はない欄として例外にする", () => {
-  defOf(stanza(({ useTask }) => {
+  defOf(stanza(() => {
     const task = useTask(async () => {});
     assert.throws(() => Reflect.get(task.bind, "constructor"), /非同期の操作の状態に constructor はありません/);
     assert.ok(task.bind.pending);

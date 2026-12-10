@@ -1,4 +1,4 @@
-import { stanza, html, Island, type IslandElement, css, type Props } from "poetic";
+import { stanza, html, Island, type IslandElement, css, type Props, useState, useRef, useDerive } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
@@ -36,7 +36,7 @@ const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = stanza(({ useState, useRef, useDerive }, props: Props<{ body: string; commit: (body: string) => void }>) => {
+export const Editor = stanza((props: Props<{ body: string; commit: (body: string) => void }>) => {
   const [state, actions] = useState(model.editorInitial, model.editorActions);
   const view = useDerive(state, model.editorView);
   const saved = useDerive(props, d => ({ body: d.body }));
@@ -127,7 +127,7 @@ export const Editor = stanza(({ useState, useRef, useDerive }, props: Props<{ bo
 });
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = stanza(({ useRef, useDerive }, props: Props<{ body: string }>) => {
+export const Preview = stanza((props: Props<{ body: string }>) => {
   const view = useDerive(props, d => ({ body: d.body }));
   const out = useRef(Island);
 
@@ -150,7 +150,7 @@ export const Preview = stanza(({ useRef, useDerive }, props: Props<{ body: strin
 });
 
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
-export const Note = stanza(({ useState, useDerive }) => {
+export const Note = stanza(() => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
 

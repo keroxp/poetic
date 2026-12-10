@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, useState, useRef, useEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -31,7 +31,7 @@ import assert from "node:assert/strict";
 /** present={open} の要素の中に一覧がある。connect で use(rows) を取り出す */
 function hiddenList(open: boolean, items: string[]) {
   const box: { rows?: { element(key: string): unknown; keyOf(event: Event): string | undefined; ref(key: string, ref: unknown): unknown }; mark?: unknown } = {};
-  const S = stanza(({ useState, useEach, useRef }) => {
+  const S = stanza(() => {
     const mark = useRef("li");
     box.mark = mark;
     const [state] = useState({ open, items }, { noop: st => st });

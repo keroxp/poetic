@@ -1,9 +1,9 @@
-import { folio, html, css } from "poetic";
+import { folio, html, css, useState } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 import { Detail, DocList, Header } from "./library.tsx";
 
-export const App = folio(({ useState }) => {
+export const App = folio(() => {
   const [state, actions] = useState(model.initial, model.actions);
 
   return {

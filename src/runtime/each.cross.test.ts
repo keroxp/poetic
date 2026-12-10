@@ -3,7 +3,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, useState, useEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -51,7 +51,7 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   };
   try {
     let set!: (ids: string[]) => void;
-    const S = stanza(({ useState, useEach }) => {
+    const S = stanza(() => {
       const [state, actions] = useState({ ids: ["a", "b", "c"] }, { set: (_st, ids: string[]) => ({ ids }) });
       const rows = useEach(state, st => st.ids.map(id => ({ id })), i => i.id);
       return {

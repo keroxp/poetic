@@ -1,8 +1,8 @@
-import { stanza, html, css } from "poetic";
+import { stanza, html, css, useState, useRef, useDerive, useEach } from "poetic";
 import * as model from "./editor.model.ts";
 
 /** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */
-const DraftPair = stanza(({ useRef }) => {
+const DraftPair = stanza(() => {
   const draftA = useRef("textarea");
   const draftB = useRef("textarea");
   const swap = useRef("button");
@@ -40,7 +40,7 @@ const DraftPair = stanza(({ useRef }) => {
   };
 });
 
-export const Workspace = stanza(({ useState, useRef, useEach, useDerive }) => {
+export const Workspace = stanza(() => {
   const [state, actions] = useState(model.initial, model.actions);
   const view = useDerive(state, model.view);
   const panes = useEach(state, model.panes, pane => pane.id);

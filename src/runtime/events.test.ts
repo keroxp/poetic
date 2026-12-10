@@ -3,13 +3,13 @@
 
 import { click, fire, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Slot, createStore, html, stanza, type Props } from "../index.ts";
+import { Slot, createStore, html, stanza, type Props, useState, useDerive, useEach, useStore } from "../index.ts";
 import { mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** 押された回数を数えるボタン */
-const Count = () => stanza(({ useState }) => {
+const Count = () => stanza(() => {
   const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.hit })] })) };
 });
@@ -44,7 +44,7 @@ test("操作の付いていない要素のクリックでは、何も呼ばれ�
 });
 
 test("子孫の要素で起きたイベントは、祖先の onClick に届く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("section", { onClick: actions.hit, children: [
       jsx("output", { children: state.bind.n }),
@@ -60,7 +60,7 @@ test("子孫の要素で起きたイベントは、祖先の onClick に届く",
 });
 
 test("同じ種類のイベントが入れ子にあるときは、内側だけが呼ばれ、外側は呼ばれない", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ outer: 0, inner: 0 }, {
       hitOuter: st => ({ ...st, outer: st.outer + 1 }),
       hitInner: st => ({ ...st, inner: st.inner + 1 }),
@@ -82,7 +82,7 @@ test("同じ種類のイベントが入れ子にあるときは、内側だけ�
 });
 
 test(".with(束縛):引数はイベントの時点の値で渡る(描いたときの値ではない)", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ id: "a", seen: "" }, {
       pick: (st, id: string) => ({ ...st, seen: id }),
       rename: st => ({ ...st, id: "b" }),
@@ -104,7 +104,7 @@ test(".with(束縛):引数はイベントの時点の値で渡る(描いたと�
 });
 
 test(".with({ 名前付き }):束縛と定数が混ざった引数が、イベントの時点の値で 1 つの値として渡る", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ id: "a", log: "" }, {
       open: (st, arg: { id: string; mode: string; count: number }) => ({ ...st, log: `${arg.id}/${arg.mode}/${arg.count}` }),
       rename: st => ({ ...st, id: "z" }),
@@ -125,7 +125,7 @@ test(".with({ 名前付き }):束縛と定数が混ざった引数が、イベ�
 });
 
 test(".with に派生の値(useDerive)を渡すと、イベントの時点の派生の値が届く", () => {
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 1, got: 0 }, {
       take: (st, v: number) => ({ ...st, got: v }),
       bump: st => ({ ...st, n: st.n + 1 }),
@@ -146,7 +146,7 @@ test(".with に派生の値(useDerive)を渡すと、イベントの時点の派
 });
 
 test("泡立たないイベント(focus、blur)も、要素そのものと、その要素にだけ付けた操作で受けられる", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ log: "" }, {
       on: st => ({ log: st.log + "f" }),
       off: st => ({ log: st.log + "b" }),
@@ -167,7 +167,7 @@ test("泡立たないイベント(focus、blur)も、要素そのものと、そ
 
 test("操作のない要素の focus では何も呼ばれず、操作の付いた要素の focus だけが呼ばれる", () => {
   // 子孫の focus が祖先の onFocus に届くかは仕様にない(実装は届く)ので、ここでは固定しない
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -184,7 +184,7 @@ test("操作のない要素の focus では何も呼ばれず、操作の付い�
 });
 
 test("click 以外の種類(input、change、keydown、submit、dblclick)も、それぞれの操作に届く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ log: "" }, {
       i: st => ({ log: st.log + "i" }),
       c: st => ({ log: st.log + "c" }),
@@ -213,7 +213,7 @@ test("click 以外の種類(input、change、keydown、submit、dblclick)も、�
 });
 
 test("イベントの種類ごとに別の操作:keydown は click の操作を呼ばず、click は keydown の操作を呼ばない", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ c: 0, k: 0 }, {
       c: st => ({ ...st, c: st.c + 1 }),
       k: st => ({ ...st, k: st.k + 1 }),
@@ -234,7 +234,7 @@ test("イベントの種類ごとに別の操作:keydown は click の操作を�
 });
 
 test("props で受け取った関数をイベントに書ける。mount の props の関数がそのまま呼ばれる", () => {
-  const S = stanza((_, props: Props<{ select: () => void }>) => ({ view: html(jsx("button", { onClick: props.select })) }));
+  const S = stanza((props: Props<{ select: () => void }>) => ({ view: html(jsx("button", { onClick: props.select })) }));
   const place = host();
   let called = 0;
   track(mount(S, place, { props: { select: () => { called++; } } }));
@@ -244,7 +244,7 @@ test("props で受け取った関数をイベントに書ける。mount の prop
 });
 
 test("props の関数に .with(props.bind.x) を書くと、イベントの時点の props の値が渡る", () => {
-  const S = stanza((_, props: Props<{ path: string; select: (path: string) => void }>) => ({
+  const S = stanza((props: Props<{ path: string; select: (path: string) => void }>) => ({
     view: html(jsx("button", { onClick: props.select.with(props.bind.path) })),
   }));
   const place = host();
@@ -259,7 +259,7 @@ test("props の関数に .with(props.bind.x) を書くと、イベントの時�
 
 test("ストアのアクション(useStore の actions)をイベントに書け、.with の引数も渡る", () => {
   const store = createStore<{ n: number }, { bump(): void; set(v: number): void }>("events-store");
-  const S = stanza(({ useStore, useState }) => {
+  const S = stanza(() => {
     const s = useStore(store);
     // .with に渡す束縛を作るためだけの局所の状態(アクションは持たない)
     const [local] = useState({ v: 7 }, {});
@@ -285,7 +285,7 @@ test("ストアのアクション(useStore の actions)をイベントに書け�
 
 test("入れ子のスタンザ:内側の要素のイベントは内側のインスタンスの操作に届き、外側の状態は変わらない", () => {
   const Inner = Count();
-  const Outer = stanza(({ useState }) => {
+  const Outer = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { "data-k": "outer", onClick: actions.hit, children: [
       jsx("output", { "data-k": "outer", children: state.bind.n }),
@@ -304,7 +304,7 @@ test("入れ子のスタンザ:内側の要素のイベントは内側のイン�
 
 test("入れ子のスタンザ:内側の操作のない要素から泡立った外側の onClick は、外側のインスタンスで解決される", () => {
   const Inner = Count();
-  const Outer = stanza(({ useState }) => {
+  const Outer = stanza(() => {
     // 内側と同じ名前 hit を持つが、外側のインスタンスの状態を変える
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { onClick: actions.hit, children: [
@@ -321,7 +321,7 @@ test("入れ子のスタンザ:内側の操作のない要素から泡立った�
 });
 
 test(".with に is(…) / not() の束縛を渡すと、イベントの時点の比較の結果(真偽値)が届く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ mode: "a", is: "", no: "" }, {
       take: (st, arg: { is: boolean; no: boolean }) => ({ ...st, is: String(arg.is), no: String(arg.no) }),
       flip: st => ({ ...st, mode: "b" }),
@@ -344,7 +344,7 @@ test(".with に is(…) / not() の束縛を渡すと、イベントの時点の
 });
 
 test(".with に actions.x.with(state.bind.mode.is(\"a\")) の単独の is(…) を渡すと、真偽値が届く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ mode: "a", seen: "" }, {
       take: (st, v: boolean) => ({ ...st, seen: String(v) }),
       flip: st => ({ ...st, mode: "b" }),
@@ -377,8 +377,8 @@ test("同じスタンザを何か所に置いても、押したインスタン�
 });
 
 test("親が子に渡した操作(props の関数)は、子の要素のイベントで親のアクションが呼ばれる", () => {
-  const Child = stanza((_, props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
-  const Parent = stanza(({ useState }) => {
+  const Child = stanza((props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  const Parent = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx(Child, { go: actions.hit })] })) };
   });
@@ -389,7 +389,7 @@ test("親が子に渡した操作(props の関数)は、子の要素のイベン
 });
 
 test("Slot の中身の要素のイベントは、置いた側のアクションに届く。枠自身の要素は枠のアクションに届く", () => {
-  const Frame = stanza(({ useState }) => {
+  const Frame = stanza(() => {
     const [state, actions] = useState({ toggles: 0 }, { toggle: st => ({ toggles: st.toggles + 1 }) });
     return { view: html(jsx("section", { children: [
       jsx("output", { "data-k": "frame", children: state.bind.toggles }),
@@ -397,7 +397,7 @@ test("Slot の中身の要素のイベントは、置いた側のアクション
       jsx(Slot, { class: "body" }),
     ] })) };
   });
-  const Page = stanza(({ useState }) => {
+  const Page = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: jsx(Frame, { children: [
       jsx("output", { "data-k": "page", children: state.bind.n }),
@@ -416,7 +416,7 @@ test("Slot の中身の要素のイベントは、置いた側のアクション
 
 test("stop したスタンザの要素では、もう操作は呼ばれない(外した要素を文書に戻しても同じ)", () => {
   let hits = 0;
-  const S = stanza((_, props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  const S = stanza((props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
   const place = host();
   const m = mount(S, place, { props: { go: () => { hits++; } } });
   const button = m.element;   // 根の要素がボタン
@@ -464,7 +464,7 @@ test("stop の後に同じ定義を置き直しても、新しいインスタン
 });
 
 test("1 つの要素に複数の種類を付けても、1 つのイベントが呼ぶのは、その種類の操作だけ", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ log: "" }, {
       a: st => ({ log: st.log + "a" }),
       b: st => ({ log: st.log + "b" }),
@@ -485,7 +485,7 @@ test("1 つの要素に複数の種類を付けても、1 つのイベントが�
 
 test("1 つの操作の中で状態を 2 回変えても、イベントから戻った時点で DOM は最後の状態に揃っている(同期)", () => {
   const store = createStore<{ n: number }, { twice(): void }>("events-twice");
-  const S = stanza(({ useStore }) => {
+  const S = stanza(() => {
     const s = useStore(store);
     return { view: html(jsx("div", { children: [
       jsx("output", { children: s.bind.n }),
@@ -503,7 +503,7 @@ test("1 つの操作の中で状態を 2 回変えても、イベントから戻
 });
 
 test("present の分岐の中にしか無い種類のイベントにも、委譲が付く(表示してから contextmenu すると届く)", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ open: false, n: 0 }, {
       show: st => ({ ...st, open: true }),
       dbl: st => ({ ...st, n: st.n + 1 }),
@@ -522,7 +522,7 @@ test("present の分岐の中にしか無い種類のイベントにも、委譲
 });
 
 test("同じスタンザに useState が 2 つあり同じ名前のアクションを持っても、イベントはそれぞれの状態のアクションに届く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [a, actA] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     const [b, actB] = useState({ n: 100 }, { hit: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
@@ -542,7 +542,7 @@ test("同じスタンザに useState が 2 つあり同じ名前のアクショ�
 });
 
 test("onScroll を使っても、ページ本体のスクロール(target が document / window)で例外にならず、操作も呼ばれない", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -559,7 +559,7 @@ test("onScroll を使っても、ページ本体のスクロール(target が do
 });
 
 test("target が Text ノードの click は親の要素の操作を呼び、document の click は例外にならない", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -577,11 +577,11 @@ test("target が Text ノードの click は親の要素の操作を呼び、doc
 });
 
 test("一覧の行のスタンザにしか無い種類のイベントにも、委譲が付く(行のスタンザの auxclick が届く)", () => {
-  const Row = stanza(({ useState }) => {
+  const Row = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("li", { onAuxClick: actions.hit, children: state.bind.n })) };
   });
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, {})) })) };
@@ -594,7 +594,7 @@ test("一覧の行のスタンザにしか無い種類のイベントにも、�
 });
 
 test("名前が前方で重なる種類(focus と focusin)は取り違えない。focus は onFocus だけを、focusin は onFocusIn だけを呼ぶ", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ log: "" }, {
       inn: st => ({ log: st.log + "i" }),
       foc: st => ({ log: st.log + "f" }),

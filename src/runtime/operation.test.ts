@@ -29,7 +29,7 @@ function reported(fn: () => void): string[] {
 
 // ---- mount の props の型と、実行時の欠け ----
 
-const Labeled = stanza((_, props: Props<{ label: string; go: () => void }>) => ({
+const Labeled = stanza((props: Props<{ label: string; go: () => void }>) => ({
   view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onClick: props.go, children: "go" })] })),
 }));
 

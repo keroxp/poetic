@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createChannel, folio, html, oneOf, px, stanza, bool } from "../index.ts";
+import { createChannel, folio, html, oneOf, px, stanza, bool, useState } from "../index.ts";
 import { createRoot } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ const layout = createChannel("lay", {
   gap: px({ min: 0, max: 32, default: 8 }),
   dense: bool({ default: false }),
 });
-const layoutApp = () => folio(({ useState }) => {
+const layoutApp = () => folio(() => {
   const [state, actions] = useState({ mode: "list" as "list" | "grid", gap: 8, dense: false }, {
     grid: st => ({ ...st, mode: "grid" as const }),
     gap: st => ({ ...st, gap: 100 }),
@@ -77,7 +77,7 @@ test("状態が変わると、チャネルの属性が更新される", () => {
 });
 
 test("根が <html> のフォリオでも、チャネルは <html> に書かれる", () => {
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ gap: 5 }, {});
     return { view: html(jsx("html", {})), channels: [layout.from(state, st => ({ mode: "grid" as const, gap: st.gap, dense: true }))] };
   });
@@ -87,7 +87,7 @@ test("根が <html> のフォリオでも、チャネルは <html> に書かれ�
 });
 
 test("数値のチャネルは、範囲外の値を範囲に丸めて書く", () => {
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ gap: 100 }, {});
     return { view: html(body()), channels: [layout.from(state, st => ({ mode: "list" as const, gap: st.gap, dense: false }))] };
   });
@@ -172,7 +172,7 @@ test("stop すると外の値の購読を外し、その後に値が変わって
 test("フォリオの状態と外の値を、別々のチャネルに同時に写せる", () => {
   const other = createChannel("liv", { on: bool({ default: false }) });
   const flag = externalValue(true);
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state, actions] = useState({ mode: "list" as "list" | "grid" }, { grid: () => ({ mode: "grid" as const }) });
     return {
       view: html(body(jsx("button", { id: "grid", onClick: actions.grid }))),
@@ -213,7 +213,7 @@ test("createRoot が起動の途中で失敗したら、書いたチャネルの
   // 子の connect はフォリオの最初の描画より先に動くので、チャネルを書いた後で失敗させる(フォリオ自身の connect で投げる)
   const el = document.documentElement;
   let seen: string | null = null;
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ gap: 5 }, {});
     return {
       view: html(body(jsx("p", { children: "x" }))),
@@ -231,7 +231,7 @@ test("起動の途中で失敗した巻き戻しでチャネルの値を外し�
   const errors = captureErrors();
   track(createRoot(layoutApp(), document.body)).stop();   // 見張りを先に動かしておく
   assertDev();
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ gap: 5 }, {});
     return {
       view: html(body()),
@@ -269,7 +269,7 @@ test("チャネルと同じ名前の属性がもとから <html> にあった場
 });
 
 test("stop した後の再起動で、チャネルが新しい値に更新される", () => {
-  const App = (mode: "list" | "grid") => folio(({ useState }) => {
+  const App = (mode: "list" | "grid") => folio(() => {
     const [state] = useState({ mode }, {});
     return { view: html(body()), channels: [layout.from(state, st => ({ mode: st.mode, gap: 1, dense: false }))] };
   });
@@ -279,7 +279,7 @@ test("stop した後の再起動で、チャネルが新しい値に更新され
 });
 
 test("同じチャネルを channels に 2 回書くと、定義時に例外になる", () => {
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ gap: 1 }, {});
     const w = layout.from(state, () => ({ mode: "list" as const, gap: 1, dense: false }));
     return { view: html(body()), channels: [w, w] };
@@ -289,7 +289,7 @@ test("同じチャネルを channels に 2 回書くと、定義時に例外に�
 
 test("スタンザに channels を書くと例外になる", () => {
   // @ts-expect-error channels は folio(…) だけの欄
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ gap: 1 }, {});
     return { view: html(jsx("p", {})), channels: [layout.from(state, () => ({ mode: "list" as const, gap: 1, dense: false }))] };
   });
@@ -297,7 +297,7 @@ test("スタンザに channels を書くと例外になる", () => {
 });
 
 test("チャネルの値が定義域の外のとき、起動が例外になる", () => {
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ mode: "wide" }, {});
     return { view: html(body()), channels: [layout.from(state, st => ({ mode: st.mode as never, gap: 1, dense: false }))] };
   });
@@ -307,7 +307,7 @@ test("チャネルの値が定義域の外のとき、起動が例外になる",
 });
 
 test("操作で状態が定義域の外になると、例外が onError に知らされる(属性は前の値のまま残る)", () => {
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state, actions] = useState({ mode: "list" }, { bad: () => ({ mode: "wide" }) });
     return {
       view: html(body(jsx("button", { onClick: actions.bad }))),

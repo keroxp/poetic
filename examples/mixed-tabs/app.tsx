@@ -1,9 +1,9 @@
-import { folio, html, css } from "poetic";
+import { folio, html, css, useState } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import { fontSizeActions, fontSizeInitial } from "./tabs.model.ts";
 import { Workspace } from "./tabs.tsx";
 
-export const App = folio(({ useState }) => {
+export const App = folio(() => {
   const [font, actions] = useState(fontSizeInitial, fontSizeActions);
 
   return {

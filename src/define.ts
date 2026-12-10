@@ -501,11 +501,11 @@ export interface ConnectTools {
 }
 
 
-// 道具(useState など)は React のフックではない。定義関数の引数で受け取り、定義関数が動くとき(1 回だけ)に宣言する。
+// 道具(useState など)は React のフックではない。poetic から import し、定義関数が動くとき(1 回だけ)に宣言する。
 // 宣言したハンドルを connect の中で use(xx) すると、インスタンスごとの実体になる。
 // 状態・派生・一覧・ref は宣言した順に番号が付き、ビルドとブラウザで同じ順に宣言されることを前提にする。
 
-/** 定義関数の第 1 引数で受け取る道具。`stanza(({ useState, useRef }) => …)` */
+/** 定義関数の中で呼ぶ道具の型。`import { useState, useRef } from "poetic"` */
 export interface StanzaTools {
   /**
    * 状態と、それを変えるアクションを組で宣言する。アクションは (state, ...args) => 新しい state の純粋な関数。
@@ -749,6 +749,32 @@ function guard(def: Def, name: string): void {
   if (def.sealed) throw new Error(`${def.id}: 定義関数が return した後に ${name} を呼んでいます。登録は定義関数の中で同期的に行います`);
 }
 
+/**
+ * いま動いている定義関数の道具(入れ子で動くことがあるので積む)。道具は、いちばん上の定義に宣言する。
+ * 定義関数は初めて使われるときに同期的に 1 回だけ動くので、React のフックと同じく、呼び出しの文脈から持ち主が決まる
+ */
+const defining: StanzaTools[] = [];
+
+function toolsFor(name: keyof StanzaTools): StanzaTools {
+  const tools = defining.at(-1);
+  if (!tools) throw new Error(`${name} は定義関数の中で、同期的に呼びます(stanza(() => { const … = ${name}(…); return { view }; }))。connect の中やモジュールの最上位、定義関数が return した後には呼べません`);
+  return tools;
+}
+
+/** 定義関数を、道具の持ち主を def にして動かす */
+function withTools<T>(def: Def, run: () => T): T {
+  defining.push(createTools(def));
+  try { return run(); } finally { defining.pop(); }
+}
+
+export const useState: StanzaTools["useState"] = (initial, actions) => toolsFor("useState").useState(initial, actions);
+export const useRef = ((tag: never) => toolsFor("useRef").useRef(tag)) as StanzaTools["useRef"];
+export const useDerive = ((source: never, fn: never) => toolsFor("useDerive").useDerive(source, fn)) as StanzaTools["useDerive"];
+export const useEach = ((source: never, items: never, key: never) => toolsFor("useEach").useEach(source, items, key)) as StanzaTools["useEach"];
+export const useName: StanzaTools["useName"] = label => toolsFor("useName").useName(label);
+export const useTask: StanzaTools["useTask"] = (fn, options) => toolsFor("useTask").useTask(fn, options);
+export const useStore: StanzaTools["useStore"] = store => toolsFor("useStore").useStore(store);
+
 /** useName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
 let nameSerial = 0;
 
@@ -951,10 +977,10 @@ function define(kind: Def["kind"], run: (def: Def) => void): Def {
 }
 
 /**
- * スタンザを定義する。定義関数は道具と(受け取るなら)props を引数に取り、{ view, style, connect } を返す。
+ * スタンザを定義する。定義関数は(受け取るなら)props を引数に取り、中で道具(useState など)を呼び、{ view, style, connect } を返す。
  *
  * ```tsx
- * export const Title = stanza(({ useState }, props: Props<{ text: string }>) => {
+ * export const Title = stanza((props: Props<{ text: string }>) => {
  *   const [state, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
  *   return {
  *     view: html(<h1 onClick={actions.toggle}>{props.bind.text}</h1>),
@@ -963,12 +989,12 @@ function define(kind: Def["kind"], run: (def: Def) => void): Def {
  * });
  * ```
  */
-export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>, P> {
-  if (typeof setup !== "function") throw new TypeError("stanza には定義関数を渡します: stanza(({ useState }) => ({ view: html(…) }))");
+export function stanza<P = {}>(setup: (props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>, P> {
+  if (typeof setup !== "function") throw new TypeError("stanza には定義関数を渡します: stanza(() => ({ view: html(…) }))");
   const def = define("stanza", def => {
-    const tools = createTools(def);
     // props を受け取る定義関数だけ、置き場所から依存を受け取る(def.needs)
-    applyDefinition(def, setup(tools, (setup.length > 1 ? createProps(def) : undefined) as PropsHandle<P>));
+    const props = (setup.length > 0 ? createProps(def) : undefined) as PropsHandle<P>;
+    applyDefinition(def, withTools(def, () => setup(props)));
   });
   const component = (_props: unknown): never => { throw new Error("スタンザは view の JSX に <X /> と置きます"); };
   Object.defineProperty(component, DEF, { value: def });
@@ -980,7 +1006,7 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
  * 直下の子は根の末尾に足す。離れた場所には createRoot の戻り値の mount で置く。スタンザの欄に加えて channels と stores を書ける。
  *
  * ```tsx
- * export const App = folio(({ useState }) => {
+ * export const App = folio(() => {
  *   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
  *   return {
  *     view: html(<body><Sidebar open={state.bind.open} toggle={actions.toggle} /></body>),
@@ -990,9 +1016,10 @@ export function stanza<P = {}>(setup: (tools: StanzaTools, props: PropsHandle<P>
  * createRoot(App, document.body);
  * ```
  */
-export function folio(setup: (tools: StanzaTools) => FolioDefinition): FolioComponent {
-  if (typeof setup !== "function") throw new TypeError("folio には定義関数を渡します: folio(({ useState }) => ({ view: html(<body>…</body>) }))");
-  const def = define("folio", def => applyDefinition(def, setup(createTools(def))));
+export function folio(setup: () => FolioDefinition): FolioComponent {
+  if (typeof setup !== "function") throw new TypeError("folio には定義関数を渡します: folio(() => ({ view: html(<body>…</body>) }))");
+  if (setup.length > 0) throw new TypeError("folio の定義関数は引数を受け取りません(props はない。道具は poetic から import します)");
+  const def = define("folio", def => applyDefinition(def, withTools(def, setup)));
   return { [DEF]: def } as FolioComponent;
 }
 

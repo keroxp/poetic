@@ -3,7 +3,7 @@
 
 import { captureErrors, click, deferred, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, type Props } from "../index.ts";
+import { html, stanza, type Props, useState, useTask } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ function make(mode?: Mode) {
   const calls: Call[] = [];
   const log: string[] = [];
   const live: { task?: Handle } = {};
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [state, actions] = useState(
       { result: "" },
       { done: (st, v: string) => { log.push(`done:${v}`); return { ...st, result: v }; }, fail: (st, m: string) => { log.push(`fail:${m}`); return st; } },
@@ -120,7 +120,7 @@ test("次の実行が成功すると error は null に戻る", async () => {
 test("fn が同期的に throw しても、失敗として扱われ run は解決する", async () => {
   const log: string[] = [];
   let h: Handle | undefined;
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [, actions] = useState({ n: 0 }, { failed: (st, m: string) => { log.push(m); return st; } });
     const task = useTask((): Promise<void> => { throw new Error("sync"); }, { fail: actions.failed });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };
@@ -134,7 +134,7 @@ test("fn が同期的に throw しても、失敗として扱われ run は解�
 test("done も fail も省略できる(結果は捨てられ、状態だけ動く)", async () => {
   let live: Handle | undefined;
   const gate = deferred<number>();
-  const S = stanza(({ useTask }) => {
+  const S = stanza(() => {
     const task = useTask(async () => gate.promise);
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
   });
@@ -332,7 +332,7 @@ test("onClick={task.run}(.with なし)で実行できる", async () => {
 });
 
 test("task.run.with に束縛でも欄のオブジェクトでもない値を渡すと例外", () => {
-  assert.throws(() => mount(stanza(({ useTask }) => {
+  assert.throws(() => mount(stanza(() => {
     const t = useTask(async (_: string) => 1);
     return { view: html(jsx("button", { onClick: t.run.with("x" as never) })) };
   }), host()), /with には束縛か、欄ごとの値のオブジェクト/);
@@ -340,7 +340,7 @@ test("task.run.with に束縛でも欄のオブジェクトでもない値を渡
 
 test("束縛の値(state.bind)を .with で引数に渡せ、押した時点の値で実行される", async () => {
   const seen: unknown[] = [];
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ id: "a" }, { setId: (_st, { id }: { id: string }) => ({ id }) });
     const load = useTask(async (id: string) => { seen.push(id); return id; });
     return {
@@ -376,7 +376,7 @@ test("subscribe は signal で解除できる", async () => {
   const seen: string[] = [];
   let live: Handle | undefined;
   const gate = deferred<void>();
-  const S = stanza(({ useTask }) => {
+  const S = stanza(() => {
     const task = useTask(async () => gate.promise);
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
   });
@@ -396,7 +396,7 @@ test("subscribe は signal で解除できる", async () => {
 test("done の結果が undefined(戻り値なし)でも、done は呼ばれる", async () => {
   const calls: unknown[] = [];
   let live: Handle | undefined;
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [, actions] = useState({ n: 0 }, { finished: (st, v: unknown) => { calls.push(v); return st; } });
     const task = useTask(async () => {}, { done: actions.finished });
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
@@ -409,7 +409,7 @@ test("done の結果が undefined(戻り値なし)でも、done は呼ばれる"
 test("同期の戻り値を返す fn でも動く", async () => {
   const log: unknown[] = [];
   let live: Handle | undefined;
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [, actions] = useState({ n: 0 }, { got: (st, v: number) => { log.push(v); return st; } });
     const task = useTask((n: number) => n * 2, { done: actions.got });
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
@@ -421,14 +421,14 @@ test("同期の戻り値を返す fn でも動く", async () => {
 
 test("使えるのは自分のスタンザのタスクだけ:別のスタンザのタスクを use するとエラー", () => {
   let other: unknown;
-  const Other = stanza(({ useTask }) => { other = useTask(async () => 1); return { view: html(jsx("p", {})) }; });
+  const Other = stanza(() => { other = useTask(async () => 1); return { view: html(jsx("p", {})) }; });
   track(mount(Other, host()));
   const S = stanza(() => ({ view: html(jsx("p", {})), connect({ use }) { use(other as never); } }));
   assert.throws(() => mount(S, host()), /別のスタンザ\(.*\)のハンドルを use しています/);
 });
 
 test("fail に .with 付きのアクションを渡すと例外", () => {
-  assert.throws(() => mount(stanza(({ useState, useTask }) => {
+  assert.throws(() => mount(stanza(() => {
     const [, a] = useState({ n: 0 }, { x: (st, _m: { k: string }) => st });
     useTask(async () => 1, { fail: a.x.with({ k: "k" }) as never });
     return { view: html(jsx("p", {})) };
@@ -439,7 +439,7 @@ test("done / fail に、置き場所で受け取った関数を渡すと、結�
   const got: string[] = [];
   let h: Handle | undefined;
   const gates: ReturnType<typeof deferred<string>>[] = [];
-  const S = stanza(({ useTask }, props: Props<{ ok: (v: string) => void; ng: (m: string) => void }>) => {
+  const S = stanza((props: Props<{ ok: (v: string) => void; ng: (m: string) => void }>) => {
     const task = useTask(async () => { const g = deferred<string>(); gates.push(g); return g.promise; }, { done: props.ok, fail: props.ng });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };
   });
@@ -456,7 +456,7 @@ test("done / fail に、置き場所で受け取った関数を渡すと、結�
 test("1 つのスタンザに useTask が 2 つあっても、pending / error は取り違えない", async () => {
   const gates: Record<string, ReturnType<typeof deferred<void>>> = { a: deferred<void>(), b: deferred<void>() };
   let ha: Handle | undefined, hb: Handle | undefined;
-  const S = stanza(({ useTask }) => {
+  const S = stanza(() => {
     const a = useTask(async () => gates.a!.promise);
     const b = useTask(async () => gates.b!.promise);
     return {
@@ -495,7 +495,7 @@ test("queue:done が例外を投げても、待っていた次の実行は続く
   const calls: ReturnType<typeof deferred<string>>[] = [];
   const seen: string[] = [];
   let h: Handle | undefined;
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [, actions] = useState({ n: 0 }, { done: (st, v: string) => { seen.push(v); if (v === "r1") throw new Error("done 失敗"); return st; } });
     const task = useTask(async () => { const g = deferred<string>(); calls.push(g); return g.promise; }, { mode: "queue", done: actions.done });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };

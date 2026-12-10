@@ -36,10 +36,10 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 ## 3. スタンザの形
 
 ```tsx
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, useRef, type Props } from "poetic";
 import { themeChannel } from "./theme.channel.ts";
 
-export const ThemeSwitch = stanza(({ useRef }, props: Props<{
+export const ThemeSwitch = stanza((props: Props<{
   dark: boolean;
   toggle: () => void;
 }>) => {
@@ -62,13 +62,13 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 });
 ```
 
-- `.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は第 1 引数で道具(`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。4 章)を受け取り、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
-- 置き場所から値や操作を受け取る場合は、第 2 引数を `props: Props<…>` とする。受け取るものがなければ書かない(道具も要らなければ引数なし、props だけなら `(_, props: Props<…>)`)。定義は `<X />` として配置する。
+- `.tsx` で `export const X = stanza(定義関数)` と書く。定義関数は中で道具(`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする(`stanza((props: Props<…>) => …)`)。受け取るものがなければ引数を書かない。フォリオの定義関数は引数を取らない。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。フォリオ(`folio(…)`)はこれに `channels`(7 章)と `stores`(9 章)を加えられる。ほかの欄を返すと例外になる。`channels` と `stores` を `stanza(…)` に書くと型エラー。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
 - スタンザの ID は、`createRoot` と `mount` で出会った順にランタイムが振る。ID を自分で書かない。ID を localStorage のキーなどに使わない。
 - **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `view` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
-- 定義関数は同期関数にし、道具は return する前に呼ぶ(return した後に呼ぶと例外)。
+- 定義関数は同期関数にし、道具は定義関数の中で return する前に呼ぶ。定義関数の外(モジュールの最上位、`connect` の中、return した後)で呼ぶと例外。道具は、いま動いている定義関数に宣言する(React のフックと同じく、呼び出しの文脈で持ち主が決まる)。
 
 ---
 
@@ -76,8 +76,9 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は定義関数の第 1 引数で受け取る**:`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`poetic` からは import できない。`useName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`useName` は名前の文字列を返す)。
-  - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。`connect` の中で呼ぶと例外になる。
+- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`useState`、`useRef`、`useEach`、`useDerive`、`useTask`、`useName`、`useStore`。`useName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`useName` は名前の文字列を返す)。
+  - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。定義関数の外(`connect` の中など)で呼ぶと例外になる。
+  - 道具を組み合わせた自分の関数を作ってよい(定義関数の中から同期的に呼ぶ)。名前は道具と同じく `use*` にする。
 - **大文字で始まる名前は、スタンザとフォリオだけ**(`export const Sidebar = stanza(…)`、`export const App = folio(…)`)。JSX で `<Sidebar />` と置けるのも大文字の名前だから。契約を作る関数は小文字の `create*`(`createChannel`、`createStore`)、作った契約は小文字の変数(`sidebarChannel`、`editorStore`)に入れる。`poetic` が出す `Island` / `Slot` は JSX の要素として書く部品なので大文字。
 - **登録は返す欄で書く**:マークアップは `view`、スタイルは `style`、振る舞いは `connect`、フォリオのチャネルは `channels`、ストアは `stores`。欄は 1 つずつで、何度も呼ぶ登録の関数はない。
 
@@ -87,7 +88,7 @@ export const ThemeSwitch = stanza(({ useRef }, props: Props<{
 |---|---|---|
 | `useState` | `const [state, actions] = useState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `useRef` | `const button = useRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`useRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
-| `props` | `stanza((_, props: Props<{ title: string }>) => …)` | 定義関数の第 2 引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
+| `props` | `stanza((props: Props<{ title: string }>) => …)` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `useEach` | `const rows = useEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`useEach(props, p => p.rows, r => r.id)`) |
 | `useTask` | `const save = useTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `useStore` | `const editor = useStore(editorStore)` | フォリオが提供するストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`useEach` / `useDerive` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
@@ -253,7 +254,7 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 - **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `useName` の戻り値を使う(直書きは描画エラー)。フォリオの `style` は直書きしてよい。
 
 ```tsx
-stanza(({ useName }) => {
+stanza(() => {
   const spin = useName("spin");     // "spin-3" のように、ほかのスタンザと重ならない名前
   const angle = useName("angle");
   return {
@@ -287,11 +288,11 @@ export const layout = createChannel("layout", {
 
 ```tsx
 // app.tsx
-import { folio, html } from "poetic";
+import { folio, html, useState } from "poetic";
 import { layout } from "./layout.channel.ts";
 import { List } from "./list.tsx";
 
-export const App = folio(({ useState }) => {
+export const App = folio(() => {
   const initial: { mode: "list" | "grid"; gap: number } = { mode: "list", gap: 8 };
   const [state] = useState(initial, {});
 
@@ -419,7 +420,7 @@ return {
 ```tsx
 import { stanza, html, type Props } from "poetic";
 
-export const Header = stanza((_, props: Props<{ title: string; close: () => void }>) => ({
+export const Header = stanza((props: Props<{ title: string; close: () => void }>) => ({
   view: html(<header><h2>{props.bind.title}</h2><button onClick={props.close}>閉じる</button></header>),
 }));
 ```
@@ -441,7 +442,7 @@ export const Header = stanza((_, props: Props<{ title: string; close: () => void
 
 - 渡せるのはこの 4 種類。依存は描くときに `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
 - 他のスタンザが持つハンドルは渡せない(描画エラー)。
-- 定義関数が第 2 引数で `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すと描画エラーになる。
+- 定義関数が引数で `props` を受け取る場合は、置き場所に属性が要る。受け取り口のないスタンザに依存の属性を渡すと描画エラーになる。
 - **受け取った値をマークアップで束縛する(props)**:`<span>{props.bind.title}</span>`、`<img src={props.bind.src} />`、オブジェクトなら欄まで下りて `{props.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(props).title` で今の値を読める(読むたびに親の値を引く)。
 - 受け取った値から計算するときは `useDerive(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
 - 条件(`<X present={x} />`)を付けても、型から `null` は外れない。親の束縛が `Doc | null` なら、子も `doc: Doc | null` と受け取る。
@@ -459,10 +460,10 @@ export const Header = stanza((_, props: Props<{ title: string; close: () => void
 置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
-import { stanza, html, Slot, css, type Props } from "poetic";
+import { stanza, html, Slot, css, useState, type Props } from "poetic";
 
 // 枠:中身を知らない
-export const Collapsible = stanza(({ useState }, props: Props<{ title: string }>) => {
+export const Collapsible = stanza((props: Props<{ title: string }>) => {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
@@ -620,11 +621,11 @@ createRoot(Editor, { onError });   // view のないフォリオは、根の代�
 
 ```tsx
 // app.tsx
-import { folio, html, css } from "poetic";
+import { folio, html, css, useState } from "poetic";
 import { Sidebar } from "./sidebar.tsx";
 import { sidebar } from "./sidebar.channel.ts";   // createChannel("sidebar", { open: bool({ default: true }) })
 
-export const App = folio(({ useState }) => {
+export const App = folio(() => {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
@@ -686,13 +687,13 @@ export const editorStore = createStore<{ activeId: string | null; dirty: boolean
 
 ```tsx
 // app.tsx — 提供するのはフォリオ
-export const App = folio(({ useState }) => {
+export const App = folio(() => {
   const [state, actions] = useState(model.initial, model.actions);
   return { view: html(<body><Workbench /></body>), stores: [editorStore.from(state, actions)] };
 });
 
 // status-bar.tsx — 何段下でも
-export const StatusBar = stanza(({ useStore, useDerive }) => {
+export const StatusBar = stanza(() => {
   const editor = useStore(editorStore);
   const view = useDerive(editor, st => ({ label: st.activeId ?? "(なし)" }));
   return { view: html(

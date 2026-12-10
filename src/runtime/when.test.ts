@@ -3,7 +3,7 @@
 
 import { assertDev, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, Slot, type Props } from "../index.ts";
+import { html, stanza, Slot, type Props, useState, useEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { defOf } from "../define.ts";
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 
 /** 子:数を持ち、+1 で増える。connect の signal を外から見られるようにする */
 function makeCounter(log: { signals: AbortSignal[]; connects: number }) {
-  return stanza(({ useState }) => {
+  return stanza(() => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { class: "counter", children: [
@@ -25,7 +25,7 @@ function makeCounter(log: { signals: AbortSignal[]; connects: number }) {
 
 /** 親:開閉の状態を持ち、子を条件で置く。toggle ボタンで切り替える */
 function makeToggler(initial: boolean, child: ReturnType<typeof makeCounter>, mode: "stanza" | "element") {
-  return stanza(({ useState }) => {
+  return stanza(() => {
     const [state, actions] = useState({ open: initial }, { toggle: st => ({ open: !st.open }) });
     const body = mode === "stanza"
       ? jsx(child, { present: state.bind.open })
@@ -107,7 +107,7 @@ for (const mode of ["stanza", "element"] as const) {
 // ---- Slot と children ----
 
 /** 枠:Slot を持ち、自分の状態(開閉)で見出しを変える */
-const makeFrame = () => stanza(({ useState }) => {
+const makeFrame = () => stanza(() => {
   const [state, actions] = useState({ n: 0 }, { tick: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("section", { class: "frame", children: [
     jsx("button", { class: "frame-tick", onClick: actions.tick, children: state.bind.n }),
@@ -133,7 +133,7 @@ test("親の stop で、置かれている子の signal が中断される", () 
 
 test("条件の値が変わらない再設定では、子は置き直されず、状態と要素が保たれる", () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true, other: 0 }, { bump: st => ({ ...st, other: st.other + 1 }), setOpen: st => ({ ...st, open: true }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "bump", onClick: actions.bump }),
@@ -155,7 +155,7 @@ test("条件の値が変わらない再設定では、子は置き直されず�
 });
 
 test("要素に付けた present:切り替えで、位置(兄弟の順序)は元の場所に戻る", () => {
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "toggle", onClick: actions.toggle }),
@@ -175,7 +175,7 @@ test("要素に付けた present:切り替えで、位置(兄弟の順序)は元
 });
 
 test("要素に付けた present:置いた要素の中の束縛は、置いた時点の最新の値で描かれる", () => {
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: false, text: "x" }, { open: st => ({ ...st, open: true }), edit: st => ({ ...st, text: "y" }), edit2: st => ({ ...st, text: "z" }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "open", onClick: actions.open }),
@@ -198,7 +198,7 @@ test(".is() を条件にした出し分け:値が合う方だけが置かれ、�
   const log = { signals: [] as AbortSignal[], connects: 0 };
   const Image = stanza(() => ({ view: html(jsx("img", { class: "image" })) }));
   const Doc = makeCounter(log);
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ kind: "image" as string }, { set: (_st, { kind }: { kind: string }) => ({ kind }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "doc", onClick: actions.set.with({ kind: "doc" }) }),
@@ -223,7 +223,7 @@ test(".is() を条件にした出し分け:値が合う方だけが置かれ、�
 test(".is() を 3 つ以上並べた出し分けでは、ちょうど 1 つだけが置かれる", () => {
   const kinds = ["a", "b", "c"];
   const parts = Object.fromEntries(kinds.map(k => [k, stanza(() => ({ view: html(jsx("p", { class: `k-${k}` })) }))]));
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ kind: "a" }, { set: (_st, { kind }: { kind: string }) => ({ kind }) });
     return { view: html(jsx("div", { children: [
       ...kinds.map(k => jsx("button", { class: `go-${k}`, onClick: actions.set.with({ kind: k }) })),
@@ -242,7 +242,7 @@ test(".is() を 3 つ以上並べた出し分けでは、ちょうど 1 つだ�
 
 test("入れ子の present:外側が外れると内側も外れ、外側を戻しても内側の条件は保たれて再評価される", () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ outer: true, inner: true }, { outer: st => ({ ...st, outer: !st.outer }), inner: st => ({ ...st, inner: !st.inner }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "outer", onClick: actions.outer }),
@@ -282,14 +282,14 @@ test("置き直した要素の中の子スタンザは、新しい signal で動
 
 test("入れ子の present(スタンザの中のスタンザ):中間スタンザを外して置き直すと、中間の状態が初期値に戻り、孫が再び置かれる", () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
-  const Mid = stanza(({ useState }) => {
+  const Mid = stanza(() => {
     const [state, actions] = useState({ show: true }, { hide: () => ({ show: false }) });
     return { view: html(jsx("div", { class: "mid", children: [
       jsx("button", { class: "hide", onClick: actions.hide }),
       jsx(makeCounter(log), { present: state.bind.show }),
     ] })) };
   });
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onClick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
   });
@@ -308,7 +308,7 @@ test("入れ子の present(スタンザの中のスタンザ):中間スタンザ
 test("入れ子の present(スタンザの中のスタンザ):孫を置いたまま中間を外すと、孫の signal も中断される", () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
   const Mid = stanza(() => ({ view: html(jsx("div", { class: "mid", children: jsx(makeCounter(log), {}) })) }));
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onClick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
   });
@@ -346,7 +346,7 @@ test("Slot:子要素を渡さなければ、差し込み口は空のまま置か
 
 test("Slot:中身の束縛と操作は置いた側(親)の状態につながり、枠の状態とは無関係に動く", () => {
   const Frame = makeFrame();
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ count: 10 }, { inc: st => ({ count: st.count + 1 }) });
     return { view: html(jsx("div", { children: jsx(Frame, { children: [
       jsx("b", { class: "v", children: state.bind.count }),
@@ -382,7 +382,7 @@ test("Slot:中身に置いたスタンザが動き、その操作も効く", () 
 test("Slot:枠を入れ子にしても、中身は書いた側のものとして動く", () => {
   const Outer = makeFrame();
   const Inner = makeFrame();
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: jsx(Outer, { children: jsx(Inner, { children: [
       jsx("i", { class: "deep", children: state.bind.n }),
@@ -420,7 +420,7 @@ test("Slot を 1 つのスタンザに 2 つ書くと、描画エラーになる
 });
 
 test("Slot を条件で出し入れする要素の中に書くと、描画エラーになる", () => {
-  const Bad = stanza(({ useState }) => {
+  const Bad = stanza(() => {
     const [state] = useState({ open: true }, {});
     return { view: html(jsx("div", { children: jsx("section", { present: state.bind.open, children: jsx(Slot, {}) }) })) };
   });
@@ -442,7 +442,7 @@ test("Slot に class 以外を書くと、描画エラーになる", () => {
 });
 
 test("Slot を一覧の行の中に書くと、描画エラーになる", () => {
-  const Bad = stanza(({ useState, useEach }) => {
+  const Bad = stanza(() => {
     const [state] = useState({ rows: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.rows, r => r.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx("li", { children: jsx(Slot, {}) })) })) };
@@ -455,7 +455,7 @@ test("children を渡したスタンザも条件つきで置け、外すと中�
   const Frame = makeFrame();
   const log = { signals: [] as AbortSignal[], connects: 0 };
   const Counter = makeCounter(log);
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true, label: "L" }, { toggle: st => ({ ...st, open: !st.open }), relabel: st => ({ ...st, label: "M" }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "toggle", onClick: actions.toggle }),
@@ -481,7 +481,7 @@ test("children を渡したスタンザも条件つきで置け、外すと中�
 
 test("children を渡した条件つきスタンザの中身に、条件つきの要素があっても、置いた後に動く", () => {
   const Frame = makeFrame();
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: false, tip: false }, { open: st => ({ ...st, open: true }), tip: st => ({ ...st, tip: !st.tip }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "open", onClick: actions.open }),
@@ -502,8 +502,8 @@ test("children を渡した条件つきスタンザの中身に、条件つき�
 });
 
 test("スタンザに付けた present:外している間に変わった props は、置き直したとき最新の値で描かれる", () => {
-  const Child = stanza((_, props: Props<{ label: string }>) => ({ view: html(jsx("p", { class: "child", children: props.bind.label })) }));
-  const Parent = stanza(({ useState }) => {
+  const Child = stanza((props: Props<{ label: string }>) => ({ view: html(jsx("p", { class: "child", children: props.bind.label })) }));
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true, label: "a" }, { toggle: st => ({ ...st, open: !st.open }), rename: st => ({ ...st, label: "b" }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "toggle", onClick: actions.toggle }),
@@ -521,7 +521,7 @@ test("スタンザに付けた present:外している間に変わった props �
 
 test("children に置いた一覧は、置いた側の状態で描かれ、条件つきで置き直した後も動く", () => {
   const Frame = makeFrame();
-  const Parent = stanza(({ useState, useEach }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true, rows: [{ id: "a" }, { id: "b" }] }, {
       toggle: st => ({ ...st, open: !st.open }),
       add: st => ({ ...st, rows: [...st.rows, { id: String.fromCharCode(97 + st.rows.length) }] }),
@@ -548,8 +548,8 @@ test("children に置いた一覧は、置いた側の状態で描かれ、条�
 });
 
 test("親が描き直しても、渡す値が変わらない子は描き直されず、DOM も同一のまま", () => {
-  const Child = stanza((_, props: Props<{ label: string }>) => ({ view: html(jsx("p", { class: "child", children: props.bind.label })) }));
-  const Parent = stanza(({ useState }) => {
+  const Child = stanza((props: Props<{ label: string }>) => ({ view: html(jsx("p", { class: "child", children: props.bind.label })) }));
+  const Parent = stanza(() => {
     const [state, actions] = useState({ label: "x", other: 0 }, { bump: st => ({ ...st, other: st.other + 1 }), rename: st => ({ ...st, label: "y" }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "bump", onClick: actions.bump }),
@@ -576,13 +576,13 @@ test("親が描き直しても、渡す値が変わらない子は描き直さ�
 });
 
 test("子から親へは props の関数で伝わり、親の状態が変わって子の表示にも返る", () => {
-  const Child = stanza((_, props: Props<{ value: number; set: (a: { n: number }) => void }>) => ({
+  const Child = stanza((props: Props<{ value: number; set: (a: { n: number }) => void }>) => ({
     view: html(jsx("div", { children: [
       jsx("output", { children: props.bind.value }),
       jsx("button", { class: "ten", onClick: props.set.with({ n: 10 }) }),
     ] })),
   }));
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ v: 1 }, { set: (_st, { n }: { n: number }) => ({ v: n }) });
     return { view: html(jsx("div", { children: [jsx("i", { class: "parent", children: state.bind.v }), jsx(Child, { value: state.bind.v, set: actions.set })] })) };
   });
@@ -596,7 +596,7 @@ test("子から親へは props の関数で伝わり、親の状態が変わっ�
 
 test("子の状態が変わっても、親は描き直されない(子から親へは props の関数でしか伝わらない)", () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state] = useState({ n: 0 }, {});
     return { view: html(jsx("div", { children: [jsx("i", { class: "p", children: state.bind.n }), jsx(makeCounter(log), {})] })) };
   });
@@ -611,8 +611,8 @@ test("子の状態が変わっても、親は描き直されない(子から親�
 });
 
 test("present に束縛した値が props 経由でも動く(親から受け取った真偽で子の中の要素を出し入れする)", () => {
-  const Child = stanza((_, props: Props<{ shown: boolean }>) => ({ view: html(jsx("div", { children: jsx("p", { class: "p", present: props.bind.shown, children: "hi" }) })) }));
-  const Parent = stanza(({ useState }) => {
+  const Child = stanza((props: Props<{ shown: boolean }>) => ({ view: html(jsx("div", { children: jsx("p", { class: "p", present: props.bind.shown, children: "hi" }) })) }));
+  const Parent = stanza(() => {
     const [state, actions] = useState({ shown: true }, { toggle: st => ({ shown: !st.shown }) });
     return { view: html(jsx("div", { children: [jsx("button", { class: "t", onClick: actions.toggle }), jsx(Child, { shown: state.bind.shown })] })) };
   });
@@ -628,7 +628,7 @@ test("present に束縛した値が props 経由でも動く(親から受け取�
 test("mount を止めた後は、props の LiveValue が変わっても子の置き直しも connect も起きない", async () => {
   const log = { signals: [] as AbortSignal[], connects: 0 };
   const Child = makeCounter(log);
-  const Parent = stanza((_, props: Props<{ open: boolean }>) => ({ view: html(jsx("div", { children: jsx(Child, { present: props.bind.open }) })) }));
+  const Parent = stanza((props: Props<{ open: boolean }>) => ({ view: html(jsx("div", { children: jsx(Child, { present: props.bind.open }) })) }));
   const open = live(false);
   const place = host();
   const m = track(mount(Parent, place, { props: { open } }));
@@ -644,7 +644,7 @@ test("Slot の中身に present 付きのスタンザを置くと、枠は残っ
   const Frame = makeFrame();
   const log = { signals: [] as AbortSignal[], connects: 0 };
   const Counter = makeCounter(log);
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "toggle", onClick: actions.toggle }),
@@ -680,7 +680,7 @@ test("親の stop で、差し込み口の中身に置いたスタンザの sign
 
 test("一覧の行のスタンザに子要素を渡すと、描画エラーになる", () => {
   const Frame = makeFrame();
-  const Parent = stanza(({ useState, useEach }) => {
+  const Parent = stanza(() => {
     const [state] = useState({ rows: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.rows, r => r.id);
     return { view: html(jsx("div", { children: rows.map(() => jsx(Frame, { children: jsx("p", { children: "x" }) })) })) };
@@ -693,13 +693,13 @@ test("一覧の行のスタンザに子要素を渡すと、描画エラーに�
 type Doc = { id: string; title: string };
 
 /** 子:文書を null なしで受け取る */
-const DocView = stanza((_, props: Props<{ doc: Doc }>) => ({
+const DocView = stanza((props: Props<{ doc: Doc }>) => ({
   view: html(jsx("article", { class: "doc", children: jsx("h2", { children: props.bind.doc.bind.title }) })),
 }));
 
 /** 親:選んでいる文書(null か undefined もありうる)を持ち、present(…) で DocView を置く */
 function makePicker(initial: Doc | null | undefined, mode: "stanza" | "element") {
-  return stanza(({ useState }) => {
+  return stanza(() => {
     const [state, actions] = useState({ doc: initial }, {
       pick: st => ({ doc: { id: "b", title: "選んだ" } }),
       rename: st => ({ doc: st.doc && { ...st.doc, title: st.doc.title + "!" } }),
@@ -755,7 +755,7 @@ for (const mode of ["stanza", "element"] as const) {
 
 
 test("束縛の present(…) は 0、空文字、false では外さない(null / undefined だけを見る)", () => {
-  const Show = stanza(({ useState }) => {
+  const Show = stanza(() => {
     const [state, actions] = useState({ v: 0 as number | string | boolean | null }, { str: () => ({ v: "" }), no: () => ({ v: false }), off: () => ({ v: null }) });
     return { view: html(jsx("div", { children: [
       jsx("button", { class: "str", onClick: actions.str }), jsx("button", { class: "no", onClick: actions.no }), jsx("button", { class: "off", onClick: actions.off }),
@@ -775,7 +775,7 @@ test("束縛の present(…) は 0、空文字、false では外さない(null /
 
 test("束縛の present(…) の誤用:比べた束縛、要素でもスタンザでもない戻り値、present 属性との重ねがけは例外", () => {
   let ran = false;
-  defOf(stanza(({ useState }) => {
+  defOf(stanza(() => {
     ran = true;
     const [state] = useState({ doc: null as Doc | null, open: true }, {});
     assert.throws(() => state.bind.doc.is(null).present(() => jsx("p", {})), /present\(…\) は束縛そのものに付けます/);

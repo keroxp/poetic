@@ -1,9 +1,9 @@
-import { stanza, html, css, type Props } from "poetic";
+import { stanza, html, css, type Props, useRef, useDerive, useEach, useStore } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 
 /** 件数と、絞り込みの切り替え。ストアから計算する */
-export const Header = stanza(({ useStore, useDerive }) => {
+export const Header = stanza(() => {
   const lib = useStore(libraryStore);
   const sum = useDerive(lib, model.summary);
   return {
@@ -35,7 +35,7 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
  * 一覧の行。表示する値と、一覧が渡したストアのアクションを props で受け取る。
  * 行は useStore しない(300 行がストアの変化のたびに描き直されるのを避ける。一覧が差分で描き直す)
  */
-export const DocRow = stanza(({ useDerive }, props: Props<RowProps>) => {
+export const DocRow = stanza((props: Props<RowProps>) => {
   const view = useDerive(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
 
   return {
@@ -57,7 +57,7 @@ export const DocRow = stanza(({ useDerive }, props: Props<RowProps>) => {
 });
 
 /** 一覧。ストアから行の項目を作り、行に印と選択のアクションを渡す */
-export const DocList = stanza(({ useStore, useEach }) => {
+export const DocList = stanza(() => {
   const lib = useStore(libraryStore);
   const rows = useEach(lib, model.rows, row => row.id);
 
@@ -84,7 +84,7 @@ export const DocList = stanza(({ useStore, useEach }) => {
 });
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export const Meta = stanza(({ useDerive }, props: Props<{ doc: model.Doc }>) => {
+export const Meta = stanza((props: Props<{ doc: model.Doc }>) => {
   const view = useDerive(props, d => ({ tags: d.doc.tags.join(", "), star: d.doc.starred ? "付いている" : "なし" }));
 
   return {
@@ -104,7 +104,7 @@ export const Meta = stanza(({ useDerive }, props: Props<{ doc: model.Doc }>) => 
 });
 
 /** 選んだ文書の編集。文書をオブジェクトごと受け取り、題名の変更はストアに送る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
-export const DocEditor = stanza(({ useRef, useDerive, useStore }, props: Props<{ doc: model.Doc }>) => {
+export const DocEditor = stanza((props: Props<{ doc: model.Doc }>) => {
   const lib = useStore(libraryStore);
   const current = useDerive(props, d => ({ id: d.doc.id, title: d.doc.title }));
   const input = useRef("input");
@@ -136,7 +136,7 @@ export const DocEditor = stanza(({ useRef, useDerive, useStore }, props: Props<{
 });
 
 /** 右側。ストアから選んでいる文書を引き、選んでいる間だけ編集のスタンザを置いて渡す(present(…) の中では null でない) */
-export const Detail = stanza(({ useStore, useDerive }) => {
+export const Detail = stanza(() => {
   const cur = useDerive(useStore(libraryStore), model.selection);
   return {
     view: html(

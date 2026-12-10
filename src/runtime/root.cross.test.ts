@@ -3,7 +3,7 @@
 
 import { host, live, sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, css, folio, html, stanza } from "../index.ts";
+import { createStore, css, folio, html, stanza, useState, useRef, useStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -34,7 +34,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
-const Clicker = () => stanza(({ useState }) => {
+const Clicker = () => stanza(() => {
   const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 });
@@ -45,12 +45,12 @@ const Clicker = () => stanza(({ useState }) => {
 
 const Failing = () => stanza(() => ({ view: html(jsx("p", { class: "failing", children: "x" })), connect: () => { throw new Error("子の connect が失敗"); } }));
 const failStore = createStore<{ n: number }, { bump(): void }>("integration-fail");
-const Reader = () => stanza(({ useStore }) => {
+const Reader = () => stanza(() => {
   const s = useStore(failStore);
   return { view: html(jsx("p", { class: "reader", children: s.bind.n })) };
 });
 /** ストアを提供し、子の connect が失敗するフォリオ */
-const failingApp = () => folio(({ useState }) => {
+const failingApp = () => folio(() => {
   const [state, actions] = useState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("body", { children: jsx("div", { id: "app", children: [jsx(Failing(), {}), jsx(Reader(), {})] }) })),
@@ -85,7 +85,7 @@ test("フォリオの connect は、置いた子(根の直下と、その要素�
 test("フォリオの connect で、use(state) が読め、use(ref) が根の直下の要素の取っ手を返す", () => {
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
-  const App = folio(({ useState, useRef }) => {
+  const App = folio(() => {
     const [state] = useState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     const badge = useRef("span");
     return {
@@ -105,7 +105,7 @@ test("フォリオの connect で、use(state) が読め、use(ref) が根の直
 test("フォリオの use(actions) で状態を変えると、根の直下の束縛が同期で変わる", () => {
   withApp();
   let inc!: () => void;
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state, actions] = useState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("body", { children: jsx("output", { children: state.bind.n }) })),

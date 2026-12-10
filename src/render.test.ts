@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionRef, Binding, collectDefs, css, defOf, html, folio, stanza, createStore, type PropsHandle, type StanzaComponent } from "./define.ts";
+import { ActionRef, Binding, collectDefs, css, defOf, html, folio, stanza, createStore, type PropsHandle, type StanzaComponent, useState, useRef, useDerive, useEach, useName, useTask, useStore } from "./define.ts";
 import { oneOf, createChannel } from "./channel.ts";
 import { jsx, type JSX } from "./jsx-runtime.ts";
 import { renderFolio, renderStanza, toHTML, type Rendered } from "./render.ts";
@@ -59,7 +59,7 @@ test("根の直下の子は、書いた順に根の末尾に足す。ルート�
 });
 
 test("mount のテンプレート:置き場所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
-  const Title = stanza(({ useState }, props: PropsHandle<{ text: string }>) => {
+  const Title = stanza((props: PropsHandle<{ text: string }>) => {
     const [state] = useState({ n: 3 }, {});
     return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
   });
@@ -94,7 +94,7 @@ test("view は定義の時点で確定する。自分自身や後ろで定義し
 });
 
 test("ref の名前は宣言の順に振る", () => {
-  const Two = stanza(({ useRef }) => {
+  const Two = stanza(() => {
     const a = useRef("input");
     const b = useRef("button");
     return { view: html(jsx("div", { children: [jsx("input", { ref: a }), jsx("button", { ref: b })] })) };
@@ -104,7 +104,7 @@ test("ref の名前は宣言の順に振る", () => {
 
 test("present:束縛なら出し入れするテンプレートを書き、真偽値ならその場で決める", () => {
   const Card = stanza(() => ({ view: html(jsx("aside", {})) }));
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ open: false, tips: true }, {});
     return {
       view: html(doc(
@@ -126,7 +126,7 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
 });
 
 test("props を受け取るスタンザは、置き場所で受け取った値を描く", () => {
-  const Title = stanza((_, props: PropsHandle<{ text: string }>) => ({ view: html(jsx("h1", { children: props.bind.text })) }));
+  const Title = stanza((props: PropsHandle<{ text: string }>) => ({ view: html(jsx("h1", { children: props.bind.text })) }));
   assert.equal(defOf(Title).needs, true);
   const App = folio(() => ({ view: html(doc(jsx(Title, { text: "やあ" }))) }));
   assert.match(markup(renderFolio(App)), /<h1[^>]*>やあ<\/h1>/);
@@ -134,20 +134,20 @@ test("props を受け取るスタンザは、置き場所で受け取った値�
 
 test("フォリオは channels に channel.from(state, …) を並べ、<html> に初期値を書き出す。ほかのスタンザは書けない", () => {
   const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ mode: "b" as "a" | "b" }, {});
     return { view: html(doc()), channels: [ch.from(state, st => ({ mode: st.mode }))] };
   });
   assert.equal(renderFolio(App).rootAttrs.get("data-t-mode"), "b");
 
-  const twice = folio(({ useState }) => {
+  const twice = folio(() => {
     const [state] = useState({ mode: "a" as const }, {});
     return { view: html(doc()), channels: [ch.from(state, st => st), ch.from(state, st => st)] };
   });
   assert.throws(() => defOf(twice), /2 回書いています/);
 
   // @ts-expect-error channels は folio(…) だけの欄(stanza に書くと型エラー)
-  const leaf = stanza(({ useState }) => {
+  const leaf = stanza(() => {
     const [state] = useState({ mode: "a" as const }, {});
     return { view: html(jsx("p", {})), channels: [ch.from(state, st => st)] };
   });
@@ -169,7 +169,7 @@ test("view は html(…) で包む(包み忘れは型エラー)", () => {
 });
 
 test("useName は衝突しない名前を返し、スタンザの大域の at-rule は useName の名前に限る", () => {
-  const A = stanza(({ useName }) => {
+  const A = stanza(() => {
     const spin = useName("spin");
     const prop = useName("angle");
     const face = useName("brand");
@@ -181,7 +181,7 @@ test("useName は衝突しない名前を返し、スタンザの大域の at-ru
       @media (min-width: 1px) { :scope { gap: 1px; } }
     ` };
   });
-  const B = stanza(({ useName }) => ({ view: html(jsx("p", {})), style: css`@keyframes ${useName("spin")} { to { rotate: 1turn } }` }));
+  const B = stanza(() => ({ view: html(jsx("p", {})), style: css`@keyframes ${useName("spin")} { to { rotate: 1turn } }` }));
   const App = folio(() => ({ view: html(doc(jsx(A, {}), jsx(B, {}))) }));
   const out = renderFolio(App).css;
   const names = [...out.matchAll(/@keyframes (spin-\d+)/g)].map(m => m[1]);
@@ -200,14 +200,14 @@ test("useName は衝突しない名前を返し、スタンザの大域の at-ru
   const pageLevel = folio(() => ({ view: html(doc()), style: css`@keyframes fade { to { opacity: 0 } }` }));
   assert.match(renderFolio(pageLevel).css, /@keyframes fade/);
   // useName の引数と、定義関数のあとの呼び出し
-  assert.throws(() => defOf(stanza(({ useName }) => { useName("1x"); return { view: html(jsx("p", {})) }; })), /useName には英数字/);
+  assert.throws(() => defOf(stanza(() => { useName("1x"); return { view: html(jsx("p", {})) }; })), /useName には英数字/);
   let late!: (label: string) => string;
-  defOf(stanza(({ useName }) => { late = useName; return { view: html(jsx("p", {})) }; }));
-  assert.throws(() => late("x"), /return した後に useName/);
+  defOf(stanza(() => { late = useName; return { view: html(jsx("p", {})) }; }));
+  assert.throws(() => late("x"), /useName は定義関数の中で/);
 });
 
 test("<style> と <script> の中身は書けない(style 属性と同じ安全策)。中身のない <script src> は書ける", () => {
-  const inside = (child: unknown) => stanza(({ useState }) => {
+  const inside = (child: unknown) => stanza(() => {
     const [state] = useState({ css: ".a > b { color: red }" }, {});
     return { view: html(jsx("div", { children: typeof child === "function" ? child(state) : child })) };
   });
@@ -218,7 +218,7 @@ test("<style> と <script> の中身は書けない(style 属性と同じ安全�
 });
 
 test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-on に書き出す", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ id: "a", mode: "pin" as "pin" | "preview" }, {
       open: (st, arg: { id: string; mode: "pin" | "preview"; count?: number }) => ({ ...st, id: arg.id, mode: arg.mode }),
     });
@@ -229,12 +229,12 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
   assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { id: { b: "0.id" }, mode: { v: "preview" }, count: { v: 2 } });
   assert.ok(!/\s/.test(encoded));
 
-  assert.throws(() => defOf(stanza(({ useState }) => {
+  assert.throws(() => defOf(stanza(() => {
     const [, actions] = useState({}, { go: (st, _: { x: object }) => st });
     return { view: html(jsx("button", { onClick: actions.go.with({ x: {} as never }) })) };
   })), /書けるのは、束縛か、文字列・数値・真偽値・null/);
 
-  stanza(({ useState }) => {
+  stanza(() => {
     const [, actions] = useState({ n: 1 }, { go: (st, _: { id: string }) => st });
     // @ts-expect-error 欄の型が違う
     void actions.go.with({ id: 1 });
@@ -245,7 +245,7 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
 });
 
 test("useState を複数書いて同じ名前のアクションがあっても、data-on は自分の状態の番号で書き分ける", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [, a] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const [, b] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [jsx("button", { onClick: a.toggle }), jsx("button", { onClick: b.toggle })] })) };
@@ -256,7 +256,7 @@ test("useState を複数書いて同じ名前のアクションがあっても�
 });
 
 test("useTask は操作と状態(pending、error)を宣言し、マークアップに書ける", () => {
-  const S = stanza(({ useState, useTask }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ body: "", id: "a" }, { loaded: (st, body: string) => ({ ...st, body }) });
     const load = useTask(async (id: string) => `body of ${id}`, { mode: "replace", done: actions.loaded });
     const send = useTask(async () => 1, { mode: "drop" });
@@ -272,14 +272,14 @@ test("useTask は操作と状態(pending、error)を宣言し、マークアッ�
   assert.equal(defOf(S).tasks.length, 2);
   assert.equal(defOf(S).tasks[0]!.done, "0.loaded");
 
-  assert.throws(() => defOf(stanza(({ useTask }) => { useTask(async () => 1, { mode: "later" as never }); return { view: html(jsx("p", {})) }; })), /mode は replace、queue、drop/);
-  assert.throws(() => defOf(stanza(({ useState, useTask }) => {
+  assert.throws(() => defOf(stanza(() => { useTask(async () => 1, { mode: "later" as never }); return { view: html(jsx("p", {})) }; })), /mode は replace、queue、drop/);
+  assert.throws(() => defOf(stanza(() => {
     const [state, actions] = useState({ id: "a" }, { loaded: (st, _: string) => st });
     useTask(async () => "x", { done: actions.loaded.with(state.bind.id) as never });
     return { view: html(jsx("p", {})) };
   })), /自分のアクションか、受け取った関数/);
 
-  stanza(({ useState, useTask }) => {
+  stanza(() => {
     const [, actions] = useState({ n: 0 }, { set: (st, n: number) => ({ n }) });
     // @ts-expect-error done の引数の型が結果と違う
     useTask(async () => "x", { done: actions.set });
@@ -293,7 +293,7 @@ test("useTask は操作と状態(pending、error)を宣言し、マークアッ�
 
 test("ストア:フォリオが stores で提供し、どの深さのスタンザも useStore で束縛と操作を書く", () => {
   const editor = createStore<{ title: string; dirty: boolean; items: { id: string; text: string }[] }, { save(): void; open(id: string): void }>("editor");
-  const Status = stanza(({ useStore, useEach, useDerive }) => {
+  const Status = stanza(() => {
     const ed = useStore(editor);
     const rows = useEach(ed, st => st.items, item => item.id);
     const view = useDerive(ed, st => ({ count: st.items.length }));
@@ -305,12 +305,12 @@ test("ストア:フォリオが stores で提供し、どの深さのスタン�
       jsx("ul", { children: rows.map(row => jsx("li", { onClick: ed.actions.open.with(row.bind.id), children: row.bind.text })) }),
     ] })) };
   });
-  const Button = stanza((_, props: PropsHandle<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
-  const Middle = stanza(({ useStore }) => {
+  const Button = stanza((props: PropsHandle<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  const Middle = stanza(() => {
     const ed = useStore(editor);
     return { view: html(jsx("div", { children: [jsx(Status, {}), jsx(Button, { go: ed.actions.save })] })) };
   });
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state, actions] = useState({ title: "a", dirty: false, items: [] as { id: string; text: string }[] }, {
       save: st => ({ ...st, dirty: false }),
       open: (st, id: string) => ({ ...st, title: id }),
@@ -328,13 +328,13 @@ test("ストア:フォリオが stores で提供し、どの深さのスタン�
   assert.equal(defOf(Status).stores[0], editor);
 
   // 型:契約と合わない状態・アクション、ない欄、引数の型の違い
-  folio(({ useState }) => {
+  folio(() => {
     const [state, actions] = useState({ title: 1 }, { save: st => st });
     // @ts-expect-error 状態の型が契約と違う(title が数値、ほかの欄がない)
     void editor.from(state, actions);
     return { view: html(jsx("body", {})) };
   });
-  stanza(({ useStore }) => {
+  stanza(() => {
     const ed = useStore(editor);
     // @ts-expect-error ない欄
     void ed.bind.nope;
@@ -345,10 +345,10 @@ test("ストア:フォリオが stores で提供し、どの深さのスタン�
   // stores はフォリオだけ。スタンザに書くと型エラー(実行時も例外)
   // @ts-expect-error stores は folio(…) だけの欄
   assert.throws(() => defOf(stanza(() => ({ view: html(jsx("p", {})), stores: [] }))), /stores はフォリオ/);
-  assert.throws(() => defOf(folio(({ useState }) => {
+  assert.throws(() => defOf(folio(() => {
     const [state, actions] = useState({ title: "", dirty: false, items: [] }, { save: st => st, open: (st, _: string) => st });
     return { view: html(jsx("body", {})), stores: [editor.from(state, actions), editor.from(state, actions)] };
   })), /2 回書いています/);
-  assert.throws(() => defOf(stanza(({ useStore }) => { useStore(editor); useStore(editor); return { view: html(jsx("p", {})) }; })), /2 回 useStore/);
+  assert.throws(() => defOf(stanza(() => { useStore(editor); useStore(editor); return { view: html(jsx("p", {})) }; })), /2 回 useStore/);
   assert.throws(() => createStore("1x"), /英数字とハイフン/);
 });

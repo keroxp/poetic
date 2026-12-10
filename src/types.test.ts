@@ -37,8 +37,8 @@ test("mount:必須の props は省けない。必須の欄がなければ省け�
   void (() => {
     const place = null as unknown as Element;
     const NoProps = stanza(() => ({ view: html(null) }));
-    const Optional = stanza<{ label?: string }>((_, _props) => ({ view: html(null) }));
-    const Required = stanza<{ label: string; count?: number }>((_, _props) => ({ view: html(null) }));
+    const Optional = stanza<{ label?: string }>((_props) => ({ view: html(null) }));
+    const Required = stanza<{ label: string; count?: number }>((_props) => ({ view: html(null) }));
 
     mount(NoProps, place);
     mount(NoProps, place, {});

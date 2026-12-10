@@ -3,13 +3,13 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, folio, html, stanza } from "../index.ts";
+import { createStore, folio, html, stanza, useState, useRef, useStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
-const Counter = stanza(({ useState }) => {
+const Counter = stanza(() => {
   const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("div", { children: [
@@ -25,7 +25,7 @@ const withApp = () => document.body.replaceChildren();
 // ---- ストア(ここから下は、useStore するスタンザを mount する。定義は残るので、createRoot のテストはこれより前に置く。最後のテストを除く) ----
 
 const counterStore = createStore<{ n: number }, { bump(): void }>("counter");
-const Show = stanza(({ useStore }) => {
+const Show = stanza(() => {
   const c = useStore(counterStore);
   return { view: html(jsx("div", { children: [jsx("output", { children: c.bind.n }), jsx("button", { onClick: c.actions.bump })] })) };
 });
@@ -88,7 +88,7 @@ test("後片付けの後でも、前のテストの mount が残らず、同じ�
 });
 
 test("開発時の見張り:connect が DOM を書くと、console.error と violations に出る", async () => {
-  const Rogue = stanza(({ useRef }) => {
+  const Rogue = stanza(() => {
     const p = useRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
@@ -152,7 +152,7 @@ test("外の値のストア(provide)を止めた後は、提供されていな�
 
 test("フォリオの stores:createRoot が提供し、根の直下のスタンザが useStore で読む", () => {
   withApp();
-  const Store = folio(({ useState }) => {
+  const Store = folio(() => {
     const [state, actions] = useState({ n: 7 }, { bump: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
   });
@@ -164,7 +164,7 @@ test("フォリオの stores:createRoot が提供し、根の直下のスタン�
 
 test("createRoot が start の中で失敗しても、次の createRoot が動く", () => {
   withApp();
-  const provide = (Child: ReturnType<typeof stanza>) => folio(({ useState }) => {
+  const provide = (Child: ReturnType<typeof stanza>) => folio(() => {
     const [state, actions] = useState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Child, {}) }) })),

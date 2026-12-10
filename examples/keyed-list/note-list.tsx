@@ -1,8 +1,8 @@
-import { stanza, html, css } from "poetic";
+import { stanza, html, css, useState, useRef, useEach } from "poetic";
 import * as model from "./notes.model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
-export const NoteList = stanza(({ useState, useRef, useEach }) => {
+export const NoteList = stanza(() => {
   const [state, actions] = useState(model.initial, model.actions);
   const add = useRef("button");
   const shuffle = useRef("button");

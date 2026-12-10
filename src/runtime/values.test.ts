@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { stanza, html } from "../index.ts";
+import { stanza, html, useState, useDerive } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 test("useDerive の値を束縛でき、状態が変わると再計算される", () => {
   let runs = 0;
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ first: "A", last: "B", next: "Long" }, { setFirst: (st, first: string) => ({ ...st, first }) });
     const view = useDerive(state, st => { runs++; return { full: `${st.first} ${st.last}`, long: st.first.length > 1 }; });
     return { view: html(jsx("div", { children: [
@@ -35,7 +35,7 @@ test("useDerive の値を束縛でき、状態が変わると再計算される"
 });
 
 test("useDerive の値は .with(束縛) の引数にも使える", () => {
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 2, log: "" }, { say: (st, v: string) => ({ ...st, log: v }), bump: st => ({ ...st, n: st.n + 1 }) });
     const view = useDerive(state, st => ({ label: `n=${st.n}` }));
     return { view: html(jsx("div", { children: [
@@ -54,7 +54,7 @@ test("useDerive の値は .with(束縛) の引数にも使える", () => {
 test("use(useDerive) は get で今の値を返し、浅く比べて変わったときだけ subscribe が呼ばれる", () => {
   const seen: Array<{ big: boolean }> = [];
   let first: unknown;
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
     const view = useDerive(state, st => ({ big: st.n >= 10 }));
     return {
@@ -84,7 +84,7 @@ test("use(useDerive) は get で今の値を返し、浅く比べて変わった
 test("use(useDerive).subscribe は signal の中断で解除される", () => {
   const seen: number[] = [];
   const ac = new AbortController();
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 0 }, { set: (_, { n }: { n: number }) => ({ n }) });
     const view = useDerive(state, st => ({ big: st.n >= 10 }));
     return {

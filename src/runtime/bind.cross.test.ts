@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, useState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 const XLINK = "http://www.w3.org/1999/xlink";
 
 function svgUse(initial: string) {
-  return stanza(({ useState }) => {
+  return stanza(() => {
     const [state, actions] = useState({ href: initial }, { set: (_st, v: { href: string }) => ({ href: v.href }) });
     return {
       view: html(jsx("div", { children: [

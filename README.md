@@ -6,7 +6,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 
 入口はフォリオ(folio。文書に 1 つのルートスタンザ)だけで、部分導入も全体導入も同じ手順で入れる。`folio(…)` で定義し、`createRoot` で起動し、戻り値の `mount()` で置き場所ごとにスタンザを置く。全体導入では `view` で `<body>` を引き継ぎ(`createRoot(App, document.body)`)、根の直下にも足せる。部分導入では `view` を書かず(`createRoot(App)`)、既存のコードが持つ状態を `store.from(LiveValue, …)` でストアにする。文書は静的な `index.html` のままで、それ以外の DOM は管理しないので、全体を書き直さずに導入できる。[フォリオ](RULES.md#9-フォリオ)
 
-スタンザは `.tsx` で `export const X = stanza(({ useState }) => ({ view: html(<div>…</div>), style, connect }))` と定義する。道具は定義関数の引数で受け取り、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は第 2 引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインはなく、構文の書き換えもない。[スタンザの書き方](RULES.md#3-スタンザの形)
+スタンザは `.tsx` で `export const X = stanza(() => ({ view: html(<div>…</div>), style, connect }))` と定義する。道具(`useState` など)は `poetic` から import して定義関数の中で呼び、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は定義関数の引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインはなく、構文の書き換えもない。[スタンザの書き方](RULES.md#3-スタンザの形)
 
 ## 構成
 

@@ -1,11 +1,11 @@
-import { stanza, html, Slot, css, type Props } from "poetic";
+import { stanza, html, Slot, css, type Props, useState, useEach } from "poetic";
 import * as model from "./board.model.ts";
 
 /**
  * 開閉する枠。中身(children)を知らない。開閉の状態だけを持ち、差し込み口の要素(.body)を CSS で隠す。
  * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
  */
-export const Collapsible = stanza(({ useState }, props: Props<{ title: string }>) => {
+export const Collapsible = stanza((props: Props<{ title: string }>) => {
   const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   return {
@@ -27,7 +27,7 @@ export const Collapsible = stanza(({ useState }, props: Props<{ title: string }>
 });
 
 /** 見出しのある枠。状態を持たない */
-export const Card = stanza((_, props: Props<{ heading: string }>) => {
+export const Card = stanza((props: Props<{ heading: string }>) => {
   return {
     view: html(
       <aside class="card">
@@ -43,7 +43,7 @@ export const Card = stanza((_, props: Props<{ heading: string }>) => {
 });
 
 /** 中身に置く小さなスタンザ。置いたのは Board なので、依存も Board から受け取る */
-export const Counter = stanza((_, props: Props<{ value: number; reset: () => void }>) => {
+export const Counter = stanza((props: Props<{ value: number; reset: () => void }>) => {
   return {
     view: html(
       <div class="counter">
@@ -62,7 +62,7 @@ export const Counter = stanza((_, props: Props<{ value: number; reset: () => voi
  * 中身の持ち主。枠に children を渡す。中身の束縛・イベント・一覧・置いたスタンザは、すべて Board のもの。
  * Board の CSS は、枠の中にある中身にも効く(枠の要素には効かない)。
  */
-export const Board = stanza(({ useState, useEach }) => {
+export const Board = stanza(() => {
   const [state, actions] = useState(model.initial, model.actions);
   const notes = useEach(state, st => st.notes, note => note.id);
 

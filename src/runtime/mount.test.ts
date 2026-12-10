@@ -3,13 +3,13 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, folio, html, Island, stanza, type LiveValue, type Props } from "../index.ts";
+import { createStore, folio, html, Island, stanza, type LiveValue, type Props, useState, useRef, useDerive, useEach, useStore } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** 状態を持つカウンタ。定義は 1 つで、何か所に置いてもよい */
-const Counter = stanza(({ useState }) => {
+const Counter = stanza(() => {
   const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [
     jsx("output", { children: state.bind.n }),
@@ -41,7 +41,7 @@ function spyLive<T>(initial: T) {
 
 // ---- props:固定値 ----
 
-const Title = stanza((_, props: Props<{ text: string; count: number }>) => ({
+const Title = stanza((props: Props<{ text: string; count: number }>) => ({
   view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: props.bind.count })] })),
 }));
 
@@ -54,7 +54,7 @@ const Title = stanza((_, props: Props<{ text: string; count: number }>) => ({
 // ---- 起動の失敗 ----
 
 const needStore = createStore<{ n: number }, { go(): void }>("mount-test-missing");
-const NeedsStore = stanza(({ useStore }) => {
+const NeedsStore = stanza(() => {
   const s = useStore(needStore);
   return { view: html(jsx("output", { children: s.bind.n })) };
 });
@@ -64,7 +64,7 @@ const NeedsStore = stanza(({ useStore }) => {
 /** 島 (<div data-island>) を持つスタンザの、島の要素を取り出す */
 const withIsland = () => {
   let island: Element | undefined;
-  const Host = stanza(({ useRef }) => {
+  const Host = stanza(() => {
     const body = useRef(Island);
     // IslandElement は HTMLElement から一部のメソッドを除いた型で Element に直接は代入できないため、二重に型を変える
     return { view: html(jsx("div", { children: jsx(Island, { ref: body }) })), connect: ({ use }) => { island = use(body) as unknown as Element; } };
@@ -146,7 +146,7 @@ test("同じスタンザを違う props で置くと、それぞれの値で描�
 
 test("props の関数を子が呼べる(onClick に props の関数を書ける)", () => {
   const calls: unknown[][] = [];
-  const Button = stanza((_, props: Props<{ go: (n: number) => void }>) => ({ view: html(jsx("button", { onClick: props.go, children: "go" })) }));
+  const Button = stanza((props: Props<{ go: (n: number) => void }>) => ({ view: html(jsx("button", { onClick: props.go, children: "go" })) }));
   const place = host();
   track(mount(Button, place, { props: { go: (...args) => { calls.push(args); } } }));
   click(place.querySelector("button")!);
@@ -156,7 +156,7 @@ test("props の関数を子が呼べる(onClick に props の関数を書ける)
 
 test("props の関数は、置き場所ごとに別の関数が呼ばれる", () => {
   const seen: string[] = [];
-  const Button = stanza((_, props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  const Button = stanza((props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
   const a = host();
   const b = host();
   track(mount(Button, a, { props: { go: () => { seen.push("a"); } } }));
@@ -168,7 +168,7 @@ test("props の関数は、置き場所ごとに別の関数が呼ばれる", ()
 
 test("connect の use(props) で、置いたときの固定値を読める", () => {
   let read: unknown;
-  const Probe = stanza(({ useRef }, props: Props<{ label: string }>) => {
+  const Probe = stanza((props: Props<{ label: string }>) => {
     const p = useRef("p");
     return { view: html(jsx("p", { ref: p, children: props.bind.label })), connect: ({ use }) => { read = use(props).label; } };
   });
@@ -236,7 +236,7 @@ test("LiveValue が set されると、そのインスタンスだけが描き�
 
 test("LiveValue の通知で描き直しても、自分の状態は保たれる", () => {
   const label = live("L1");
-  const Both = stanza(({ useState }, props: Props<{ label: string }>) => {
+  const Both = stanza((props: Props<{ label: string }>) => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
   });
@@ -251,7 +251,7 @@ test("LiveValue の通知で描き直しても、自分の状態は保たれる"
 
 test("props から作る useDerive が、LiveValue の通知で変わる", () => {
   const n = live(2);
-  const Double = stanza(({ useDerive }, props: Props<{ n: number }>) => {
+  const Double = stanza((props: Props<{ n: number }>) => {
     const view = useDerive(props, p => ({ twice: p.n * 2 }));
     return { view: html(jsx("output", { children: view.bind.twice })) };
   });
@@ -264,7 +264,7 @@ test("props から作る useDerive が、LiveValue の通知で変わる", () =>
 
 test("props から作る useEach が、LiveValue の通知で行を増やす", () => {
   const rows = live([{ id: "a", t: "A" }]);
-  const List = stanza(({ useEach }, props: Props<{ rows: { id: string; t: string }[] }>) => {
+  const List = stanza((props: Props<{ rows: { id: string; t: string }[] }>) => {
     const r = useEach(props, p => p.rows, row => row.id);
     return { view: html(jsx("ul", { children: r.map(row => jsx("li", { children: row.bind.t })) })) };
   });
@@ -278,7 +278,7 @@ test("props から作る useEach が、LiveValue の通知で行を増やす", (
 });
 
 test("mount した親の props の LiveValue が、子のスタンザまで伝わって描き直される", () => {
-  const Parent = stanza((_, props: Props<{ label: string }>) => ({
+  const Parent = stanza((props: Props<{ label: string }>) => ({
     view: html(jsx("section", { children: jsx(Title, { text: props.bind.label, count: 0 }) })),
   }));
   const label = live("親から");
@@ -291,7 +291,7 @@ test("mount した親の props の LiveValue が、子のスタンザまで伝�
 
 test("props の値が input の value に束縛され、入力前なら LiveValue で書き換わる", () => {
   const v = live("初期");
-  const Field = stanza((_, props: Props<{ v: string }>) => ({ view: html(jsx("input", { value: props.bind.v })) }));
+  const Field = stanza((props: Props<{ v: string }>) => ({ view: html(jsx("input", { value: props.bind.v })) }));
   const place = host();
   track(mount(Field, place, { props: { v } }));
   const el = place.querySelector("input")!;
@@ -445,7 +445,7 @@ test("止めた置き場所に、同じスタンザをもう一度 mount でき�
 
 test("stop すると connect に渡した signal が中断され、片付けを書ける", () => {
   const log: string[] = [];
-  const Probe = stanza(({ useRef }) => {
+  const Probe = stanza(() => {
     const p = useRef("p");
     return { view: html(jsx("p", { ref: p })), connect: ({ signal }) => { log.push("connect"); signal.addEventListener("abort", () => log.push("abort")); } };
   });
@@ -463,7 +463,7 @@ test("ストアが提供されていないスタンザを mount すると、例�
 
 test("connect が例外を投げると、mount は投げ直し、要素が外れ、signal が中断される", () => {
   let aborted = false;
-  const Bad = stanza(({ useRef }) => {
+  const Bad = stanza(() => {
     const p = useRef("p");
     return { view: html(jsx("p", { ref: p })), connect: ({ signal }) => { signal.addEventListener("abort", () => { aborted = true; }); throw new Error("起動失敗"); } };
   });
@@ -475,7 +475,7 @@ test("connect が例外を投げると、mount は投げ直し、要素が外れ
 
 test("起動に失敗した mount の LiveValue の購読は解除される", () => {
   const t = spyLive("a");
-  const Bad = stanza(({ useRef }, props: Props<{ text: string }>) => {
+  const Bad = stanza((props: Props<{ text: string }>) => {
     const p = useRef("p");
     return { view: html(jsx("p", { ref: p, children: props.bind.text })), connect: () => { throw new Error("起動失敗"); } };
   });
@@ -511,7 +511,7 @@ test("島の中に mount した複数のスタンザは、独立して動く", (
 });
 
 test("島の中に mount したスタンザの一覧が動く(追加・並べ替え・削除)", () => {
-  const ListView = stanza(({ useEach, useState }) => {
+  const ListView = stanza(() => {
     const [state, actions] = useState({ items: [{ id: "a" }, { id: "b" }] }, { rev: st => ({ items: [...st.items].reverse() }), add: st => ({ items: [...st.items, { id: "c" }] }), clear: () => ({ items: [] as { id: string }[] }) });
     const rows = useEach(state, st => st.items, item => item.id);
     return { view: html(jsx("div", { children: [
@@ -601,7 +601,7 @@ test("島の中に mount したスタンザを操作しても、開発時の見�
 
 test("島の中に mount したスタンザの中への外からの書き込みは、開発時の見張りが検出する", async () => {
   const { island } = withIsland();
-  const Rogue = stanza(({ useRef }) => {
+  const Rogue = stanza(() => {
     const p = useRef("p");
     return { view: html(jsx("p", { ref: p, children: "x" })), connect: ({ use, unsafeElement }) => { unsafeElement(use(p)).setAttribute("data-rogue", "1"); } };
   });

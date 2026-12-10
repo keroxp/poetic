@@ -3,7 +3,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza } from "../index.ts";
+import { html, stanza, useState, useDerive } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 test("状態が変わった後の use(useDerive).get() は、購読していなくても今の値を返す", () => {
   let get!: () => { double: number };
   let inc!: () => void;
-  const S = stanza(({ useState, useDerive }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     const view = useDerive(state, st => ({ double: st.n * 2 }));
     return {

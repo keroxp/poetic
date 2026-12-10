@@ -4,7 +4,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type StanzaComponent, Slot, createStore, folio, html, stanza, type Props } from "../index.ts";
+import { type StanzaComponent, Slot, createStore, folio, html, stanza, type Props, useState, useEach, useStore } from "../index.ts";
 import { collectErrors, createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { ElementHandle, PlacementProps, PropsHandle } from "../define.ts";
@@ -16,7 +16,7 @@ const item = (id: string, label = id.toUpperCase(), done = false): Item => ({ id
 /** 要素の行の一覧。items を setItems で差し替える(connect で取り出す) */
 function elementList(initial: Item[]) {
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: initial }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = useEach(state, st => st.items, i => i.id);
     return {
@@ -45,7 +45,7 @@ interface RowCalls { picked: string[]; started: Record<string, number>; aborted:
 function stanzaList(initial: Item[]) {
   const calls: RowCalls = { picked: [], started: {}, aborted: [], incs: {} };
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const Row = stanza(({ useState }, props: Props<{ id: string; label: string; pick: (id: string) => void }>) => {
+  const Row = stanza((props: Props<{ id: string; label: string; pick: (id: string) => void }>) => {
     const [state, actions] = useState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("li", {
@@ -64,7 +64,7 @@ function stanzaList(initial: Item[]) {
       },
     };
   });
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: initial }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { calls.picked.push(id); return st; },
@@ -92,7 +92,7 @@ const leaf = (name: string, children: Node[] = [], parent = ""): Node => ({ path
 
 function treeApp(initial: Node[]) {
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode: TreeNodeComponent = stanza(({ useState, useEach }, props: Props<{ item: Node }>) => {
+  const TreeNode: TreeNodeComponent = stanza((props: Props<{ item: Node }>) => {
     const [state, actions] = useState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const children = useEach(props, p => p.item.children, c => c.path);
     return {
@@ -105,7 +105,7 @@ function treeApp(initial: Node[]) {
       })),
     };
   });
-  const Tree = stanza(({ useState, useEach }) => {
+  const Tree = stanza(() => {
     const [state, actions] = useState({ tree: initial }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = useEach(state, st => st.tree, n => n.path);
     return {
@@ -171,7 +171,7 @@ test("createRoot でも、present で出し入れする要素の中の一覧(fil
 /** present の付いた要素の中の行(要素の行 + present={row.bind.x}) */
 function presentRows(initial: Array<{ id: string; open: boolean }>) {
   const control: { set(items: Array<{ id: string; open: boolean }>): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: initial }, { set: (_st, items: Array<{ id: string; open: boolean }>) => ({ items }) });
     const rows = useEach(state, st => st.items, i => i.id);
     return {
@@ -353,7 +353,7 @@ test("並べ替えと同時に値が変わっても、束縛は正しい行に�
 
 test("行の中の入力欄の値は、並べ替えても保たれる", () => {
   const control = { set: (_ids: string[]) => {} };
-  const Fields = stanza(({ useState, useEach }) => {
+  const Fields = stanza(() => {
     const [state, actions] = useState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = useEach(state, st => st.items, i => i.id);
     return {
@@ -503,7 +503,7 @@ test("onClick={props.pick.with(props.bind.id)} は、押した行のキーで呼
 test("要素の行の onClick={actions.x.with(row.bind.id)} は、押した行の値で呼ばれる", () => {
   const picked: string[] = [];
   const control = { set: (_items: Item[]) => {} };
-  const Picker = stanza(({ useState, useEach }) => {
+  const Picker = stanza(() => {
     const [state, actions] = useState({ items: [item("a"), item("b"), item("c")] }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { picked.push(id); return st; },
@@ -531,7 +531,7 @@ test("行のスタンザにも、キーの重複は例外になる", () => {
 test("行のスタンザに子要素は渡せない", () => {
   // Slot を持つ行でも、一覧の行には子要素を渡せない(Slot がないための例外と取り違えない)
   const Row = stanza(() => ({ view: html(jsx("li", { children: jsx(Slot, {}) })) }));
-  const Bad = stanza(({ useState, useEach }) => {
+  const Bad = stanza(() => {
     const [state] = useState({ items: [item("a")] }, { noop: st => st });
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, { children: jsx("i", {}) })) })) };
@@ -540,11 +540,11 @@ test("行のスタンザに子要素は渡せない", () => {
 });
 
 test("行のスタンザに row.value を渡すと、項目の参照が同じなら描き直さず、作り直した項目だけ描き直す", () => {
-  const Row = stanza((_tools, props: Props<{ item: Item }>) => ({
+  const Row = stanza((props: Props<{ item: Item }>) => ({
     view: html(jsx("li", { children: props.bind.item.bind.label })),
   }));
   const control = { set: (_items: Item[]) => {} };
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: [item("a"), item("b"), item("c")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = useEach(state, st => st.items, i => i.id);
     return {
@@ -572,7 +572,7 @@ test("行のスタンザに row.value を渡すと、項目の参照が同じな
 
 test("1 つのスタンザに一覧が 2 つあっても、それぞれ自分の項目で描かれ、独立して更新される", () => {
   const control = { setFirst: (_items: Item[]) => {}, setSecond: (_items: Item[]) => {} };
-  const Two = stanza(({ useState, useEach }) => {
+  const Two = stanza(() => {
     const [state, actions] = useState({ first: [item("a"), item("b")], second: [item("x"), item("y"), item("z")] }, {
       setFirst: (st, first: Item[]) => ({ ...st, first }),
       setSecond: (st, second: Item[]) => ({ ...st, second }),
@@ -671,7 +671,7 @@ test("再帰:行のスタンザが自分自身の一覧を置け、深さごと�
 test("木から行がなくなると、深い子孫の connect も中断される", () => {
   const aborted: string[] = [];
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode: TreeNodeComponent = stanza(({ useState, useEach }, props: Props<{ item: Node }>) => {
+  const TreeNode: TreeNodeComponent = stanza((props: Props<{ item: Node }>) => {
     const [state, actions] = useState({ open: true }, { toggle: st => ({ open: !st.open }) });
     const children = useEach(props, p => p.item.children, c => c.path);
     return {
@@ -687,7 +687,7 @@ test("木から行がなくなると、深い子孫の connect も中断され�
       },
     };
   });
-  const Tree = stanza(({ useState, useEach }) => {
+  const Tree = stanza(() => {
     const [state, actions] = useState({ tree: [leaf("p", [leaf("q", [leaf("r", [], "/p/q")], "/p")])] }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = useEach(state, st => st.tree, n => n.path);
     return {
@@ -703,7 +703,7 @@ test("木から行がなくなると、深い子孫の connect も中断され�
 });
 
 test("props から作る一覧(useEach(props, …))が、mount の props の変化に追従する", () => {
-  const Rows = stanza(({ useEach }, props: Props<{ items: Item[] }>) => {
+  const Rows = stanza((props: Props<{ items: Item[] }>) => {
     const rows = useEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   });
@@ -717,7 +717,7 @@ test("props から作る一覧(useEach(props, …))が、mount の props の変�
 });
 
 test("props の一覧が空でも描け、定数の props からも一覧を作れる", () => {
-  const Rows = stanza(({ useEach }, props: Props<{ items: Item[] }>) => {
+  const Rows = stanza((props: Props<{ items: Item[] }>) => {
     const rows = useEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   });
@@ -728,7 +728,7 @@ test("props の一覧が空でも描け、定数の props からも一覧を作�
 });
 
 test("props から作る一覧のキーが重複すると、例外になる", () => {
-  const Rows = stanza(({ useEach }, props: Props<{ items: Item[] }>) => {
+  const Rows = stanza((props: Props<{ items: Item[] }>) => {
     const rows = useEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   });
@@ -757,7 +757,7 @@ test("止めた後は、一覧の操作で DOM が変わらない", () => {
 });
 
 test("一覧の行の focus={row.bind.x} は、後から複製した行では動き、最初の描画にある行では動かない", () => {
-  const Focus = stanza(({ useState, useEach }) => {
+  const Focus = stanza(() => {
     const [state, actions] = useState({ items: [item("a", "A", true)] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = useEach(state, st => st.items, i => i.id);
     return {
@@ -784,7 +784,7 @@ test("ストアから作る一覧(useEach(store, …))が、ストアの状態�
   const listStore = createStore<{ items: Item[] }, Record<string, never>>("list");
   const state = live({ items: [item("a"), item("b")] });
   track(provide(listStore, state, {}));
-  const Rows = stanza(({ useStore, useEach }) => {
+  const Rows = stanza(() => {
     const store = useStore(listStore);
     const rows = useEach(store, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
@@ -808,7 +808,7 @@ test("一覧の描き直しで console.error が出ない(開発時の見張り�
 });
 
 test("1 つの useEach の map を 2 か所に書くと、例外で知らせて useEach を 2 つ宣言するよう案内する", () => {
-  const Twice = stanza(({ useState, useEach }) => {
+  const Twice = stanza(() => {
     const [state] = useState({ items: [item("a")] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
@@ -825,7 +825,7 @@ test("同じ元とキーで useEach を 2 つ宣言すれば、同じ一覧を 2
     set: () => { throw new Error("まだ描かれていません"); },
     elements: () => { throw new Error("まだ描かれていません"); },
   };
-  const Two = stanza(({ useState, useEach }) => {
+  const Two = stanza(() => {
     const [state, actions] = useState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const tabs = useEach(state, st => st.items, i => i.id);
     const panels = useEach(state, st => st.items, i => i.id);

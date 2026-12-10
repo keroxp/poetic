@@ -4,7 +4,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, type Props } from "../index.ts";
+import { html, stanza, type Props, useState, useDerive, useEach } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ const lines = (n: number): Line[] => Array.from({ length: n }, (_, i) => ({ id: 
 
 function outline(n: number) {
   const control = { move(_cursor: number) {}, edit(_id: string, _title: string) {} };
-  const Outline = stanza(({ useState, useEach }) => {
+  const Outline = stanza(() => {
     const [state, actions] = useState({ items: lines(n), cursor: 0 }, {
       move: (st, cursor: number) => ({ ...st, cursor }),
       edit: (st, patch: { id: string; title: string }) => ({ ...st, items: st.items.map(i => i.id === patch.id ? { ...i, title: patch.title } : i) }),
@@ -54,7 +54,7 @@ function selectable(n: number) {
   const control = {
     select(_id: string) {}, setItems(_items: Line[]) {}, setMulti(_k: string) {},
   };
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: lines(n), current: "l0", mode: "a" }, {
       select: (st, current: string) => ({ ...st, current }),
       setItems: (st, items: Line[]) => ({ ...st, items }),
@@ -157,7 +157,7 @@ test("選択:項目の中身が変わった行の文字は、選択と別に変�
 test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がいくつあっても 1 回", () => {
   let calls = 0;
   const control = { bump() {}, other() {} };
-  const View = stanza(({ useState, useDerive }) => {
+  const View = stanza(() => {
     const [state, actions] = useState({ n: 1, other: 0 }, { bump: st => ({ ...st, n: st.n + 1 }), other: st => ({ ...st, other: st.other + 1 }) });
     const view = useDerive(state, st => { calls++; return { double: st.n * 2, triple: st.n * 3 }; });
     return {
@@ -178,7 +178,7 @@ test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がい�
 test("一覧の関数は、出どころが変わらなければ呼ばない。項目が同じ行は当て直さない", () => {
   let calls = 0;
   const control = { other() {}, replace(_id: string) {} };
-  const List = stanza(({ useState, useEach }) => {
+  const List = stanza(() => {
     const [state, actions] = useState({ items: lines(3), other: 0 }, {
       other: st => ({ ...st, other: st.other + 1 }),
       replace: (st, id: string) => ({ ...st, items: st.items.map(i => i.id === id ? { ...i } : i) }),
@@ -206,7 +206,7 @@ test("描き直しの途中で子の connect が投げても、閉じ込めて�
   let fail = true;
   const control = { open() {}, bump() {} };
   const Boom = stanza(() => ({ view: html(jsx("i", {})), connect: () => { if (fail) { fail = false; throw new Error("boom"); } } }));
-  const View = stanza(({ useState }) => {
+  const View = stanza(() => {
     const [st, actions] = useState({ open: false, n: 0 }, { open: s => ({ ...s, open: true }), bump: s => ({ ...s, n: s.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("section", { present: st.bind.open, children: jsx(Boom, {}) }), jsx("p", { present: st.bind.open }), jsx("output", { children: st.bind.n })] })),
@@ -230,15 +230,15 @@ test("描き直しの途中で子の connect が投げても、閉じ込めて�
 test("同じ描き直しの中で親の状態が変わったら、あとから起動する兄弟の子は新しい派生の値を読む", () => {
   const seen: number[] = [];
   const control = { open() {} };
-  const Inc = stanza((_t, props: Props<{ inc: () => void }>) => ({
+  const Inc = stanza((props: Props<{ inc: () => void }>) => ({
     view: html(jsx("i", {})),
     connect: ({ use }) => { use(props).inc(); },
   }));
-  const Read = stanza((_t, props: Props<{ v: number }>) => ({
+  const Read = stanza((props: Props<{ v: number }>) => ({
     view: html(jsx("b", { children: props.bind.v })),
     connect: ({ use }) => { seen.push(use(props).v); },
   }));
-  const Parent = stanza(({ useState, useDerive }) => {
+  const Parent = stanza(() => {
     const [st, actions] = useState({ open: false, n: 0 }, { open: s => ({ ...s, open: true }), inc: s => ({ ...s, n: s.n + 1 }) });
     const d = useDerive(st, s => ({ v: s.n }));
     return {

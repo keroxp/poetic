@@ -1,4 +1,4 @@
-import { stanza, html, css } from "poetic";
+import { stanza, html, css, useState, useDerive, useEach, useTask } from "poetic";
 import * as model from "./reader.model.ts";
 
 interface Opened { id: string; pin: boolean; body: string }
@@ -9,7 +9,7 @@ interface Opened { id: string; pin: boolean; body: string }
  * - 保存(queue):続けて押しても、前の保存が終わってから順に行う
  * - 送信(drop):実行中の二度押しを捨てる
  */
-export const Reader = stanza(({ useState, useEach, useDerive, useTask }) => {
+export const Reader = stanza(() => {
   const [state, actions] = useState(
     { docs: model.docs, opened: null as Opened | null, saves: 0, failSave: false, sends: 0 },
     {

@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, type Props } from "../index.ts";
+import { html, stanza, type Props, useState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -45,13 +45,13 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("描き直しの最中に状態が何度変わっても、subscribe は 1 回だけ、最後の値で呼ばれる", () => {
-  const Child = stanza((_, props: Props<{ bump: () => void }>) => ({
+  const Child = stanza((props: Props<{ bump: () => void }>) => ({
     view: html(jsx("i", {})),
     // 親の描き直しの最中(子を置いた時)に、親の操作を 2 回呼ぶ
     connect: ({ use }) => { const p = use(props); p.bump(); p.bump(); },
   }));
   const seen: Array<{ show: boolean; n: number }> = [];
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state, actions] = useState({ show: false, n: 0 }, {
       open: st => ({ ...st, show: true }),
       bump: st => ({ ...st, n: st.n + 1 }),

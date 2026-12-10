@@ -2,7 +2,7 @@
 // render.test.ts / attr.test.ts / channel.test.ts にあるものは重ねない。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Island, Slot, css, defOf, folio, html, stanza, type PropsHandle } from "./define.ts";
+import { Island, Slot, css, defOf, folio, html, stanza, type PropsHandle, useState, useRef, useEach } from "./define.ts";
 import { attrText } from "./attr.ts";
 import { bool, color, createChannel, dimension, fontFamily, image, keyword, num, oneOf, percent, px, text } from "./channel.ts";
 import { Fragment, jsx, jsxs } from "./jsx-runtime.ts";
@@ -81,7 +81,7 @@ test("テキストの子:0 は書き、false / true / null / undefined は書か
 });
 
 test("テキストの束縛:値が 0 や false なら書き、null と undefined は空にする", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ zero: 0, no: false, empty: "", nothing: null as string | null, missing: undefined as string | undefined }, {});
     return { view: html(jsx("div", { children: [
       jsx("b", { children: state.bind.zero }), jsx("i", { children: state.bind.no }), jsx("u", { children: state.bind.empty }),
@@ -97,7 +97,7 @@ test("テキストの束縛:値が 0 や false なら書き、null と undefined
 });
 
 test("属性の束縛:真偽値は属性の有無、is() と not() は比べた結果で決まる。値が null なら属性を省く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ closed: true, open: false, kind: "doc", label: null as string | null }, {});
     return { view: html(jsx("div", { children: [
       jsx("a", { hidden: state.bind.closed, class: "a" }),
@@ -132,13 +132,13 @@ test("イベント属性:Actions のハンドル以外、別のスタンザの�
   assert.throws(() => place(plain(jsx("button", { onClick: () => {} }))), /onClick には Actions のハンドル/);
   assert.throws(() => place(plain(jsx("button", { onClick: null }))), /onClick には Actions のハンドル/);
   let foreign: any;
-  defOf(stanza(({ useState }) => { [, foreign] = useState({}, { go: s => s }); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { [, foreign] = useState({}, { go: s => s }); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => place(plain(jsx("button", { onClick: foreign.go }))), /別のスタンザの操作です/);
 });
 
 test("操作の引数の束縛は、使える場所でだけ書ける(行の外の row、別のスタンザの状態は描画エラー)", () => {
   let leaked: any;
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ items: [{ id: "a" }] }, { pick: (st, _: string) => st });
     const rows = useEach(state, st => st.items, i => i.id);
     const list = rows.map(row => { leaked = row; return jsx("li", {}); });
@@ -147,8 +147,8 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
   assert.throws(() => place(S), /行の束縛.*その rows\.map\(…\) の中でだけ/);
 
   let foreign: any;
-  defOf(stanza(({ useState }) => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
-  const T = stanza(({ useState }) => {
+  defOf(stanza(() => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
+  const T = stanza(() => {
     const [, actions] = useState({}, { pick: (st, _: string) => st });
     return { view: html(jsx("button", { onClick: actions.pick.with(foreign.bind.x) })) };
   });
@@ -156,7 +156,7 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
 });
 
 test("テキストの束縛が唯一の子でないと描画エラー", () => {
-  const S = (children: (b: unknown) => unknown) => stanza(({ useState }) => {
+  const S = (children: (b: unknown) => unknown) => stanza(() => {
     const [state] = useState({ x: "a" }, {});
     return { view: html(jsx("p", { children: children(state.bind.x) } as never)) };
   });
@@ -169,7 +169,7 @@ test("テキストの束縛が唯一の子でないと描画エラー", () => {
 
 test("別のスタンザの束縛は、テキストにも属性にも使えない", () => {
   let foreign: any;
-  defOf(stanza(({ useState }) => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => place(plain(jsx("p", { children: foreign.bind.x }))), /別のスタンザの状態です/);
   assert.throws(() => place(plain(jsx("p", { title: foreign.bind.x }))), /別のスタンザの状態です/);
   assert.throws(() => place(plain(jsx("p", { focus: foreign.bind.x }))), /別のスタンザの状態です/);
@@ -178,7 +178,7 @@ test("別のスタンザの束縛は、テキストにも属性にも使えな�
 test("focus には真偽値の束縛を渡し、属性は書かない", () => {
   assert.throws(() => place(plain(jsx("input", { focus: true }))), /focus には真偽値の束縛/);
   assert.throws(() => place(plain(jsx("input", { focus: "yes" }))), /focus には真偽値の束縛/);
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ on: false }, {});
     return { view: html(jsx("input", { focus: state.bind.on })) };
   });
@@ -188,19 +188,19 @@ test("focus には真偽値の束縛を渡し、属性は書かない", () => {
 test("ref:ハンドル以外、タグ違い、別のスタンザのものは描画エラー。ref は属性として書かれず、ハンドルの名前で引ける", () => {
   assert.throws(() => place(plain(jsx("button", { ref: "x" }))), /ref には Refs のハンドル/);
   assert.throws(() => place(plain(jsx("button", { ref: null }))), /ref には Refs のハンドル/);
-  const wrongTag = stanza(({ useRef }) => ({ view: html(jsx("button", { ref: useRef("input") })) }));
+  const wrongTag = stanza(() => ({ view: html(jsx("button", { ref: useRef("input") })) }));
   assert.throws(() => place(wrongTag), /<input> のはずですが <button> に付いています/);
   let foreign: any;
-  defOf(stanza(({ useRef }) => { foreign = useRef("button"); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { foreign = useRef("button"); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => place(plain(jsx("button", { ref: foreign }))), /別のスタンザの ref です/);
-  assert.throws(() => defOf(stanza(({ useRef }) => { useRef(1 as never); return { view: html(jsx("p", {})) }; })), /useRef にはタグ名か Island/);
+  assert.throws(() => defOf(stanza(() => { useRef(1 as never); return { view: html(jsx("p", {})) }; })), /useRef にはタグ名か Island/);
 });
 
 test("値に書けないもの(関数、オブジェクト、別の操作)を属性に書くと描画エラー", () => {
   assert.throws(() => place(plain(jsx("p", { title: {} }))), /属性 title に書けない値です/);
   assert.throws(() => place(plain(jsx("p", { title: [1] }))), /属性 title に書けない値です/);
   assert.throws(() => place(plain(jsx("p", { title: () => "x" }))), /属性 title に書けない値です/);
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [, actions] = useState({}, { go: s => s });
     return { view: html(jsx("p", { title: actions.go })) };
   });
@@ -222,21 +222,21 @@ test("スタンザの view の根は要素 1 つ。テキストだけ、複数�
 });
 
 test("一覧:rows.map は要素のただ 1 つの子。ほかの子と並べると描画エラー", () => {
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: ["見出し", rows.map(row => jsx("li", { "data-id": row.bind.id }))] })) };
   });
   assert.throws(() => place(S), /rows\.map\(…\) は、要素のただ 1 つの子/);
   // ただ 1 つの子なら通る
-  const R = stanza(({ useState, useEach }) => {
+  const R = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [jsx("b", {}), jsx("ul", { children: rows.map(row => jsx("li", { "data-id": row.bind.id })) })] })) };
   });
   assert.doesNotThrow(() => place(R));
   // view の根に置くと、根は要素 1 つという検査で落ちる
-  const Root = stanza(({ useState, useEach }) => {
+  const Root = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(rows.map(row => jsx("li", { "data-id": row.bind.id })) as never) };
@@ -245,7 +245,7 @@ test("一覧:rows.map は要素のただ 1 つの子。ほかの子と並べる�
 });
 
 test("一覧:行の根が要素 1 つでない、行に Slot がある、キーが重複すると描画エラー", () => {
-  const list = (row: (r: any) => unknown, items: { id: string }[] = [{ id: "a" }]) => stanza(({ useState, useEach }) => {
+  const list = (row: (r: any) => unknown, items: { id: string }[] = [{ id: "a" }]) => stanza(() => {
     const [state] = useState({ items }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => row(r) as never) })) };
@@ -259,7 +259,7 @@ test("一覧:行の根が要素 1 つでない、行に Slot がある、キー�
 });
 
 test("一覧:空の一覧は行のテンプレートだけ、項目があればその数だけ行が増える", () => {
-  const list = (items: { id: string; text: string }[]) => stanza(({ useState, useEach }) => {
+  const list = (items: { id: string; text: string }[]) => stanza(() => {
     const [state] = useState({ items }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx("li", { children: r.bind.text })) })) };
@@ -273,7 +273,7 @@ test("一覧:空の一覧は行のテンプレートだけ、項目があれば�
 });
 
 test("一覧:同じスタンザの中で入れ子にできない。別のスタンザの一覧は置けない", () => {
-  const nested = stanza(({ useState, useEach }) => {
+  const nested = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }], subs: [{ id: "x" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     const subs = useEach(state, st => st.subs, i => i.id);
@@ -282,7 +282,7 @@ test("一覧:同じスタンザの中で入れ子にできない。別のスタ�
   assert.throws(() => place(nested), /一覧を入れ子にはできません/);
 
   let foreign: any;
-  defOf(stanza(({ useState, useEach }) => {
+  defOf(stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     foreign = rows.map(() => jsx("li", {}));
@@ -292,7 +292,7 @@ test("一覧:同じスタンザの中で入れ子にできない。別のスタ�
 });
 
 test("一覧:別の一覧の row の束縛は使えない", () => {
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state] = useState({ a: [{ id: "a" }], b: [{ id: "b" }] }, {});
     const as = useEach(state, st => st.a, i => i.id);
     const bs = useEach(state, st => st.b, i => i.id);
@@ -306,7 +306,7 @@ test("一覧:別の一覧の row の束縛は使えない", () => {
 
 test("一覧の行がスタンザのとき:条件と子要素は付けられず、行の中の要素にスタンザは置けない", () => {
   const Item = stanza(() => ({ view: html(jsx("li", {})) }));
-  const rowOf = (row: (r: any) => unknown) => stanza(({ useState, useEach }) => {
+  const rowOf = (row: (r: any) => unknown) => stanza(() => {
     const [state] = useState({ items: [{ id: "a" }], on: true }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => row({ r, state }) as never) })) };
@@ -318,7 +318,7 @@ test("一覧の行がスタンザのとき:条件と子要素は付けられず�
 });
 
 test("条件:Slot や Island を含む要素は条件で出し入れできない", () => {
-  const S = (child: (tools: any) => unknown) => stanza(({ useState, useRef }) => {
+  const S = (child: (tools: any) => unknown) => stanza(() => {
     const [state] = useState({ open: false }, {});
     return { view: html(jsx("div", { children: jsx("section", { present: state.bind.open, children: child({ useRef }) } as never) })) };
   });
@@ -337,7 +337,7 @@ test("Slot:書けるのは class(文字列)だけ。置かれていなければ�
 
 test("Slot:置いた側の children は、置いた側のものとして差し込み口の中に描く", () => {
   const Panel = stanza(() => ({ view: html(jsx("section", { children: jsx(Slot, { class: "body" }) })) }));
-  const Parent = stanza(({ useState }) => {
+  const Parent = stanza(() => {
     const [state] = useState({ t: "本文" }, {});
     return { view: html(jsx("div", { children: jsx(Panel, { children: [jsx("p", { children: state.bind.t }), "末尾"] }) })) };
   });
@@ -388,7 +388,8 @@ test("Slot の中身を持たないスタンザの CSS には、差し込み口�
 });
 
 test("Island:ref が要る。束縛、イベント、focus、object、style は書けない。根や一覧の行の根にはできない", () => {
-  const isl = (props: (tools: any) => Record<string, unknown>, extra?: (tools: any) => unknown) => stanza((tools: any) => {
+  const isl = (props: (tools: any) => Record<string, unknown>, extra?: (tools: any) => unknown) => stanza(() => {
+    const tools: any = { useState, useRef };
     const [state, actions] = tools.useState({ v: "a" }, { go: (s: any) => s });
     return { view: html(jsx("div", { children: jsx(Island, props({ ...tools, state, actions })) as never })) };
   });
@@ -402,12 +403,12 @@ test("Island:ref が要る。束縛、イベント、focus、object、style は�
   assert.throws(() => place(isl(({ useRef }) => ({ ref: useRef(Island), "data-x": {} }))), /属性 data-x に書けない値です/);
   assert.throws(() => place(isl(({ useRef }) => ({ ref: useRef(Island), onFoo: "x" }))), /Island には束縛もイベントも書けません\(onFoo\)/);
   let foreign: any;
-  defOf(stanza(({ useRef }) => { foreign = useRef(Island); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { foreign = useRef(Island); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => place(isl(() => ({ ref: foreign }))), /別のスタンザの ref です/);
 
-  const root = stanza(({ useRef }) => ({ view: html(jsx(Island, { ref: useRef(Island) } as never)) }));
+  const root = stanza(() => ({ view: html(jsx(Island, { ref: useRef(Island) } as never)) }));
   assert.throws(() => place(root), /Island はスタンザや一覧の行の根にはできません/);
-  const inRow = stanza(({ useState, useEach, useRef }) => {
+  const inRow = stanza(() => {
     const [state] = useState({ items: [{ id: "a" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     const ref = useRef(Island);
@@ -417,7 +418,7 @@ test("Island:ref が要る。束縛、イベント、focus、object、style は�
 });
 
 test("Island:class や contenteditable などの束縛でない属性は書き、中身は書かない。URL 属性は検査する", () => {
-  const S = stanza(({ useRef }) => ({ view: html(jsx("div", { children: jsx(Island, { ref: useRef(Island), class: "body", contenteditable: "true", hidden: false, "aria-label": "本文", "data-url": "x", src: "javascript:x" } as never) })) }));
+  const S = stanza(() => ({ view: html(jsx("div", { children: jsx(Island, { ref: useRef(Island), class: "body", contenteditable: "true", hidden: false, "aria-label": "本文", "data-url": "x", src: "javascript:x" } as never) })) }));
   const out = place(S);
   assert.match(out, /<div data-island class="body" contenteditable="true" aria-label="本文" data-url="x" data-ref="[^"]+"><\/div>/);
   assert.doesNotMatch(out, /javascript:|src=|hidden/);
@@ -425,7 +426,7 @@ test("Island:class や contenteditable などの束縛でない属性は書き�
 
 test("置き場所の属性(props):受け取らないスタンザに渡す、受け取るのに渡さない、渡せない値は描画エラー", () => {
   const NoProps = plain(jsx("p", {}));
-  const WithProps = stanza((_, props: PropsHandle<{ a: string }>) => ({ view: html(jsx("p", { children: props.bind.a })) }));
+  const WithProps = stanza((props: PropsHandle<{ a: string }>) => ({ view: html(jsx("p", { children: props.bind.a })) }));
   const via = (Child: unknown, props: Record<string, unknown>) => plain(jsx("div", { children: jsx(Child, props) }));
   assert.throws(() => place(via(NoProps, { a: "x", b: 1 })), /props を受け取っていないので、属性\(a、b\)は渡せません/);
   assert.throws(() => place(via(WithProps, {})), /props を受け取ります/);
@@ -437,10 +438,10 @@ test("置き場所の属性(props):受け取らないスタンザに渡す、受
 });
 
 test("props に別のスタンザの操作・状態を渡すと描画エラー。props の束縛は親の値で描く", () => {
-  const Child = stanza((_, props: PropsHandle<{ f: () => void; v: string }>) => ({ view: html(jsx("button", { onClick: props.f, children: props.bind.v })) }));
+  const Child = stanza((props: PropsHandle<{ f: () => void; v: string }>) => ({ view: html(jsx("button", { onClick: props.f, children: props.bind.v })) }));
   let foreign: any, foreignActions: any;
-  defOf(stanza(({ useState }) => { [foreign, foreignActions] = useState({ x: "a" }, { go: s => s }); return { view: html(jsx("p", {})) }; }));
-  const via = (props: (own: any) => Record<string, unknown>) => stanza(({ useState }) => {
+  defOf(stanza(() => { [foreign, foreignActions] = useState({ x: "a" }, { go: s => s }); return { view: html(jsx("p", {})) }; }));
+  const via = (props: (own: any) => Record<string, unknown>) => stanza(() => {
     const [state, actions] = useState({ label: "親の値" }, { go: s => s });
     return { view: html(jsx("div", { children: jsx(Child, props({ state, actions }) as never) })) };
   });
@@ -450,10 +451,10 @@ test("props に別のスタンザの操作・状態を渡すと描画エラー�
 });
 
 test("props の引数付きの操作は、使える場所の束縛だけを渡せる", () => {
-  const Child = stanza((_, props: PropsHandle<{ pick: () => void }>) => ({ view: html(jsx("button", { onClick: props.pick })) }));
+  const Child = stanza((props: PropsHandle<{ pick: () => void }>) => ({ view: html(jsx("button", { onClick: props.pick })) }));
   let foreign: any;
-  defOf(stanza(({ useState }) => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
-  const S = stanza(({ useState }) => {
+  defOf(stanza(() => { [foreign] = useState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; }));
+  const S = stanza(() => {
     const [, actions] = useState({}, { pick: (st, _: string) => st });
     return { view: html(jsx("div", { children: jsx(Child, { pick: actions.pick.with(foreign.bind.x) } as never) })) };
   });
@@ -547,7 +548,7 @@ test("フォリオのチャネル:属性と CSS 変数の初期値を、チャ�
     accentColor: color({ default: "#000" }),
     label: text({ default: "" }),
   });
-  const App = folio(({ useState }) => {
+  const App = folio(() => {
     const [state] = useState({ dark: true, gap: 99, c: " red ", label: `a"b` }, {});
     return { view: html(doc()), channels: [ch.from(state, st => ({ dark: st.dark, gap: st.gap, accentColor: st.c, label: st.label }))] };
   });
@@ -558,7 +559,7 @@ test("フォリオのチャネル:属性と CSS 変数の初期値を、チャ�
 
 test("フォリオのチャネル:map が範囲外の値、キーの欠け、型違いを返すと描画エラー。余分なキーは無視する", () => {
   const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }), gap: px({ min: 0, max: 9, default: 1 }) });
-  const withMap = (map: (st: any) => any) => folio(({ useState }) => {
+  const withMap = (map: (st: any) => any) => folio(() => {
     const [state] = useState({ m: "a", g: 1 }, {});
     return { view: html(doc()), channels: [ch.from(state, map)] };
   });
@@ -573,7 +574,7 @@ test("フォリオのチャネル:map が範囲外の値、キーの欠け、型
 
 test("チャネルの from:channels に渡せるのは from が作ったものだけ。状態のハンドルと自分の状態が要る", () => {
   const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const withChannels = (channels: (own: any) => unknown[]) => defOf(folio(({ useState }) => {
+  const withChannels = (channels: (own: any) => unknown[]) => defOf(folio(() => {
     const [state, actions] = useState({ mode: "a" }, { go: s => s });
     return { view: html(doc()), channels: channels({ state, actions }) as never };
   }));
@@ -583,7 +584,7 @@ test("チャネルの from:channels に渡せるのは from が作ったもの�
   assert.throws(() => withChannels(() => [ch.from(undefined as never, () => ({ mode: "a" }) as never)]), /t\.from には、useState の状態か、get と subscribe を持つ値を渡します/);
   assert.throws(() => withChannels(() => [ch.from({ get: () => ({}) } as never, () => ({ mode: "a" }) as never)]), /get と subscribe を持つ値/);
   let foreign: any;
-  defOf(stanza(({ useState }) => { [foreign] = useState({ mode: "a" }, {}); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { [foreign] = useState({ mode: "a" }, {}); return { view: html(jsx("p", {})) }; }));
   assert.throws(() => withChannels(() => [ch.from(foreign, () => ({ mode: "a" }) as never)]), /別のスタンザ.*のハンドルを使っています/);
   assert.doesNotThrow(() => withChannels(({ state }) => [ch.from(state, () => ({ mode: "a" }))]));
 });
@@ -834,7 +835,7 @@ test("チャネルの var():既定値を format してフォールバックに�
 test("ch.from は、チャネルと状態と写しをそのまま持つ書き込みを返す", () => {
   const ch = createChannel("t", { mode: oneOf(["a"], { default: "a" }) });
   let state: any;
-  defOf(stanza(({ useState }) => { [state] = useState({ m: "a" }, {}); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { [state] = useState({ m: "a" }, {}); return { view: html(jsx("p", {})) }; }));
   const map = (st: { m: "a" }) => ({ mode: st.m });
   const write = ch.from(state, map);
   assert.equal(write.channel, ch);
@@ -913,7 +914,7 @@ test("jsx:スタンザに ref と active は付けられない。present の値�
 
 test("jsx:present の束縛は、要素なら when、スタンザなら place の when になる。Island には付けられない", () => {
   let binding: any;
-  defOf(stanza(({ useState }) => { [binding] = useState({ open: true }, {}); return { view: html(jsx("p", {})) }; }));
+  defOf(stanza(() => { [binding] = useState({ open: true }, {}); return { view: html(jsx("p", {})) }; }));
   const open = binding.bind.open;
   const el = jsx("ul", { present: open }) as any;
   assert.equal(el.kind, "when");
@@ -959,8 +960,8 @@ test("style 属性の検査は大文字小文字を区別しない(HTML の属�
 // ---------------------------------------------------------------- 一覧の行スタンザ、条件、data-on / data-bind の名前
 
 const rowStanzaList = () => {
-  const Row = stanza((_, props: PropsHandle<{ t: string }>) => ({ view: html(jsx("li", { children: props.bind.t })) }));
-  const List = stanza(({ useState, useEach }) => {
+  const Row = stanza((props: PropsHandle<{ t: string }>) => ({ view: html(jsx("li", { children: props.bind.t })) }));
+  const List = stanza(() => {
     const [state] = useState({ items: [{ id: "a", t: "x" }, { id: "b", t: "y" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx(Row, { t: r.bind.t })) })) };
@@ -982,7 +983,7 @@ test("一覧:行がスタンザなら、行のテンプレートは templates �
 
 test("一覧:同じ行スタンザを複数の一覧で使っても、テンプレートは 1 つ", () => {
   const { Row } = rowStanzaList();
-  const mk = () => stanza(({ useState, useEach }) => {
+  const mk = () => stanza(() => {
     const [state] = useState({ items: [{ id: "a", t: "x" }] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx(Row, { t: r.bind.t })) })) };
@@ -994,7 +995,7 @@ test("一覧:同じ行スタンザを複数の一覧で使っても、テンプ�
 });
 
 test("一覧:項目が空なら行は出ず、テンプレートだけが残る", () => {
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state] = useState({ items: [] as { id: string }[] }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx("li", { "data-id": r.bind.id })) })) };
@@ -1005,7 +1006,7 @@ test("一覧:項目が空なら行は出ず、テンプレートだけが残る"
 });
 
 test("renderStanza(mount のテンプレート):条件の中身と一覧の初期の行は書かず、テンプレートだけ書く。folio の置き場所では初期の中身も書く", () => {
-  const S = stanza(({ useState, useEach }) => {
+  const S = stanza(() => {
     const [state] = useState({ items: [{ id: "a", t: "x" }], ok: true }, {});
     const rows = useEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
@@ -1024,7 +1025,7 @@ test("renderStanza(mount のテンプレート):条件の中身と一覧の初�
 
 test("renderStanza(mount のテンプレート):present を付けて置いたスタンザは、初期値が true でもテンプレートだけ書く", () => {
   const Child = plain(jsx("em", { children: "c" }));
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ ok: true }, {});
     return { view: html(jsx("div", { children: jsx(Child, { present: state.bind.ok }) })) };
   });
@@ -1044,7 +1045,7 @@ test("差し込み口の中身に、同じスタンザを children なしで置�
 });
 
 test("イベント名と束縛の属性名:イベントは小文字にして data-on に、束縛の属性名は URL エンコードして data-bind に書く", () => {
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state, actions] = useState({ ok: true, v: "a" }, { go: (s: any) => s });
     return { view: html(jsx("button", { onDblClick: actions.go, onPointerDown: actions.go, "data-a&c:d": state.bind.v })) };
   });
@@ -1054,7 +1055,7 @@ test("イベント名と束縛の属性名:イベントは小文字にして dat
 });
 
 test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き間違い、React の名前、語の切れ目の違う書き方は例外", () => {
-  const withEvent = (name: string) => stanza(({ useState }) => {
+  const withEvent = (name: string) => stanza(() => {
     const [, actions] = useState({}, { go: (s: any) => s });
     return { view: html(jsx("button", { [name]: actions.go })) };
   });
@@ -1081,7 +1082,7 @@ test("attrText:オブジェクトや関数は String() で文字列になる(現
 });
 
 test("束縛した URL 属性の初期値:許可されない URL は属性を書かず、data-bind だけ残す。許可される URL は書く", () => {
-  const link = (url: string) => stanza(({ useState }) => {
+  const link = (url: string) => stanza(() => {
     const [state] = useState({ url }, {});
     return { view: html(jsx("a", { href: state.bind.url })) };
   });
@@ -1101,7 +1102,7 @@ test("Poetic が目印に使う属性(data-on、data-bind、data-stanza、data-k
   for (const name of ["data-on", "data-bind", "data-stanza", "data-key", "data-ref", "data-slot", "data-island", "data-when", "data-each", "DATA-ON"]) {
     assert.throws(() => place(plain(jsx("p", { [name]: "x" }))), /Poetic が内部で使うので書けません/, name);
   }
-  const S = stanza(({ useState }) => {
+  const S = stanza(() => {
     const [state] = useState({ on: true }, {});
     return { view: html(jsx("p", { "data-on": state.bind.on })) };
   });

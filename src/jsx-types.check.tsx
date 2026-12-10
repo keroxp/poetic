@@ -1,8 +1,8 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { html, stanza, type Props } from "./index.ts";
+import { html, stanza, type Props, useState } from "./index.ts";
 
-export const Checked = stanza(({ useState }) => {
+export const Checked = stanza(() => {
   const [state, actions] = useState({ n: 0, on: false }, { go: st => st });
   return {
     view: html(
@@ -53,9 +53,9 @@ export const Checked = stanza(({ useState }) => {
 
 // 束縛の present(…):関数の引数は型から null / undefined を外した束縛
 type Doc = { id: string; title: string };
-const DocView = stanza((_, props: Props<{ doc: Doc }>) => ({ view: html(<h2>{props.bind.doc.bind.title}</h2>) }));
+const DocView = stanza((props: Props<{ doc: Doc }>) => ({ view: html(<h2>{props.bind.doc.bind.title}</h2>) }));
 
-export const Narrowed = stanza(({ useState }) => {
+export const Narrowed = stanza(() => {
   const [state] = useState({ doc: null as Doc | null, maybe: undefined as Doc | undefined }, {});
   return {
     view: html(
