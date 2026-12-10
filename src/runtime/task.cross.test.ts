@@ -3,7 +3,7 @@
 
 import { deferred, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, defineTask } from "../index.ts";
+import { html, type StanzaDefinition, defineTask } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -25,10 +25,10 @@ type TaskView = { get(): { pending: boolean; error: string | null }; run(arg?: u
 function taskStanza(mode: "replace" | "queue") {
   const gates: Array<ReturnType<typeof deferred<string>>> = [];
   const box: { task?: TaskView } = {};
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const task = defineTask(async () => { const g = deferred<string>(); gates.push(g); return g.promise; }, { mode });
     return { view: html(jsx("p", { children: task.bind.pending })), connect: ({ use }) => { box.task = use(task); } };
-  });
+  };
   return { S, gates, box };
 }
 

@@ -3,7 +3,7 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, defineState, defineDerived } from "../index.ts";
+import { html, type StanzaDefinition, defineState, defineDerived } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -47,14 +47,14 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 test("状態が変わった後の use(defineDerived).get() は、購読していなくても今の値を返す", () => {
   let get!: () => { double: number };
   let inc!: () => void;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     const view = defineDerived(state, st => ({ double: st.n * 2 }));
     return {
       view: html(jsx("p", { children: view.bind.double })),
       connect: ({ use }) => { get = () => use(view).get(); inc = () => use(actions).inc(); },
     };
-  });
+  };
   const place = host();
   track(mount(S, place));
   assert.equal(get().double, 2);

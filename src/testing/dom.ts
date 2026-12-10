@@ -6,7 +6,7 @@
  * そのため、テストファイルでは **このファイルを最初に import** する(ES モジュールは import の書いた順に評価される)。
  *
  *     import { click, flush, host, track } from "./testing/dom.ts";   // 最初
- *     import { createRoot, mount, stanza, html } from "./index.ts";    // その後で runtime / render
+ *     import { createRoot, html } from "./index.ts";                    // その後で runtime / render
  *
  * 後ろに回すと、DEV が偽のまま固定され(env.ts は読み込み時に 1 回だけ決める)、開発時の見張りが黙って動かなくなる
  * (document は mount / createRoot の時に初めて参照するので、順序の誤りはエラーにならない)。

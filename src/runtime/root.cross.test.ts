@@ -3,7 +3,7 @@
 
 import { host, live, sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, css, folio, html, stanza, defineState, defineRef, defineStore } from "../index.ts";
+import { createStore, css, type FolioDefinition, html, type StanzaDefinition, defineState, defineRef, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -34,29 +34,30 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
-const Clicker = () => stanza(() => {
+const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
-});
+};
 
 // ---- フォリオが静的な DOM を自分のものとして扱わない ----
 
 // ---- createRoot の巻き戻し ----
 
-const Failing = () => stanza(() => ({ view: html(jsx("p", { class: "failing", children: "x" })), connect: () => { throw new Error("子の connect が失敗"); } }));
+const Failing = () => (): StanzaDefinition => ({ view: html(jsx("p", { class: "failing", children: "x" })), connect: () => { throw new Error("子の connect が失敗"); } });
 const failStore = createStore<{ n: number }, { bump(): void }>("integration-fail");
-const Reader = () => stanza(() => {
+const Reader = () => (): StanzaDefinition => {
   const s = defineStore(failStore);
   return { view: html(jsx("p", { class: "reader", children: s.bind.n })) };
-});
+};
 /** ストアを提供し、子の connect が失敗するフォリオ */
-const failingApp = () => folio(() => {
+const failingApp = () => (): FolioDefinition => {
   const [state, actions] = defineState({ n: 1 }, { bump: st => ({ n: st.n + 1 }) });
   return {
+    kind: "folio",
     view: html(jsx("body", { children: jsx("div", { id: "app", children: [jsx(Failing(), {}), jsx(Reader(), {})] }) })),
     stores: [failStore.from(state, actions)],
   };
-});
+};
 
 // ---- createRoot のストア検査の対象 ----
 
@@ -69,13 +70,16 @@ const failingApp = () => folio(() => {
 test("フォリオの connect は、置いた子(根の直下と、その要素の中)の connect の後に呼ばれる", () => {
   withApp();
   const order: string[] = [];
-  const Child = (name: string) => stanza(() => ({ view: html(jsx("p", { children: name })), connect: () => { order.push(name); } }));
+  const Child = (name: string) => (): StanzaDefinition => ({ view: html(jsx("p", { children: name })), connect: () => { order.push(name); } });
   const Direct = Child("direct");
   const Nested = Child("nested");
-  const App = folio(() => ({
-    view: html(jsx("body", { children: [jsx(Direct, {}), jsx("div", { id: "app", children: jsx(Nested, {}) })] })),
-    connect: () => { order.push("folio"); },
-  }));
+  const App = (): FolioDefinition => {
+    return {
+    kind: "folio",
+      view: html(jsx("body", { children: [jsx(Direct, {}), jsx("div", { id: "app", children: jsx(Nested, {}) })] })),
+      connect: () => { order.push("folio"); },
+    };
+  };
   track(createRoot(App, document.body));
   assert.equal(order.length, 3);
   assert.equal(order.at(-1), "folio");
@@ -85,17 +89,18 @@ test("フォリオの connect は、置いた子(根の直下と、その要素�
 test("フォリオの connect で、use(state) が読め、use(ref) が根の直下の要素の取っ手を返す", () => {
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     const badge = defineRef("span");
     return {
+      kind: "folio",
       view: html(jsx("body", { children: [jsx("span", { ref: badge, class: "badge", children: state.bind.n }), jsx("div", { id: "app", children: jsx("i", {}) })] })),
       connect: ({ use, unsafeElement }) => {
         const raw = unsafeElement(use(badge));
         seen = { n: use(state).get().n, tag: raw.localName, raw };
       },
     };
-  });
+  };
   track(createRoot(App, document.body));
   assert.equal(seen.n, 3);
   assert.equal(seen.tag, "span");
@@ -105,13 +110,14 @@ test("フォリオの connect で、use(state) が読め、use(ref) が根の直
 test("フォリオの use(actions) で状態を変えると、根の直下の束縛が同期で変わる", () => {
   withApp();
   let inc!: () => void;
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
+      kind: "folio",
       view: html(jsx("body", { children: jsx("output", { children: state.bind.n }) })),
       connect: ({ use }) => { inc = () => use(actions).inc(); },
     };
-  });
+  };
   track(createRoot(App, document.body));
   inc();
   inc();
@@ -121,10 +127,13 @@ test("フォリオの use(actions) で状態を変えると、根の直下の束
 test("フォリオの style は @scope で、根(<body>)の data-stanza を起点に包まれる", () => {
   withApp();
   const before = document.adoptedStyleSheets.length;
-  const App = folio(() => ({
-    view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx("i", {}) }) })),
-    style: css`:scope { margin: 0; }`,
-  }));
+  const App = (): FolioDefinition => {
+    return {
+    kind: "folio",
+      view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx("i", {}) }) })),
+      style: css`:scope { margin: 0; }`,
+    };
+  };
   track(createRoot(App, document.body));
   const id = document.body.getAttribute("data-stanza")!;
   const rules = document.adoptedStyleSheets.slice(before).map(sheetText);
@@ -157,14 +166,18 @@ test("createRoot が失敗したら、フォリオが stores で提供したス�
 test("createRoot が失敗しても、直したフォリオでもう一度 createRoot できる", async () => {
   withApp();
   try { createRoot(failingApp(), document.body); } catch { /* 失敗することは前のテストで確かめた */ }
-  const Ok = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Clicker(), {}) }) })) }));
+  const Ok = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Clicker(), {}) }) })) };
+  };
   withApp();
   assert.doesNotThrow(() => track(createRoot(Ok, document.body)));
 });
 
 test("createRoot は、フォリオから辿ったスタンザが defineStore するストアを、フォリオが提供していなければ例外にする", async () => {
   withApp();
-  const App = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Reader(), {}) }) })) }));
+  const App = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Reader(), {}) }) })) };
+  };
   assert.throws(() => createRoot(App, document.body), /ストア integration-fail を使っていますが、フォリオ .* が提供していません/);
 });
 
@@ -175,6 +188,8 @@ test("mount して止めた defineStore のスタンザがあっても、その�
   m.stop();
   off();
   withApp();
-  const Unrelated = folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Clicker(), {}) }) })) }));
+  const Unrelated = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Clicker(), {}) }) })) };
+  };
   assert.doesNotThrow(() => track(createRoot(Unrelated, document.body)));
 });

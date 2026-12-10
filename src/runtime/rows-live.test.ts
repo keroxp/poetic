@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, html, stanza, type ElementHandle, type InputHandle, defineState, defineRef, defineEach } from "../index.ts";
+import { Island, html, type StanzaDefinition, type ElementHandle, type InputHandle, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 /** 一覧:行ごとに <li><input ref=field /><button ref=del /></li>。島の行版は別に作る */
 function listStanza() {
   const probe: { rows?: import("../index.ts").RowsLive; field?: import("../define.ts").RefHandle<"input">; del?: import("../define.ts").RefHandle<"button">; actions?: { set(items: { id: string; label: string }[]): void }; head?: ElementHandle } = {};
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ items: [{ id: "a", label: "A" }, { id: "b", label: "B" }] as { id: string; label: string }[] }, {
       set: (_st, items: { id: string; label: string }[]) => ({ items }),
     });
@@ -38,7 +38,7 @@ function listStanza() {
         probe.head = use(head);
       },
     };
-  });
+  };
   return { S, probe };
 }
 
@@ -53,11 +53,11 @@ function listStanza() {
 /** 行そのものが子のスタンザ(Row)。Row の ref も 0 番で、行の根に付く。親の ref 0 は行の外の <h1> */
 function rowStanzaParent() {
   const probe: { rows?: import("../index.ts").RowsLive; head?: import("../define.ts").RefHandle<"h1">; useHead?: () => ElementHandle } = {};
-  const Row = stanza(() => {
+  const Row = (): StanzaDefinition => {
     const r = defineRef("li");
     return { view: html(jsx("li", { ref: r, children: "行" })) };
-  });
-  const Parent = stanza(() => {
+  };
+  const Parent = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     const h = defineRef("h1");
@@ -66,14 +66,14 @@ function rowStanzaParent() {
       view: html(jsx("div", { children: [jsx("h1", { ref: h, children: "見出し" }), jsx("ul", { children: each.map(() => jsx(Row, {})) })] })),
       connect: ({ use }) => { probe.rows = use(each); probe.useHead = () => use(h); },
     };
-  });
+  };
   return { Parent, probe };
 }
 
 // ---- 取っ手で value を書けない input(RULES.md 8 章) ----
 
 test("一覧の行の中の ref を use(ref) で引くと、use(rows).ref を案内する例外になる", () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, item => item.id);
     const field = defineRef("input");
@@ -81,7 +81,7 @@ test("一覧の行の中の ref を use(ref) で引くと、use(rows).ref を案
       view: html(jsx("ul", { children: rows.map(() => jsx("li", { children: jsx("input", { ref: field }) })) })),
       connect: ({ use }) => { use(field); },
     };
-  });
+  };
   assert.throws(() => mount(S, host()), /ref 0 は一覧の行の中にあります。use\(rows\)\.ref\(key, 0\) で引きます/);
 });
 
@@ -156,10 +156,10 @@ test("use(rows).ref は、別のスタンザの ref を渡すと例外にする"
   const { S, probe } = listStanza();
   track(mount(S, host()));
   let foreign: import("../define.ts").RefHandle<"input"> | undefined;
-  const Other = stanza(() => {
+  const Other = (): StanzaDefinition => {
     foreign = defineRef("input");
     return { view: html(jsx("input", { ref: foreign })) };
-  });
+  };
   track(mount(Other, host()));
   assert.throws(() => probe.rows!.ref("a", foreign!), /別のスタンザの ref です/);
 });
@@ -199,10 +199,10 @@ test("keyOf(event, ref) は、別のスタンザの ref を渡すと例外にす
   const { S, probe } = listStanza();
   const mounted = track(mount(S, host()));
   let foreign: unknown;
-  const Grab = stanza(() => {
+  const Grab = (): StanzaDefinition => {
     foreign = defineRef("button");
     return { view: html(jsx("button", { ref: foreign as never })) };
-  });
+  };
   track(mount(Grab, host()));
   const li = mounted.element.querySelector("li")!;
   const ev = new Event("click", { bubbles: true });
@@ -213,7 +213,7 @@ test("keyOf(event, ref) は、別のスタンザの ref を渡すと例外にす
 test("一覧の行の中の Island は、use(rows).ref(key, island) で生の要素として引ける", () => {
   let rows: import("../index.ts").RowsLive | undefined;
   let body: import("../index.ts").IslandRef | undefined;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }, { id: "b" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     body = defineRef(Island);
@@ -221,7 +221,7 @@ test("一覧の行の中の Island は、use(rows).ref(key, island) で生の要
       view: html(jsx("ul", { children: each.map(() => jsx("li", { children: jsx(Island, { ref: body! }) })) })),
       connect: ({ use }) => { rows = use(each); },
     };
-  });
+  };
   const mounted = track(mount(S, host()));
   const islands = mounted.element.querySelectorAll("li [data-island]");
   const a = rows!.ref("a", body!)!;
@@ -235,7 +235,7 @@ test("一覧の行の中の Island は、use(rows).ref(key, island) で生の要
 test("use(rows).ref(key, ref) は、行の根の要素そのものに付けた ref も引ける", () => {
   let rows: import("../index.ts").RowsLive | undefined;
   let rowRef: import("../define.ts").RefHandle<"li"> | undefined;
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }, { id: "b" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     rowRef = defineRef("li");
@@ -243,7 +243,7 @@ test("use(rows).ref(key, ref) は、行の根の要素そのものに付けた r
       view: html(jsx("ul", { children: each.map(() => jsx("li", { ref: rowRef!, children: "行" })) })),
       connect: ({ use }) => { rows = use(each); },
     };
-  });
+  };
   track(mount(S, host()));
   const a = rows!.ref("a", rowRef!)!;
   const b = rows!.ref("b", rowRef!)!;

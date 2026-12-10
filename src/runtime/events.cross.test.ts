@@ -3,7 +3,7 @@
 
 import { fire, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, stanza, defineState } from "../index.ts";
+import { html, type StanzaDefinition, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)も、その要素の操作で受けられる", () => {
-  const S = stanza(() => {
+  const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ log: "" }, {
       seen: (st, v: { name: string }) => ({ log: st.log + v.name + "," }),
     });
@@ -56,7 +56,7 @@ test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)�
       jsx("details", { class: "tg", onToggle: actions.seen.with({ name: "toggle" }) }),
       jsx("input", { class: "inv", onInvalid: actions.seen.with({ name: "invalid" }) }),
     ] })) };
-  });
+  };
   const place = host();
   track(mount(S, place));
   fire(place.querySelector(".enter")!, "mouseenter", { bubbles: false });

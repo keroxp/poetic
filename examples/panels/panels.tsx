@@ -1,11 +1,11 @@
-import { stanza, html, Slot, css, type Props, defineState, defineEach } from "poetic";
+import { type StanzaDefinition, html, Slot, css, type Props, defineState, defineEach } from "poetic";
 import * as model from "./board.model.ts";
 
 /**
  * 開閉する枠。中身(children)を知らない。開閉の状態だけを持ち、差し込み口の要素(.body)を CSS で隠す。
  * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
  */
-export const Collapsible = stanza((props: Props<{ title: string }>) => {
+export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition => {
   const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   return {
@@ -24,10 +24,10 @@ export const Collapsible = stanza((props: Props<{ title: string }>) => {
       :scope[data-open="false"] .body { display: none; }
     `,
   };
-});
+};
 
 /** 見出しのある枠。状態を持たない */
-export const Card = stanza((props: Props<{ heading: string }>) => {
+export const Card = (props: Props<{ heading: string }>): StanzaDefinition => {
   return {
     view: html(
       <aside class="card">
@@ -40,10 +40,10 @@ export const Card = stanza((props: Props<{ heading: string }>) => {
       h3 { margin: 0 0 6px; font-size: 14px; }
     `,
   };
-});
+};
 
 /** 中身に置く小さなスタンザ。置いたのは Board なので、依存も Board から受け取る */
-export const Counter = stanza((props: Props<{ value: number; reset: () => void }>) => {
+export const Counter = (props: Props<{ value: number; reset: () => void }>): StanzaDefinition => {
   return {
     view: html(
       <div class="counter">
@@ -56,13 +56,13 @@ export const Counter = stanza((props: Props<{ value: number; reset: () => void }
       output { min-width: 3ch; font-variant-numeric: tabular-nums; font-size: 20px; }
     `,
   };
-});
+};
 
 /**
  * 中身の持ち主。枠に children を渡す。中身の束縛・イベント・一覧・置いたスタンザは、すべて Board のもの。
  * Board の CSS は、枠の中にある中身にも効く(枠の要素には効かない)。
  */
-export const Board = stanza(() => {
+export const Board = (): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const notes = defineEach(state, st => st.notes, note => note.id);
 
@@ -109,4 +109,4 @@ export const Board = stanza(() => {
       .tips { color: var(--muted); }
     `,
   };
-});
+};

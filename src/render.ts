@@ -107,7 +107,7 @@ function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
  */
 export function renderFolio(root: FolioComponent, ids?: Map<string, Def>): Rendered {
   const def = defOf(root);
-  if (def.kind !== "folio") throw new Error(`${def.id}: フォリオではありません。folio(…) で定義します`);
+  if (def.kind !== "folio") throw new Error(`${def.id}: フォリオではありません。kind: "folio" を返す関数を渡します`);
   collectDefs(def, ids);
   const ctx = newContext();
   visitDef(def, ctx);

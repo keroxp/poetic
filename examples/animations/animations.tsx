@@ -1,10 +1,10 @@
-import { stanza, html, css, defineState, defineName } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineName } from "poetic";
 
 /**
  * 回るリング。@keyframes と @property は @scope の中に書いても大域になるので、名前は defineName で得る。
  * Pulse も同じラベル "spin" を使うが、返る名前が違うので衝突しない。
  */
-export const Spinner = stanza(() => {
+export const Spinner = (): StanzaDefinition => {
   const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
   const spin = defineName("spin");
   const angle = defineName("angle");
@@ -29,10 +29,10 @@ export const Spinner = stanza(() => {
       :scope[data-running="false"] .ring { animation-play-state: paused; }
     `,
   };
-});
+};
 
 /** 拡大縮小する点。ラベルは Spinner と同じ "spin" だが、別の @keyframes になる */
-export const Pulse = stanza(() => {
+export const Pulse = (): StanzaDefinition => {
   const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
   const spin = defineName("spin");
 
@@ -50,4 +50,4 @@ export const Pulse = stanza(() => {
       :scope[data-running="false"] .dot { animation-play-state: paused; }
     `,
   };
-});
+};

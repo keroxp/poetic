@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { folio, html, Slot, stanza, defineState, defineRef } from "../index.ts";
+import { type FolioDefinition, html, Slot, type StanzaDefinition, defineState, defineRef } from "../index.ts";
 import { createRoot, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -17,21 +17,21 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 /** 枠:自分の ref(frame)を持ち、差し込み口に class=body を付ける */
 function slotPair() {
   const seen: { parent?: Element; frame?: Element; parentBody?: Element } = {};
-  const Frame = stanza(() => {
+  const Frame = (): StanzaDefinition => {
     const root = defineRef("section");
     return {
       view: html(jsx("section", { ref: root, class: "frame", children: [jsx("h2", { children: "枠" }), jsx(Slot, { class: "body" })] })),
       connect: ({ use, unsafeElement }) => { seen.frame = unsafeElement(use(root)); },
     };
-  });
-  const Parent = stanza(() => {
+  };
+  const Parent = (): StanzaDefinition => {
     // 枠の defineRef と同じ番号になる(どちらも 1 つ目)
     const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, class: "inner", children: "中身" }) }) })),
       connect: ({ use, unsafeElement }) => { seen.parent = unsafeElement(use(inner)); },
     };
-  });
+  };
   return { Frame, Parent, seen };
 }
 
@@ -53,10 +53,10 @@ function slotPair() {
 
 // ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
 
-const Clicker = () => stanza(() => {
+const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
-});
+};
 
 // ---- フォリオが静的な DOM を自分のものとして扱わない ----
 
@@ -71,10 +71,10 @@ function staticBody() {
   return { span, button };
 }
 
-const statefulApp = (Child?: ReturnType<typeof Clicker>) => folio(() => {
+const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): FolioDefinition => {
   const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
-  return { view: html(jsx("body", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
-});
+  return { kind: "folio", view: html(jsx("body", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
+};
 
 /** 手書きの静的な要素に書いた書式が、フォリオ自身の要素の書式と同じであること(書式が変わったらここで落ちて分かる) */
 const sameFormat = (own: Element | null, attr: string, written: string) =>
@@ -100,29 +100,31 @@ test("Slot:置いた側は差し込み口の中の ref を use(ref) で引け、
 });
 
 test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(中身は置いた側のもの)", () => {
-  const Frame = stanza(() => {
+  const Frame = (): StanzaDefinition => {
     const mine = defineRef("p");   // 枠の view には p が無い
     return {
       view: html(jsx("section", { children: jsx(Slot, {}) })),
       connect: ({ use }) => { use(mine); },
     };
-  });
-  const Parent = stanza(() => {
+  };
+  const Parent = (): StanzaDefinition => {
     const inner = defineRef("p");
     return { view: html(jsx("div", { children: jsx(Frame, { children: jsx("p", { ref: inner }) }) })) };
-  });
+  };
   assert.throws(() => mount(Parent, host()), /ref .* の要素が見つかりません/);
 });
 
 test("Slot:置いた側の connect が差し込み口の中身を書くと、見張りはその違反を置いた側のスタンザに数える", async () => {
-  const Frame = stanza(() => ({ view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) }));
-  const Parent = stanza(() => {
+  const Frame = (): StanzaDefinition => {
+    return { view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) };
+  };
+  const Parent = (): StanzaDefinition => {
     const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, children: "中身" }) }) })),
       connect: ({ use, unsafeElement }) => { unsafeElement(use(inner)).setAttribute("data-rogue", "1"); },
     };
-  });
+  };
   const errors = captureErrors();
   const m = track(mount(Parent, host()));
   await flush();
@@ -175,13 +177,14 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
 test("フォリオの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const badge = defineRef("span");
     return {
+      kind: "folio",
       view: html(jsx("body", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),
       connect: ({ use, unsafeElement }) => { get = () => unsafeElement(use(badge)); },
     };
-  });
+  };
   track(createRoot(App, document.body));
   const own = document.querySelector(".own-badge")!;
   assert.equal(get(), own);

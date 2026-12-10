@@ -1,6 +1,6 @@
 // フォリオの handle.mount:既存の DOM の要素の中に、スタンザを 1 つ置く。
 
-import { type Def, type LiveValue, type StanzaComponent, collectDefs, defOf, isLive } from "../define.ts";
+import { type Def, type LiveValue, type StanzaComponent, type StanzaProps, collectDefs, defOf, ensureDefined, isLive } from "../define.ts";
 import { renderStanza, toDOM } from "../render.ts";
 import { type Instance, app, defs } from "./context.ts";
 import { listenAt, listenFor } from "./events.ts";
@@ -37,10 +37,10 @@ const mountTemplates = new Map<Def, DocumentFragment>();
  * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
  * フォリオが止まったら一緒に止まる
  */
-export function place<N>(stanza: StanzaComponent<any, N>, element: Element, options: MountOptions<N>, folio: AbortSignal): Mounted {
+export function place<S extends StanzaComponent>(stanza: S, element: Element, options: MountOptions<StanzaProps<S>>, folio: AbortSignal): Mounted {
   const def = defOf(stanza, false);
-  if (def.kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
   checkPlacement(def, element);
+  if (ensureDefined(def).kind !== "stanza") throw new Error("mount できるのはスタンザです(フォリオは createRoot に渡します)");
   ensureWatch();
   collectDefs(def, defs);
   let template = mountTemplates.get(def);

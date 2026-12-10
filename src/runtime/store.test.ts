@@ -6,7 +6,7 @@
 
 import { assertDev, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, folio, html, stanza, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
+import { createStore, type FolioDefinition, html, type StanzaDefinition, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
 import { createRoot, mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { type PropsHandle } from "../define.ts";
@@ -18,7 +18,7 @@ const counterStore = createStore<CounterState, { bump(): void; add(id: string): 
 type CounterApi = { get(): CounterState; subscribe(l: (v: CounterState) => void, o?: { signal?: AbortSignal }): () => void; actions: { bump(): void; add(id: string): void } };
 
 /** 読む側:数、一覧、派生、操作を defineStore から書く */
-const Show = stanza(() => {
+const Show = (): StanzaDefinition => {
   const c = defineStore(counterStore);
   const rows = defineEach(c, st => st.items, item => item.id);
   const view = defineDerived(c, st => ({ label: `n=${st.n}`, count: st.items.length }));
@@ -29,12 +29,12 @@ const Show = stanza(() => {
     jsx("button", { onClick: c.actions.bump, children: "bump" }),
     jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.text })) }),
   ] })) };
-});
+};
 
 const texts = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)].map(el => el.textContent);
 const initial = (): CounterState => ({ n: 5, items: [] });
 
-const noStore = () => folio(() => ({ view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })) }));
+const noStore = () => (): FolioDefinition => ({ kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })) });
 const withApp = () => document.body.replaceChildren();
 
 // ---- createRoot(最初に置く:ここで落ちた後も、以降のフォリオが counterStore を提供すれば createRoot は通る) ----
@@ -45,10 +45,11 @@ const withApp = () => document.body.replaceChildren();
 
 /** 外の値を counterStore として提供し、#app に Show を置くフォリオ */
 const liveApp = (state: ReturnType<typeof live<CounterState>>, actions: { bump(): void; add(id: string): void }) =>
-  folio(() => ({
+  (): FolioDefinition => ({
+    kind: "folio",
     view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })),
     stores: [counterStore.from(state, actions)],
-  }));
+  });
 
 // ---- 外の値のストア(testing/mount.ts の provide:view のないフォリオの stores に store.from(LiveValue, 関数) を書く) ----
 
@@ -56,13 +57,13 @@ const liveApp = (state: ReturnType<typeof live<CounterState>>, actions: { bump()
 
 // ---- フォリオの stores ----
 
-const Provider = (bodyChildren: () => ReturnType<typeof jsx>[], init: CounterState = initial()) => folio(() => {
+const Provider = (bodyChildren: () => ReturnType<typeof jsx>[], init: CounterState = initial()) => (): FolioDefinition => {
   const [state, actions] = defineState(init, {
     bump: st => ({ ...st, n: st.n + 1 }),
     add: (st, id: string) => ({ ...st, items: [...st.items, { id: id + "+", text: id + "+" }] }),
   });
-  return { view: html(jsx("body", { children: bodyChildren() })), stores: [counterStore.from(state, actions)] };
-});
+  return { kind: "folio", view: html(jsx("body", { children: bodyChildren() })), stores: [counterStore.from(state, actions)] };
+};
 
 /** subscribe の購読数を数えられる LiveValue */
 const counted = <T,>(initialValue: T) => {
@@ -89,10 +90,10 @@ test("フォリオが defineStore されるストアを提供していないと�
 
 test("createRoot が提供不足で落ちても、提供するフォリオなら続けて createRoot できる", () => {
   withApp();
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state, actions] = defineState(initial(), { bump: st => ({ ...st, n: st.n + 1 }), add: (st, id: string) => ({ ...st, items: [...st.items, { id: id + "+", text: id + "+" }] }) });
-    return { view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
-  });
+    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })), stores: [counterStore.from(state, actions)] };
+  };
   const root = track(createRoot(App, document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "5");
   root.stop();
@@ -106,32 +107,34 @@ test("createStore は英数字とハイフン以外の名前を例外にする",
 });
 
 test("defineStore に createStore の契約以外を渡すと例外になる", () => {
-  const Bad = stanza(() => {
+  const Bad = (): StanzaDefinition => {
     defineStore({} as never);
     return { view: html(jsx("div", {})) };
-  });
+  };
   assert.throws(() => mount(Bad, host()), /createStore/);
 });
 
 test("同じストアを 1 つのスタンザで 2 回 defineStore すると例外になる", () => {
-  const Twice = stanza(() => {
+  const Twice = (): StanzaDefinition => {
     defineStore(counterStore);
     defineStore(counterStore);
     return { view: html(jsx("div", {})) };
-  });
+  };
   assert.throws(() => mount(Twice, host()), /2 回 defineStore/);
 });
 
 test("フォリオの stores に同じストアを 2 回書くと例外になる", () => {
-  const Dup = folio(() => {
+  const Dup = (): FolioDefinition => {
     const [state, actions] = defineState(initial(), { bump: st => st, add: (st, _id: string) => st });
-    return { view: html(jsx("body", {})), stores: [counterStore.from(state, actions), counterStore.from(state, actions)] };
-  });
+    return { kind: "folio", view: html(jsx("body", {})), stores: [counterStore.from(state, actions), counterStore.from(state, actions)] };
+  };
   assert.throws(() => createRoot(Dup, document.body), /2 回書いています/);
 });
 
 test("stores に store.from(…) 以外を並べると例外になる", () => {
-  const Bad = folio(() => ({ view: html(jsx("body", {})), stores: [{} as never] }));
+  const Bad = (): FolioDefinition => {
+    return { kind: "folio", view: html(jsx("body", {})), stores: [{} as never] };
+  };
   assert.throws(() => createRoot(Bad, document.body), /store\.from|from\(state, actions\)/);
 });
 
@@ -165,10 +168,13 @@ test("store.from(LiveValue):フォリオを stop すると提供が終わり、�
   const state = live(initial());
   let offs = 0;
   const counted = { get: () => state.get(), subscribe: (l: (v: CounterState) => void, o?: { signal?: AbortSignal }) => { const off = state.subscribe(l, o); return () => { offs++; off(); }; } };
-  const App = folio(() => ({
-    view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })),
-    stores: [counterStore.from(counted, { bump() {}, add() {} })],
-  }));
+  const App = (): FolioDefinition => {
+    return {
+    kind: "folio",
+      view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Show, {}) }) })),
+      stores: [counterStore.from(counted, { bump() {}, add() {} })],
+    };
+  };
   const root = createRoot(App, document.body);
   assert.equal(offs, 0);
   root.stop();
@@ -275,7 +281,7 @@ test("connect の use(store) は get / subscribe / actions を持ち、通知を
   track(provide(counterStore, state, { bump: () => { calls.push("bump"); state.set({ ...state.get(), n: state.get().n + 1 }); }, add: (id: string) => { calls.push(`add:${id}`); } }));
   const seen: number[] = [];
   let api!: CounterApi;
-  const Probe = stanza(() => {
+  const Probe = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     return {
       view: html(jsx("div", {})),
@@ -286,7 +292,7 @@ test("connect の use(store) は get / subscribe / actions を持ち、通知を
         s.subscribe(v => seen.push(v.n), { signal });
       },
     };
-  });
+  };
   track(mount(Probe, host()));
   assert.equal(api.get().n, 5);
   api.actions.bump();
@@ -299,10 +305,10 @@ test("connect の use(store) の購読は、スタンザを止めた後は通知
   const state = live(initial());
   track(provide(counterStore, state, { bump() {}, add() {} }));
   const seen: number[] = [];
-  const Probe = stanza(() => {
+  const Probe = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     return { view: html(jsx("div", {})), connect: ({ use, signal }) => { use(c).subscribe(v => seen.push(v.n), { signal }); } };
-  });
+  };
   const m = mount(Probe, host());
   state.set({ n: 6, items: [] });
   m.stop();
@@ -312,10 +318,10 @@ test("connect の use(store) の購読は、スタンザを止めた後は通知
 
 test("フォリオの stores:アクションで状態が変わり、defineStore した全スタンザが描き直される", () => {
   withApp();
-  const Other = stanza(() => {
+  const Other = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     return { view: html(jsx("p", { children: c.bind.n })) };
-  });
+  };
   const App = Provider(() => [jsx("div", { id: "app", children: [jsx(Show, {}), jsx(Other, {})] })]);
   track(createRoot(App, document.body));
   const root = document.querySelector("#app")!;
@@ -329,11 +335,11 @@ test("フォリオの stores:アクションで状態が変わり、defineStore 
 
 test("フォリオの stores:ストアのアクションに行の値を渡して呼ぶと、一覧が増える", () => {
   withApp();
-  const Rows = stanza(() => {
+  const Rows = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     const rows = defineEach(c, st => st.items, item => item.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { onClick: c.actions.add.with(row.bind.id), children: row.bind.text })) })) };
-  });
+  };
   const App = Provider(() => [jsx("div", { id: "app", children: [jsx(Show, {}), jsx(Rows, {})] })], { n: 0, items: [{ id: "a", text: "a" }] });
   track(createRoot(App, document.body));
   const root = document.querySelector("#app")!;
@@ -344,11 +350,13 @@ test("フォリオの stores:ストアのアクションに行の値を渡して
 
 test("フォリオの stores:props で子に渡したストアのアクションが、子のイベントから呼ばれる", () => {
   withApp();
-  const Btn = stanza((props: PropsHandle<{ go: () => void }>) => ({ view: html(jsx("button", { "data-go": "", onClick: props.go })) }));
-  const Middle = stanza(() => {
+  const Btn = (props: PropsHandle<{ go: () => void }>): StanzaDefinition => {
+    return { view: html(jsx("button", { "data-go": "", onClick: props.go })) };
+  };
+  const Middle = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     return { view: html(jsx("div", { children: [jsx(Show, {}), jsx(Btn, { go: c.actions.bump })] })) };
-  });
+  };
   const App = Provider(() => [jsx("div", { id: "app", children: jsx(Middle, {}) })]);
   track(createRoot(App, document.body));
   click(document.querySelector("#app [data-go]")!);
@@ -357,14 +365,14 @@ test("フォリオの stores:props で子に渡したストアのアクション
 
 test("フォリオの stores:ストアの値を束縛で props に渡し、子が defineEach(props) で一覧にしても、createRoot で描ける", () => {
   withApp();
-  const Rows = stanza((props: PropsHandle<{ items: Item[]; title: string }>) => {
+  const Rows = (props: PropsHandle<{ items: Item[]; title: string }>): StanzaDefinition => {
     const rows = defineEach(props, p => p.items, item => item.id);
     return { view: html(jsx("ul", { "data-title": props.bind.title, children: rows.map(row => jsx("li", { children: row.bind.text })) })) };
-  });
-  const Middle = stanza(() => {
+  };
+  const Middle = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     return { view: html(jsx("div", { children: [jsx(Show, {}), jsx(Rows, { items: c.bind.items, title: "fixed" })] })) };
-  });
+  };
   const App = Provider(() => [jsx("div", { id: "app", children: jsx(Middle, {}) })], { n: 0, items: [{ id: "a", text: "A" }] });
   track(createRoot(App, document.body));
   const ul = document.querySelector("#app ul[data-title]")!;
@@ -446,7 +454,9 @@ test("ストアが変わっても、defineStore していない親(フォリオ)
 test("ストアが変わっても、defineStore していない兄弟のスタンザは描き直されない", async () => {
   const state = live(initial());
   track(provide(counterStore, state, { bump() {}, add() {} }));
-  const Quiet = stanza(() => ({ view: html(jsx("div", { children: jsx("span", { children: "quiet" }) })) }));
+  const Quiet = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: jsx("span", { children: "quiet" }) })) };
+  };
   const a = host();
   const b = host();
   track(mount(Show, a));
@@ -494,7 +504,7 @@ test("defineStore の束縛は、属性・present・not・with の引数でも�
   const state = live<CounterState>({ n: 1, items: [] });
   const seen: string[] = [];
   track(provide(counterStore, state, { bump() {}, add: (id: string) => { seen.push(id); } }));
-  const Multi = stanza(() => {
+  const Multi = (): StanzaDefinition => {
     const c = defineStore(counterStore);
     const d = defineDerived(c, st => ({ id: String(st.n) }));
     return { view: html(jsx("div", { children: [
@@ -503,7 +513,7 @@ test("defineStore の束縛は、属性・present・not・with の引数でも�
       jsx("u", { present: c.bind.n.is(2).not(), children: "not-two" }),
       jsx("button", { onClick: c.actions.add.with(d.bind.id), children: "go" }),
     ] })) };
-  });
+  };
   const place = host();
   track(mount(Multi, place));
   assert.equal(place.querySelector("p")?.getAttribute("data-attr"), "1");
@@ -519,11 +529,11 @@ test("defineStore の束縛は、属性・present・not・with の引数でも�
 
 test("フォリオ自身が defineStore しても、自分の stores を読める", () => {
   withApp();
-  const App = folio(() => {
+  const App = (): FolioDefinition => {
     const [state, actions] = defineState(initial(), { bump: st => ({ ...st, n: st.n + 1 }), add: (st, _id: string) => st });
     const c = defineStore(counterStore);
-    return { view: html(jsx("body", { children: jsx("output", { "data-self": "", children: c.bind.n }) })), stores: [counterStore.from(state, actions)] };
-  });
+    return { kind: "folio", view: html(jsx("body", { children: jsx("output", { "data-self": "", children: c.bind.n }) })), stores: [counterStore.from(state, actions)] };
+  };
   track(createRoot(App, document.body));
   assert.equal(document.querySelector("[data-self]")?.textContent, "5");
 });

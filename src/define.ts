@@ -1,4 +1,4 @@
-// スタンザとページの定義。定義関数はモジュールを読み込んだときに 1 回だけ動き、
+// スタンザとフォリオの定義。定義関数は初めて使われるときに 1 回だけ動き、
 // ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime/ が作る。
 
 import { ChannelWrite, type ChannelValue, type Shape } from "./channel.ts";
@@ -7,7 +7,6 @@ import type { JSX } from "./jsx-runtime.ts";
 /** 実体の型を運ぶための印。実行時には存在しない。 */
 declare const LIVE: unique symbol;
 type Live<L> = { readonly [LIVE]?: L };
-export const DEF = Symbol("poetic.stanza.def");
 
 // ---- 宣言の顔(マークアップに書ける値) ----
 
@@ -532,11 +531,8 @@ export type EachHandle<I> = Live<RowsLive> & {
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
  * - 文字列・数値・真偽値 → そのままか、親の束縛(子は props.bind.x で読み、親の描き直しで変わる)
  */
-type NeedsProps<N> = { [K in keyof N]: SourceOf<N[K]> };
-/** 関数内で使うハンドルを、JSX の配置で渡す属性の型に戻す。 */
-export type PlacementProps<P> = P extends { readonly kind: "needs" } & Live<infer N>
-  ? NeedsProps<N> & { children?: JSX.Element; present?: Binding<boolean> | boolean }
-  : never;
+export type PlacementProps<N> = [N] extends [never] ? never
+  : { [K in keyof N]: SourceOf<N[K]> } & { children?: JSX.Element; present?: Binding<boolean> | boolean };
 type SourceOf<T> =
   [T] extends [(...args: infer P) => unknown] ? ActionRef<P>
   : [T] extends [StateView<infer S extends object>] ? StateHandle<S>
@@ -672,18 +668,20 @@ export interface StanzaDefinition {
   /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
   connect?: (tools: ConnectTools) => void;
   /**
-   * フォリオ(`folio(…)`)だけの欄。スタンザに書くと型エラーにする
+   * フォリオだけの欄。スタンザに書くと型エラーにする
    * (返したオブジェクトの余分な欄は TypeScript が検査しないので、never で塞ぐ)
    */
+  kind?: never;
   channels?: never;
   stores?: never;
 }
 
 /**
- * フォリオの定義関数が返すもの(`folio(…)`)。view の根は既存の <html> か <body> で、
+ * フォリオの定義関数が返すもの。view の根は既存の <html> か <body> で、
  * スタンザの欄に加えて、文書全体に効く欄を書ける。
  */
-export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "stores" | "view"> {
+export interface FolioDefinition extends Omit<StanzaDefinition, "kind" | "channels" | "stores" | "view"> {
+  kind: "folio";
   /**
    * 引き継ぐ根(<html> / <body>)と、そこに足す中身:`view: html(<body><Sidebar /></body>)`。createRoot(App, document.body) で起動する。
    * 書かなければ、根を持たない「置き場所だけのフォリオ」になり、createRoot(App) で起動して handle.mount で置く
@@ -695,16 +693,20 @@ export interface FolioDefinition extends Omit<StanzaDefinition, "channels" | "st
   stores?: readonly StoreProvide[];
 }
 
-/** 置き場所の JSX に書けるスタンザ。`stanza(…)` が返す。N は受け取る props の型(mount の型に使う) */
-export type StanzaComponent<P, N = unknown> = ((props: P) => never) & { readonly [DEF]: Def; readonly __needs?: N };
+/** JSX や mount で置けるスタンザの定義関数。 */
+export type StanzaComponent<P = never> = (props: P) => StanzaDefinition;
+
+/** 定義関数の引数から、置き場所が渡す props の元の型を取り出す。 */
+export type StanzaProps<S extends StanzaComponent> =
+  Parameters<S> extends [] ? {} :
+  Parameters<S>[0] extends { readonly kind: "needs" } & Live<infer P> ? P : never;
+
+/** フォリオの定義関数。createRoot に渡す。 */
+export type FolioComponent = () => FolioDefinition;
 
 /** フォリオの根に書けるタグ。既存の要素を引き継ぎ、作らない */
 export const ROOT_TAGS = ["html", "body"] as const;
 export type RootTag = typeof ROOT_TAGS[number];
-
-declare const FOLIO: unique symbol;
-/** フォリオ。`folio(…)` が返し、createRoot だけが受け取る。関数ではないので JSX に置けない(型エラー) */
-export type FolioComponent = { readonly [DEF]: Def; readonly [FOLIO]: true };
 
 // ---- 定義の中身(内部) ----
 
@@ -734,8 +736,8 @@ export type Source = number | "needs" | `s${number}`;
 export interface Def {
   /** 文書の中での ID。createRoot と mount で、出会った順に振る(collectDefs) */
   id: string;
-  /** root:folio(…) で定義したフォリオ(createRoot に渡す) */
-  readonly kind: "stanza" | "folio";
+  /** 定義関数の評価結果で決まる。 */
+  kind: "stanza" | "folio";
   states: { initial: object }[];
   actions: { state: number; fns: Record<string, (state: any, ...args: any[]) => any> }[];
   refs: Record<string, string>;
@@ -761,6 +763,7 @@ export interface Def {
 }
 
 /** 定義関数を、初めて使われるときに動かす(スタンザが自分自身を html に置けるように)。 */
+const definitions = new WeakMap<Function, Def>();
 const pending = new WeakMap<Def, () => void>();
 
 export function ensureDefined(def: Def): Def {
@@ -809,8 +812,12 @@ function walkPlacements(child: unknown, visit: (def: Def) => void): void {
   if (!child || typeof child !== "object") return;
   if (Array.isArray(child)) { for (const c of child) walkPlacements(c, visit); return; }
   const node = child as { kind?: string; children?: unknown; stanza?: unknown; row?: unknown; child?: unknown };
-  if (node.kind === "place") { visit(defOf(node.stanza, false)); walkPlacements(node.children, visit); }
-  else if (node.kind === "element") walkPlacements(node.children, visit);
+  if (node.kind === "place") {
+    const def = defOf(node.stanza);
+    if (def.kind !== "stanza") throw new Error("フォリオは JSX に置けません。createRoot に渡します");
+    visit(def);
+    walkPlacements(node.children, visit);
+  } else if (node.kind === "element") walkPlacements(node.children, visit);
   else if (node.kind === "each") walkPlacements(node.row, visit);
   else if (node.kind === "when") walkPlacements(node.child, visit);
 }
@@ -849,7 +856,7 @@ const defining: StanzaTools[] = [];
 
 function toolsFor(name: keyof StanzaTools): StanzaTools {
   const tools = defining.at(-1);
-  if (!tools) throw new Error(`${name} は定義関数の中で、同期的に呼びます(stanza(() => { const … = ${name}(…); return { view }; }))。connect の中やモジュールの最上位、定義関数が return した後には呼べません`);
+  if (!tools) throw new Error(`${name} は定義関数の中で、同期的に呼びます(const Example = () => { const … = ${name}(…); return { view }; };)。connect の中やモジュールの最上位、定義関数が return した後には呼べません`);
   return tools;
 }
 
@@ -984,16 +991,21 @@ function createTools(def: Def) {
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
-const FOLIO_KEYS = [...STANZA_KEYS, "channels", "stores"];
+const FOLIO_KEYS = [...STANZA_KEYS, "channels", "stores", "kind"];
 
 /** 定義関数が返したものを確かめて、定義に写す。 */
 function applyDefinition(def: Def, value: unknown): void {
   if (!value || typeof value !== "object") throw new TypeError(`${def.id}: 定義関数は { view, style, connect } を返します`);
   const record = value as Partial<FolioDefinition>;
+  if (record.kind === "folio") {
+    if (def.needs) throw new TypeError("フォリオの定義関数は引数を受け取りません");
+    def.kind = "folio";
+    def.id = "folio";
+  }
   const allowed = def.kind === "folio" ? FOLIO_KEYS : STANZA_KEYS;
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) {
-      const hint = def.kind === "stanza" && FOLIO_KEYS.includes(key) ? `。${key} はフォリオ(folio(…))だけが書けます` : "";
+      const hint = def.kind === "stanza" && FOLIO_KEYS.includes(key) ? `。${key} はフォリオだけが書けます` : "";
       throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})${hint}`);
     }
   }
@@ -1013,8 +1025,8 @@ function applyDefinition(def: Def, value: unknown): void {
   const nodes = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const top = nodes.length === 1 ? nodes[0] as { kind?: unknown; tag?: unknown; props?: Record<string, unknown>; children?: unknown[] } : undefined;
   const isRootTag = top?.kind === "element" && (ROOT_TAGS as readonly unknown[]).includes(top.tag);
-  if (def.kind === "stanza" && isRootTag) throw new Error(`${def.id}: 根が <${top!.tag}> のスタンザは folio(…) で定義します(createRoot に渡す)`);
-  if (def.kind === "folio" && !isRootTag) throw new Error(`${def.id}: folio(…) の view は、根を <html> か <body> 1 つにします(既存の要素を引き継ぐ)`);
+  if (def.kind === "stanza" && isRootTag) throw new Error(`${def.id}: 根が <${top!.tag}> のスタンザは kind: "folio" を返すフォリオにします(createRoot に渡す)`);
+  if (def.kind === "folio" && !isRootTag) throw new Error(`${def.id}: フォリオの view は、根を <html> か <body> 1 つにします(既存の要素を引き継ぐ)`);
   if (def.kind === "folio") {
     if (Object.keys(top!.props ?? {}).length) throw new Error(`${def.id}: フォリオの <${top!.tag}> には属性を書けません(既存の要素を引き継ぐだけで、書き換えない)`);
   }
@@ -1066,66 +1078,20 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
   return info as never;
 }
 
-function define(kind: Def["kind"], run: (def: Def) => void): Def {
-  const def: Def = {
-    id: kind, kind, states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
-  };
-  // 定義関数は、初めて使われるときに 1 回だけ動く。そのため view の中で、後ろで定義したスタンザや自分自身を置ける
-  pending.set(def, () => {
-    run(def);
-  });
-  return def;
-}
-
-/**
- * スタンザを定義する。定義関数は(受け取るなら)props を引数に取り、中で道具(defineState など)を呼び、{ view, style, connect } を返す。
- *
- * ```tsx
- * export const Title = stanza((props: Props<{ text: string }>) => {
- *   const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
- *   return {
- *     view: html(<h1 onClick={actions.toggle}>{props.bind.text}</h1>),
- *     style: css`:scope { margin: 0; }`,
- *   };
- * });
- * ```
- */
-export function stanza<P = {}>(setup: (props: PropsHandle<P>) => StanzaDefinition): StanzaComponent<PlacementProps<PropsHandle<P>>, P> {
-  if (typeof setup !== "function") throw new TypeError("stanza には定義関数を渡します: stanza(() => ({ view: html(…) }))");
-  const def = define("stanza", def => {
-    // props を受け取る定義関数だけ、置き場所から依存を受け取る(def.needs)
-    const props = (setup.length > 0 ? createProps(def) : undefined) as PropsHandle<P>;
-    applyDefinition(def, withTools(def, () => setup(props)));
-  });
-  const component = (_props: unknown): never => { throw new Error("スタンザは view の JSX に <X /> と置きます"); };
-  Object.defineProperty(component, DEF, { value: def });
-  return component as StanzaComponent<PlacementProps<PropsHandle<P>>, P>;
-}
-
-/**
- * フォリオを定義する。view の根は既存の <html> か <body>(作らずに引き継ぐ)で、
- * 直下の子は根の末尾に足す。離れた場所には createRoot の戻り値の mount で置く。スタンザの欄に加えて channels と stores を書ける。
- *
- * ```tsx
- * export const App = folio(() => {
- *   const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
- *   return {
- *     view: html(<body><Sidebar open={state.bind.open} toggle={actions.toggle} /></body>),
- *     channels: [layout.from(state, st => ({ open: st.open }))],
- *   };
- * });
- * createRoot(App, document.body);
- * ```
- */
-export function folio(setup: () => FolioDefinition): FolioComponent {
-  if (typeof setup !== "function") throw new TypeError("folio には定義関数を渡します: folio(() => ({ view: html(<body>…</body>) }))");
-  if (setup.length > 0) throw new TypeError("folio の定義関数は引数を受け取りません(props はない。道具は poetic から import します)");
-  const def = define("folio", def => applyDefinition(def, withTools(def, setup)));
-  return { [DEF]: def } as FolioComponent;
-}
-
+/** 定義を関数ごとに 1 つ作り、初めて必要になったときに評価する。 */
 export function defOf(value: unknown, run = true): Def {
-  const def = (value as { [DEF]?: Def } | null)?.[DEF];
-  if (!def) throw new TypeError("スタンザではありません");
+  if (typeof value !== "function") throw new TypeError("スタンザかフォリオの定義関数を渡します");
+  let def = definitions.get(value);
+  if (!def) {
+    const created: Def = {
+      id: "stanza", kind: "stanza", states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
+    };
+    definitions.set(value, created);
+    pending.set(created, () => {
+      const props = value.length > 0 ? createProps(created) : undefined;
+      applyDefinition(created, withTools(created, () => value(props)));
+    });
+    def = created;
+  }
   return run ? ensureDefined(def) : def;
 }

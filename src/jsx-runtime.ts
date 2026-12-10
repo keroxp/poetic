@@ -2,7 +2,7 @@
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
 import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS } from "./dom-names.ts";
-import { Binding, Island, Slot, type ActionRef, type Def, type DEF, type RefMarker, type StanzaComponent } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type PlacementProps, type RefMarker, type StanzaComponent, type StanzaProps } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -17,7 +17,7 @@ export interface ElementNode {
 
 export interface PlaceNode {
   readonly kind: "place";
-  readonly stanza: { readonly [DEF]: Def };
+  readonly stanza: StanzaComponent;
   /** 子の props に渡す値 */
   readonly props: Record<string, unknown>;
   /** `<X present={束縛} />` の条件。true の間だけ DOM ごと置く */
@@ -87,7 +87,7 @@ export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown
   }
   if (typeof type === "function") {
     if ("ref" in rest) throw new Error("スタンザには ref を付けられません。ref は要素または Island に付けます");
-    return applyPresent({ kind: "place", stanza: type as typeof type & PlaceNode["stanza"], props: rest, children: flatten(children) }, present);
+    return applyPresent({ kind: "place", stanza: type as StanzaComponent, props: rest, children: flatten(children) }, present);
   }
   throw new TypeError(`JSX に使えない要素です: ${String(type)}`);
 }
@@ -139,7 +139,10 @@ type KnownElements = { [K in keyof HTMLElementTagNameMap]: HtmlAttributes<K> };
 
 export declare namespace JSX {
   type Element = Child;
-  type ElementType = string | typeof Island | typeof Slot | StanzaComponent<any>;
+  type ElementType = string | typeof Island | typeof Slot | StanzaComponent;
+  type LibraryManagedAttributes<C, P> = C extends typeof Island | typeof Slot ? P
+    : C extends StanzaComponent ? PlacementProps<StanzaProps<C>>
+    : P;
   interface IntrinsicElements extends KnownElements {
     [tag: string]: OtherAttributes;
   }

@@ -4,7 +4,7 @@
 
 import { assertDev, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, html, stanza, type LiveValue, type Props, defineStore } from "../index.ts";
+import { createStore, html, type StanzaDefinition, type LiveValue, type Props, defineStore } from "../index.ts";
 import { mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -57,7 +57,9 @@ function silent<T>(initial: T) {
   };
 }
 
-const Title = stanza((props: Props<{ text: string }>) => ({ view: html(jsx("h1", { children: props.bind.text })) }));
+const Title = (props: Props<{ text: string }>): StanzaDefinition => {
+  return { view: html(jsx("h1", { children: props.bind.text })) };
+};
 const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 
 // ---- mount の props(LiveValue) ----
@@ -65,10 +67,10 @@ const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 // ---- provide(外の get / subscribe) ----
 
 const extStore = createStore<{ n: number }, { bump(): void }>("unsubscribe-ext");
-const Reader = stanza(() => {
+const Reader = (): StanzaDefinition => {
   const s = defineStore(extStore);
   return { view: html(jsx("output", { children: s.bind.n })) };
-});
+};
 
 test("LiveValue:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で描き直さない", () => {
   const v = leaky("a");
@@ -150,10 +152,10 @@ test("外の値のストア(provide):connect の use(store).subscribe も、sign
   track(provide(extStore, state, { bump() {} }));
   const seen: number[] = [];
   let returned: unknown;
-  const Probe = stanza(() => {
+  const Probe = (): StanzaDefinition => {
     const s = defineStore(extStore);
     return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(v => seen.push(v.n), { signal }); } };
-  });
+  };
   const m = mount(Probe, host());
   assert.equal(typeof returned, "function");
   assert.equal(state.listeners.size, 2);   // 描き直し用と、connect の購読
@@ -171,10 +173,10 @@ test("外の値のストア(provide):subscribe が何も返さないアダプタ
   const state = silent({ n: 1 });
   track(provide(extStore, state, { bump() {} }));
   let returned: unknown;
-  const Probe = stanza(() => {
+  const Probe = (): StanzaDefinition => {
     const s = defineStore(extStore);
     return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(() => {}, { signal }); } };
-  });
+  };
   track(mount(Probe, host()));
   assert.equal(typeof returned, "function");
   assert.doesNotThrow(() => (returned as () => void)());

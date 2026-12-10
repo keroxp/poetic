@@ -3,7 +3,7 @@
 
 import { host, sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { css, html, Slot, stanza } from "../index.ts";
+import { css, html, Slot, type StanzaDefinition } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -43,12 +43,18 @@ import assert from "node:assert/strict";
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("同じ定義の CSS は、別の経路で mount し直しても同じシートのまま(増えず、書き換わらない)", () => {
-  const Frame = stanza(() => ({ view: html(jsx("section", { children: jsx(Slot, {}) })) }));
-  const Owner = stanza(() => ({
-    view: html(jsx("div", { children: jsx(Frame, { children: jsx("i", { class: "slotted" }) }) })),
-    style: css`i { color: blue; }`,
-  }));
-  const Outer = stanza(() => ({ view: html(jsx("main", { children: jsx(Owner, {}) })) }));
+  const Frame = (): StanzaDefinition => {
+    return { view: html(jsx("section", { children: jsx(Slot, {}) })) };
+  };
+  const Owner = (): StanzaDefinition => {
+    return {
+      view: html(jsx("div", { children: jsx(Frame, { children: jsx("i", { class: "slotted" }) }) })),
+      style: css`i { color: blue; }`,
+    };
+  };
+  const Outer = (): StanzaDefinition => {
+    return { view: html(jsx("main", { children: jsx(Owner, {}) })) };
+  };
   const before = document.adoptedStyleSheets.length;
   track(mount(Outer, host()));
   assert.equal(document.adoptedStyleSheets.length, before + 1);

@@ -15,9 +15,9 @@
 
 import { track } from "./dom.ts";
 import { afterEach } from "node:test";
-import { createRoot as startRoot, folio, type FolioComponent, type LiveValue, type Mounted, type RootHandle, type StanzaComponent } from "../index.ts";
+import { createRoot as startRoot, type FolioDefinition, type FolioComponent, type LiveValue, type Mounted, type RootHandle, type StanzaComponent } from "../index.ts";
 import type { ErrorInfo, MountArgs, RootOptions } from "../runtime/index.ts";
-import type { StoreActions, StoreContract, StoreProvide } from "../define.ts";
+import type { StanzaProps, StoreActions, StoreContract, StoreProvide } from "../define.ts";
 
 /** いま動いているルート。implicit は mount が起動した、view のないフォリオ */
 let current: { handle: RootHandle; implicit: boolean } | null = null;
@@ -57,13 +57,16 @@ export function collectErrors(): { error: unknown; info: ErrorInfo }[] {
 }
 
 /** スタンザを 1 つ置く。ルートがなければ、view のないフォリオを起動する(provide したストアを提供する) */
-export function mount<N>(stanza: StanzaComponent<any, N>, element: Element, ...options: MountArgs<N>): Mounted {
+export function mount<S extends StanzaComponent>(stanza: S, element: Element, ...options: MountArgs<StanzaProps<S>>): Mounted {
   if (!current) {
     const stores = pending;
     pending = [];
     const onError = pendingOnError;
     pendingOnError = undefined;
-    track(remember(startRoot(folio(() => ({ stores })), { onError }), true));
+    const App = (): FolioDefinition => {
+      return { kind: "folio", stores };
+    };
+    track(remember(startRoot(App, { onError }), true));
   }
   return current!.handle.mount(stanza, element, ...options);
 }
