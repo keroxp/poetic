@@ -3,7 +3,7 @@
 import { type Def, type LiveValue, type StanzaComponent, collectDefs, defOf, isLive } from "../define.ts";
 import { renderStanza, toDOM } from "../render.ts";
 import { type Instance, app, defs } from "./context.ts";
-import { listenFor } from "./events.ts";
+import { listenAt, listenFor } from "./events.ts";
 import { install } from "./install.ts";
 import { adoptSubscribe } from "./live.ts";
 import { checkPlacement } from "./ownership.ts";
@@ -59,6 +59,9 @@ export function place<N>(stanza: StanzaComponent<any, N>, element: Element, opti
   // もう中断されている signal なら、置かない(abort のリスナーは呼ばれないので、置くと残る)
   if (signal.aborted) return { element: root, stop: () => {} };
   element.append(root);
+  // 置き場所を委譲の根にする。置き場所の祖先(既存のコード、島の中のライブラリ)が stopPropagation しても効く。
+  // スタンザの根ではなく置き場所に付けるので、connect で要素に付けたリスナーは、今まで通り委譲より先に動く
+  listenAt(element, signal);
 
   let inst: Instance | undefined;
   let deps: Record<string, unknown> | undefined;

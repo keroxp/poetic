@@ -97,3 +97,23 @@ export const Styled = stanza(() => ({ view: html(<div></div>), style: [css`:scop
 export const IslandOnly = stanza(() => ({ view: html(<div></div>), style: css.island`.cm-line { color: red; }` }));
 // @ts-expect-error 素の文字列は css`…` で包む
 export const RawString = stanza(() => ({ view: html(<div></div>), style: [css`a {}`, "b {}"] }));
+
+// イベントの扱い:.on は定義関数の中で変種を作る。.with と順を問わず組める。知らない欄は書けない
+export const Handled = stanza(() => {
+  const [state, actions] = defineState({ id: "a" }, { save: st => st, pick: (st, _id: string) => st });
+  const submit = actions.save.on({ prevent: true });
+  const pick = actions.pick.on({ bubble: true });
+  return {
+    view: html(
+      <div>
+        <form onSubmit={submit}></form>
+        <li onClick={pick.with(state.bind.id)}></li>
+        <li onClick={actions.pick.with(state.bind.id).on({ prevent: true, bubble: true })}></li>
+        {/* @ts-expect-error 知らない欄(stop はない) */}
+        <form onSubmit={actions.save.on({ stop: true })}></form>
+        {/* @ts-expect-error 引数のある操作は .on の後も .with が要る */}
+        <li onClick={pick}></li>
+      </div>
+    ),
+  };
+});

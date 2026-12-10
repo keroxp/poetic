@@ -4,7 +4,7 @@ import { type FolioComponent, type IslandElement, type StanzaComponent, defOf, r
 import { renderFolio, rootTag, toDOM } from "../render.ts";
 import { clearSlots } from "./channel-write.ts";
 import { app, defs, docRoot } from "./context.ts";
-import { listenFor } from "./events.ts";
+import { listenAt, listenFor } from "./events.ts";
 import { install } from "./install.ts";
 import { type MountArgs, type Mounted, place } from "./mount.ts";
 import { start } from "./start.ts";
@@ -72,6 +72,8 @@ export function createRoot(App: FolioComponent, elOrOptions?: Element | RootOpti
   own.signal.addEventListener("abort", remove, { once: true });
   // 起動に失敗したら(子の connect が投げる、など)、置いたものを外して元に戻し、投げ直す。直してからもう一度 createRoot できる
   try {
+    // 委譲のリスナーは根に付ける(document ではない)。根の外の祖先が stopPropagation しても効く
+    listenAt(root, signal);
     install(rendered);
     runtimeWrite(() => {
       for (const { nodes } of rendered.mounts) {

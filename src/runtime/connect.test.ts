@@ -344,7 +344,7 @@ test("connect を抜けた後(イベントのリスナーの中)でも use で�
   const mounted = track(mount(S, host()));
   click(mounted.element);
   click(mounted.element);
-  // 取っ手のリスナー(button)は、委譲のハンドラ(document)より先に動く。1 回目は 0、2 回目は前のクリックの結果 1
+  // 取っ手のリスナー(button)は、委譲のハンドラ(置き場所)より先に動く。1 回目は 0、2 回目は前のクリックの結果 1
   assert.deepEqual(seen, [0, 1]);
   assert.equal(mounted.element.textContent, "2");
 });
