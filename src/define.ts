@@ -141,14 +141,37 @@ export function parsePath(path: string): ParsedPath {
  * 操作への参照。via が "action" なら自分の defineState のアクション、"need" なら置き場所で受け取った props の関数、
  * "store" なら defineStore したストアのアクション(name は "番号.名前")。
  */
+/** 宣言したイベントの扱い(ActionRef.on)。どちらも既定は false */
+export interface EventOptions {
+  /** 操作の前に event.preventDefault() する(<form onSubmit> の遷移、リンクの移動を止める) */
+  prevent?: boolean;
+  /** 操作の後も、外側の要素に宣言した同じ種類のイベントへ配り続ける。既定では、いちばん内側の宣言だけが動く */
+  bubble?: boolean;
+}
+
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
   readonly arg: ArgSpec | undefined;
   readonly via: "action" | "need" | "store";
-  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" | "store" = "action") {
-    this.owner = owner; this.name = name; this.arg = arg; this.via = via;
+  readonly options: Readonly<EventOptions> | undefined;
+  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" | "store" = "action", options?: Readonly<EventOptions>) {
+    this.owner = owner; this.name = name; this.arg = arg; this.via = via; this.options = options;
+  }
+  /**
+   * イベントの扱いを付けた変種を作る。定義関数の中で作り、マークアップのイベントに書く。
+   * `const submit = actions.save.on({ prevent: true })` → `<form onSubmit={submit}>`。`.with(…)` と組み合わせられる(順は問わない)。
+   * 扱いはイベントを宣言した要素で効く。子に props で渡すことはできない(子の側で .on する)
+   */
+  on(options: EventOptions): ActionRef<Args> {
+    if (this.options) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう .on でイベントの扱いを付けています`);
+    if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`${this.owner.id}: ${this.name}.on には { prevent, bubble } を渡します`);
+    for (const [key, value] of Object.entries(options)) {
+      if (key !== "prevent" && key !== "bubble") throw new TypeError(`${this.owner.id}: ${this.name}.on に書けるのは prevent と bubble です(${key} は書けません)`);
+      if (typeof value !== "boolean") throw new TypeError(`${this.owner.id}: ${this.name}.on の ${key} には真偽値を渡します`);
+    }
+    return new ActionRef(this.owner, this.name, this.arg, this.via, Object.freeze({ ...options }));
   }
   /**
    * 引数を 1 つ取る操作に、値を渡す。値はイベントのときに引く。
@@ -165,7 +188,7 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
         throw new TypeError(`${this.owner.id}: ${this.name}.with の ${key} に書けるのは、束縛か、文字列・数値・真偽値・null です`);
       }
     }
-    return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via);
+    return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via, this.options);
   }
   /** data-on と data-stanza-needs に書く名前。依存の関数は @、ストアのアクションは ^ を付ける */
   get target() { return this.via === "need" ? `@${this.name}` : this.via === "store" ? `^${this.name}` : this.name; }

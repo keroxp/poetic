@@ -455,6 +455,8 @@ function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined):
     const info = (value as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
     if (value instanceof ActionRef) {
       if (value.owner !== owner) throw new Error(`${owner.id}: ${def.id} の ${name} に、別のスタンザのアクションを渡しています`);
+      // イベントの扱いは宣言した要素で効く。子に渡すと黙って落ちるので止める
+      if (value.options) throw new Error(`${owner.id}: ${def.id} の ${name} に、.on でイベントの扱いを付けた操作を渡しています。扱いは子の側で .on します`);
       if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
       // 自分のアクションか、自分が受け取った依存の関数(そのまま子に渡す)
       spec[name] = { [value.via]: value.name, ...(value.arg ? { arg: argPath(value.arg) } : {}) };
@@ -519,7 +521,9 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       if (!(value instanceof ActionRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルを渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
       if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
-      events.push(`${type}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
+      // 扱いは種類の後ろに ! で付ける(click!prevent!bubble:save)
+      const flags = (value.options?.prevent ? "!prevent" : "") + (value.options?.bubble ? "!bubble" : "");
+      events.push(`${type}${flags}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
       continue;
     }
     if (name === "focus") {

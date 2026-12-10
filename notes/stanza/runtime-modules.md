@@ -20,7 +20,7 @@
 | | `when.ts` | 条件:`present`(要素)と `&&`(子のスタンザ) |
 | | `values.ts` | 場所から値を引く。派生は 1 回の描き直しで 1 回 |
 | 境界 | `ownership.ts` | 持ち主の判定、mount の置き先の検査 |
-| | `events.ts` | `data-on` の委譲 |
+| | `events.ts` | `data-on` の委譲(フォリオの根と mount の置き場所に付ける)と、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
 | | `install.ts` | テンプレートと CSS の差し込み |
 | | `channel-write.ts` | チャネルを `<html>` に書く・外す |
 | 書き手の口 | `connect.ts` | connect の起動と `use(ハンドル)` |
@@ -49,7 +49,7 @@
 | `when.ts` | `when.test.ts`(36) |
 | `values.ts` | `values.test.ts`(4。defineDerived)、`values.cross.test.ts`(1) |
 | `ownership.ts` | `ownership.test.ts`(8) |
-| `events.ts` | `events.test.ts`(33)、`events.cross.test.ts`(1) |
+| `events.ts` | `events.test.ts`(46)、`events.cross.test.ts`(1) |
 | `install.ts` | `install.test.ts`(3)、`install.cross.test.ts`(1) |
 | `channel-write.ts` | `channel-write.test.ts`(22) |
 | `connect.ts` | `connect.test.ts`(21) |

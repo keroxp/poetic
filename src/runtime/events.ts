@@ -1,4 +1,4 @@
-// data-on の操作を、document に付けた 1 つのリスナーで配る(イベントの委譲)。
+// data-on の操作を、置いた根に付けたリスナーで配る(イベントの委譲)。
 
 import { app, instances } from "./context.ts";
 import { operation } from "./operation.ts";
@@ -6,46 +6,132 @@ import { ownerElement } from "./ownership.ts";
 import { argValue } from "./values.ts";
 import { guard } from "./error.ts";
 
-/** data-on の操作を、document に付けた 1 つのリスナーで配る。イベントの種類ごとに 1 回だけ付ける */
-const listening = new Set<string>();
+/**
+ * 委譲するイベントの種類。テンプレートや置く中身の data-on から集め、どの根にも同じ種類を付ける
+ * (一覧の行のテンプレートは文書に 1 つで、どの根の中にも置かれうる)
+ */
+const types = new Set<string>();
 
-/** source(とその中のテンプレート)にある data-on のイベントの種類に、まだなら委譲のリスナーを付ける */
+/** 委譲の根(フォリオの根、mount した置き場所)。同じ要素に何度置いてもリスナーは 1 組 */
+const roots = new Map<Element, { count: number; attached: Set<string>; controller: AbortController }>();
+
+/**
+ * イベントごとの配り具合。根は入れ子になりうる(フォリオの根の中の置き場所、島の中の置き場所)ので、
+ * 各根は自分が受け持つ宣言(いちばん近い根が自分の要素)だけを配り、残りは外側の根が受けたときに配る。
+ * 外側の宣言は、間にある要素(島の中のライブラリ、connect のリスナー)が動いた後に配られる
+ */
+interface Delivery {
+  /** 受けた根と、標的。同じ根が 2 回受けたか、標的が変わったら、同じ Event を dispatch し直したとみなして初めから配る */
+  seen: Set<Element>;
+  target: EventTarget | null;
+  /** いちばん内側の宣言が配り終えた(bubble でない)。外側の根は配らない */
+  done: boolean;
+  /** 宣言の .on({ prevent }) が止めた */
+  ours: boolean;
+  /** ランタイムの外(島の中のライブラリなど)が止めた */
+  others: boolean;
+}
+const deliveries = new WeakMap<Event, Delivery>();
+
+/** source(とその中のテンプレート)にある data-on のイベントの種類を覚え、今ある根に委譲のリスナーを付ける */
 export function listenFor(source: Document | DocumentFragment | Element) {
-  const types = new Set<string>();
   const scan = (from: Document | DocumentFragment | Element) => {
     const all = from instanceof Element && from.hasAttribute("data-on") ? [from, ...from.querySelectorAll("[data-on]")] : [...from.querySelectorAll("[data-on]")];
     for (const el of all) {
-      for (const entry of el.getAttribute("data-on")!.split(" ")) types.add(entry.split(":")[0]!);
+      for (const entry of el.getAttribute("data-on")!.split(" ")) types.add(entryType(entry));
     }
     for (const template of from.querySelectorAll("template")) scan((template as HTMLTemplateElement).content);
   };
   scan(source);
-  for (const type of types) {
-    if (listening.has(type)) continue;
-    listening.add(type);
-    // 泡立たないイベント(focus、blur、mouseenter など)は、document まで上がってこないので捕獲で受ける
-    const capture = NON_BUBBLING.has(type);
-    document.addEventListener(type, event => {
-      // Text ノードは親の要素から辿る。document や window(ページ本体の scroll など)は照合しない
-      const target = event.target;
-      for (let el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null; el; el = el.parentElement) {
-        const entry = el.getAttribute("data-on")?.split(" ").find(e => e.startsWith(type + ":"));
-        if (!entry) continue;
-        const owner = ownerElement(el);
-        const inst = owner && instances.get(owner);
-        if (!inst) return;
-        const spec = entry.slice(type.length + 1);
-        const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
-        const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
-        // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
-        guard(inst.def.id, "event", () => {
-          const action = operation(inst, name);
-          if (arg) action(argValue(inst, el, arg));
-          else action();
-        });
-        return;
-      }
-    }, { signal: app.signal, capture });
+  for (const [root, state] of roots) for (const type of types) attach(root, state, type);
+}
+
+/**
+ * 要素を委譲の根にする。置いた先の祖先が stopPropagation しても、根より内側で受けるので効く。
+ * Shadow DOM の中の根でも、イベントは根に届く。signal が中断したら外す
+ */
+export function listenAt(root: Element, signal: AbortSignal) {
+  if (signal.aborted) return;
+  let state = roots.get(root);
+  if (!state) {
+    state = { count: 0, attached: new Set(), controller: new AbortController() };
+    roots.set(root, state);
+  }
+  state.count++;
+  for (const type of types) attach(root, state, type);
+  const current = state;
+  signal.addEventListener("abort", () => {
+    if (--current.count > 0) return;
+    current.controller.abort();
+    if (roots.get(root) === current) roots.delete(root);
+  }, { once: true });
+}
+
+function attach(root: Element, state: { attached: Set<string>; controller: AbortController }, type: string) {
+  if (state.attached.has(type)) return;
+  state.attached.add(type);
+  // 泡立たないイベント(focus、blur、mouseenter など)は、根まで上がってこないので捕獲で受ける
+  const capture = NON_BUBBLING.has(type);
+  root.addEventListener(type, event => deliver(root, type, event, capture), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
+}
+
+/** 種類と扱い(click!prevent!bubble:save=… の click と prevent・bubble) */
+function entryType(entry: string): string {
+  return entry.slice(0, entry.indexOf(":")).split("!")[0]!;
+}
+
+function deliver(root: Element, type: string, event: Event, capture: boolean) {
+  // 標的から上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は影の外で付け替えられる)。
+  // Text ノード、document、window(ページ本体の scroll など)は照合しない
+  const composed = event.composedPath();
+  let state = deliveries.get(event);
+  if (!state || state.seen.has(root) || state.target !== (composed[0] ?? null)) {
+    state = { seen: new Set(), target: composed[0] ?? null, done: false, ours: false, others: false };
+    deliveries.set(event, state);
+  }
+  state.seen.add(root);
+  if (state.done) return;
+  if (event.defaultPrevented && !state.ours) state.others = true;
+  const path = composed.filter((n): n is Element => n instanceof Element);
+  if (!path.length) return;
+  // 各要素を受け持つ根(いちばん近い委譲の根)
+  const owners: (Element | null)[] = new Array(path.length);
+  let current: Element | null = null;
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (roots.has(path[i]!)) current = path[i]!;
+    owners[i] = current;
+  }
+  // 捕獲で受ける種類(泡立たない)は外側の根が先に受けるので、標的にいちばん近い根がまとめて配る
+  if (capture && owners[0] !== root) return;
+  // 島の中のライブラリが処理済みにした(defaultPrevented)イベントは、島の外の宣言に配らない(W35)
+  const islandAt = path.findIndex(el => el.hasAttribute("data-island"));
+  for (let i = 0; i < path.length; i++) {
+    if (!capture && owners[i] !== root) continue;
+    const el = path[i]!;
+    const entry = el.getAttribute("data-on")?.split(" ").find(e => entryType(e) === type);
+    if (!entry) continue;
+    if (state.others && islandAt >= 0 && i > islandAt) { state.done = true; return; }
+    const owner = ownerElement(el);
+    const inst = owner && instances.get(owner);
+    if (!inst) { state.done = true; return; }
+    const colon = entry.indexOf(":");
+    const flags = entry.slice(0, colon).split("!").slice(1);
+    const spec = entry.slice(colon + 1);
+    const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
+    const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
+    if (flags.includes("prevent")) {
+      if (event.defaultPrevented && !state.ours) state.others = true;
+      event.preventDefault();
+      state.ours = true;
+    }
+    // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
+    guard(inst.def.id, "event", () => {
+      const action = operation(inst, name);
+      if (arg) action(argValue(inst, el, arg));
+      else action();
+    });
+    // 既定では、いちばん内側の宣言だけが動く。.on({ bubble: true }) なら外側の宣言にも配る
+    if (!flags.includes("bubble")) { state.done = true; return; }
   }
 }
 

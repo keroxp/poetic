@@ -172,6 +172,23 @@ view: html(
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
 - **イベント**:`onClick={actions.toggle}` のように、`defineState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **イベントの扱いは、定義関数の中で `.on(…)` で変種を作って書く。**操作はイベントを受け取らないので、止める・泡立たせるは宣言で決める。
+
+```tsx
+const [state, actions] = defineState(…);
+const submit = actions.save.on({ prevent: true });    // 操作の前に preventDefault(フォームの遷移を止める)
+const pick = actions.select.on({ bubble: true });      // 外側の同じ種類の宣言にも配る
+view: html(<div>
+  <form onSubmit={submit}>…</form>
+  <li onClick={pick.with(row.bind.id)}>…</li>
+</div>)
+```
+
+  - `prevent` と `bubble` だけを書ける(真偽値)。`.with(…)` と順を問わず組める。同じ操作に 2 回 `.on` は書けない。
+  - **同じ種類のイベントを入れ子で宣言したら、既定ではいちばん内側の宣言だけが動く**(行の `onClick` と、その中のボタンの `onClick` なら、ボタンを押すとボタンだけ)。内側に `bubble: true` を付けると、外側の宣言にも配る。DOM の泡立ちそのもの(`connect` で付けたリスナー)は止めない。
+  - 扱いは宣言した要素で効く。`.on` を付けた操作は子の props に渡せない(描画エラー。子の側で `.on` する)。
+- **委譲は置いた根に付く。**フォリオの根(`<body>` / `<html>`)と、`mount` の置き場所。置き場所の外の祖先が `stopPropagation` しても、宣言したイベントは動く。Shadow DOM の中に `mount` しても動く。`connect` で要素に付けたリスナーは、委譲より先に動く。
+- **島の中のライブラリが処理済みにした(`preventDefault` した)イベントは、島の外の宣言に配らない。**CodeMirror が Enter や ⌘S を処理したとき、島の祖先の `onKeyDown` は動かない。処理済みでないイベント(`focusin` など)は今まで通り届く。島の外では、`connect` が `preventDefault` したイベントにも宣言したイベントが動く。
 - **参照**:`ref={button}`。`defineRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
 - **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `defineDerived` で値にする。

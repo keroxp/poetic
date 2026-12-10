@@ -3,7 +3,7 @@
 
 import { click, fire, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Slot, createStore, html, stanza, type Props, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
+import { Island, Slot, createStore, html, stanza, defineRef, type Props, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
 import { mount, provide } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -610,4 +610,225 @@ test("名前が前方で重なる種類(focus と focusin)は取り違えない�
   fire(el, "focus", { bubbles: false });
   fire(el, "focusin");
   assert.equal(out(place), "fi");
+});
+
+// ---- 委譲の根(W3)、イベントの扱い .on(W4)、島の中で処理済みのイベント(W35) ----
+
+test("委譲は置き場所に付ける:置き場所の祖先が stopPropagation しても、宣言したイベントは動く", () => {
+  const outer = host();
+  outer.addEventListener("click", e => e.stopPropagation());
+  const place = document.createElement("div");
+  outer.append(place);
+  const m = track(mount(Count(), place));
+  click(m.element.querySelector("button")!);
+  assert.equal(out(m.element), "1");
+});
+
+test("入れ子の置き場所(静的な要素の中の置き場所)でも、操作は 1 回だけ動く", () => {
+  const outer = host();
+  const inner = document.createElement("section");
+  outer.append(inner);
+  track(mount(Count(), outer));
+  const m = track(mount(Count(), inner));
+  click(m.element.querySelector("button")!);
+  assert.equal(out(m.element), "1");
+});
+
+test("Shadow DOM の中に置いたスタンザでも、宣言したイベントが動く", () => {
+  const shadowHost = host();
+  const shadow = shadowHost.attachShadow({ mode: "open" });
+  const place = document.createElement("div");
+  shadow.append(place);
+  const m = track(mount(Count(), place));
+  click(m.element.querySelector("button")!);
+  assert.equal(out(m.element), "1");
+});
+
+test("止めた置き場所からは委譲のリスナーが外れる(同じ置き場所に置き直すと、また動く)", () => {
+  const place = host();
+  const first = mount(Count(), place);
+  const button = first.element.querySelector("button")!;
+  first.stop();
+  place.append(first.element);   // 外れた要素を戻しても、持ち主がいないので何も起きない
+  assert.doesNotThrow(() => click(button));
+  first.element.remove();
+  const again = track(mount(Count(), place));
+  click(again.element.querySelector("button")!);
+  assert.equal(out(again.element), "1");
+});
+
+test(".on({ prevent: true }) は操作の前に preventDefault する。付けなければ止めない", () => {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    const submit = actions.hit.on({ prevent: true });
+    return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("form", { onSubmit: submit }), jsx("a", { href: "#x", onClick: actions.hit })] })) };
+  });
+  const m = track(mount(S, host()));
+  assert.equal(fire(m.element.querySelector("form")!, "submit"), false);   // 止めた
+  assert.equal(click(m.element.querySelector("a")!), true);                 // 止めない
+  assert.equal(out(m.element), "2");
+  assert.match(m.element.querySelector("form")!.getAttribute("data-on")!, /^submit!prevent:\S*hit$/);
+});
+
+test("同じ種類の入れ子は、既定ではいちばん内側だけが動く。.on({ bubble: true }) なら外側にも配る", () => {
+  const T = stanza(() => {
+    const [state, actions] = defineState({ log: "" }, { add: (st, s: string) => ({ log: st.log + s + " " }) });
+    const [items] = defineState({ rows: [{ id: "row", btn: "btn", list: "list" }] }, {});
+    const rows = defineEach(items, s => s.rows, r => r.id);
+    return {
+      view: html(jsx("div", {
+        children: [
+          jsx("output", { children: state.bind.log }),
+          jsx("ul", {
+            children: rows.map(row => jsx("li", {
+              onClick: actions.add.on({ bubble: true }).with(row.bind.id),
+              children: [
+                jsx("button", { class: "quiet", onClick: actions.add.with(row.bind.btn) }),
+                jsx("button", { class: "loud", onClick: actions.add.with(row.bind.btn).on({ bubble: true }) }),
+              ],
+            })),
+          }),
+        ],
+      })),
+    };
+  });
+  const m = track(mount(T, host()));
+  click(m.element.querySelector(".quiet")!);
+  assert.equal(out(m.element), "btn ");
+  click(m.element.querySelector(".loud")!);
+  assert.equal(out(m.element), "btn btn row ");
+});
+
+test(".on の誤用:2 回付ける、知らない欄、真偽値でない値、.on を付けた操作を子の props に渡す", () => {
+  const Child = stanza((props: Props<{ go: () => void }>) => ({ view: html(jsx("button", { onClick: props.go })) }));
+  assert.throws(() => mount(stanza(() => {
+    const [, a] = defineState({}, { go: st => st });
+    return { view: html(jsx("form", { onSubmit: a.go.on({ prevent: true }).on({ bubble: true }) })) };
+  }), host()), /もう \.on/);
+  assert.throws(() => mount(stanza(() => {
+    const [, a] = defineState({}, { go: st => st });
+    return { view: html(jsx("form", { onSubmit: a.go.on({ stop: true } as never) })) };
+  }), host()), /prevent と bubble です/);
+  assert.throws(() => mount(stanza(() => {
+    const [, a] = defineState({}, { go: st => st });
+    return { view: html(jsx("form", { onSubmit: a.go.on({ prevent: 1 } as never) })) };
+  }), host()), /真偽値/);
+  assert.throws(() => mount(stanza(() => {
+    const [, a] = defineState({}, { go: st => st });
+    return { view: html(jsx("div", { children: jsx(Child, { go: a.go.on({ prevent: true }) }) })) };
+  }), host()), /子の側で \.on/);
+});
+
+test("島の中で処理済み(defaultPrevented)のイベントは、島の外の宣言に配らない。処理済みでなければ配る(W35)", () => {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ keys: 0, focus: 0 }, { key: st => ({ ...st, keys: st.keys + 1 }), focus: st => ({ ...st, focus: st.focus + 1 }) });
+    const body = defineRef(Island);
+    return {
+      view: html(jsx("section", {
+        onKeyDown: actions.key, onFocusIn: actions.focus,
+        children: [jsx("output", { children: state.bind.keys }), jsx("span", { class: "f", children: state.bind.focus }), jsx(Island, { ref: body })],
+      })),
+      connect: ({ use, unsafeElement, signal }) => {
+        const editor = document.createElement("div");
+        editor.className = "editor";
+        editor.addEventListener("keydown", e => { if ((e as KeyboardEvent).key === "Enter") e.preventDefault(); }, { signal });
+        unsafeElement(use(body)).append(editor);
+      },
+    };
+  });
+  const m = track(mount(S, host()));
+  const editor = m.element.querySelector(".editor")!;
+  fire(editor, "keydown", { key: "Enter" });   // ライブラリが処理した
+  assert.equal(out(m.element), "0");
+  fire(editor, "keydown", { key: "a" });       // 処理していない
+  assert.equal(out(m.element), "1");
+  fire(editor, "focusin");
+  assert.equal(m.element.querySelector(".f")!.textContent, "1");
+});
+
+test("島の外では、connect が preventDefault したイベントにも宣言したイベントが動く(submit を止めてから onSubmit)", () => {
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    const form = defineRef("form");
+    return {
+      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("form", { ref: form, onSubmit: actions.hit })] })),
+      connect: ({ use, signal }) => { use(form).addEventListener("submit", e => e.preventDefault(), { signal }); },
+    };
+  });
+  const m = track(mount(S, host()));
+  fire(m.element.querySelector("form")!, "submit");
+  assert.equal(out(m.element), "1");
+});
+
+test("島の中に mount したスタンザから来たイベントも、島のライブラリが処理した後に、島の外の宣言へ配る(処理済みなら配らない)", () => {
+  const Inner = stanza(() => ({ view: html(jsx("input", {})) }));
+  let input: Element | undefined;
+  const log: string[] = [];
+  const S = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { key: st => ({ n: st.n + 1 }) });
+    const body = defineRef(Island);
+    const section = defineRef("section");
+    return {
+      view: html(jsx("section", { ref: section, onKeyDown: actions.key, children: [jsx("output", { children: state.bind.n }), jsx(Island, { ref: body })] })),
+      connect: ({ use, unsafeElement, signal }) => {
+        const editor = unsafeElement(use(body));
+        const widget = document.createElement("div");
+        editor.append(widget);
+        // ライブラリ役:置き場所より上(島の要素)で Enter を処理する
+        editor.addEventListener("keydown", e => { if ((e as KeyboardEvent).key === "Enter") e.preventDefault(); }, { signal });
+        use(section).addEventListener("keydown", () => log.push("connect"), { signal });
+        input = mount(Inner, widget).element;
+      },
+    };
+  });
+  const m = track(mount(S, host()));
+  fire(input!, "keydown", { key: "Enter" });
+  assert.equal(out(m.element), "0");
+  fire(input!, "keydown", { key: "a" });
+  assert.equal(out(m.element), "1");
+  assert.deepEqual(log, ["connect", "connect"]);   // connect のリスナーは、外側の宣言より先に動いている
+});
+
+test("入れ子の根:内側の宣言が配り終えたら外側の根は配らない。泡立たない種類も、いちばん内側の宣言だけ", () => {
+  const Inner = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.hit, onFocus: actions.hit })] })) };
+  });
+  let inner: Element | undefined;
+  const Outer = stanza(() => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    const body = defineRef(Island);
+    return {
+      view: html(jsx("div", { onClick: actions.hit, onFocus: actions.hit, children: [jsx("output", { children: state.bind.n }), jsx(Island, { ref: body })] })),
+      connect: ({ use, unsafeElement }) => { inner = mount(Inner, unsafeElement(use(body))).element; },
+    };
+  });
+  const o = track(mount(Outer, host()));
+  const button = inner!.querySelector("button")!;
+  click(button);
+  fire(button, "focus", { bubbles: false });
+  assert.equal(out(inner!), "2");
+  assert.equal(o.element.querySelector(":scope > output")!.textContent, "0");
+});
+
+test("同じ Event を dispatch し直すと、もう一度配る", () => {
+  const m = track(mount(Count(), host()));
+  const event = new MouseEvent("click", { bubbles: true });
+  const button = m.element.querySelector("button")!;
+  button.dispatchEvent(event);
+  button.dispatchEvent(event);
+  assert.equal(out(m.element), "2");
+  // 別の置き場所の標的に送り直しても配る
+  const other = track(mount(Count(), host()));
+  other.element.querySelector("button")!.dispatchEvent(event);
+  assert.equal(out(other.element), "1");
+});
+
+test("同じ置き場所に 2 つ置いて 1 つ止めても、残った方の宣言は動く", () => {
+  const place = host();
+  const a = mount(Count(), place);
+  const b = track(mount(Count(), place));
+  a.stop();
+  click(b.element.querySelector("button")!);
+  assert.equal(out(b.element), "1");
 });
