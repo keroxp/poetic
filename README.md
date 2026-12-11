@@ -4,7 +4,7 @@
 
 UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にまとめる。テンプレートはブラウザで定義ごとに 1 回だけ作り、インスタンスはそれを複製して、状態を `data-*` 属性と CSS 変数に書き込む。
 
-入口はフォリオ(folio。文書に 1 つのルートスタンザ)だけで、部分導入も全体導入も同じ手順で入れる。`kind: "folio"` を返す引数なしの関数として定義し、`createRoot` で起動し、戻り値の `mount()` で置き場所ごとにスタンザを置く。全体導入では `view` で `<body>` を引き継ぎ(`createRoot(App, document.body)`)、根の直下にも足せる。部分導入では `view` を書かず(`createRoot(App)`)、既存のコードが持つ状態を `store.from(LiveValue, …)` でストアにする。文書は静的な `index.html` のままで、それ以外の DOM は管理しないので、全体を書き直さずに導入できる。[フォリオ](RULES.md#9-フォリオ)
+静的な HTML に `createRoot()` でルートを作り、`root.mount(App, document.body)` などでスタンザを足す。共有状態は `createStore({ initial, actions })` で作り、使うスタンザが `defineStore()` で読む。文書全体の CSS が読むチャネルの書き込み元は `createRoot({ channels })` で指定する。[起動とストア](RULES.md#9-起動とストア)
 
 スタンザは `.tsx` で `export const X = (): StanzaDefinition => ({ view: html(<div>…</div>), style, connect });` と定義する。道具(`defineState` など)は `poetic` から import して定義関数の中で呼び、マークアップ・CSS・振る舞いは返す欄に書く。親から値や操作を受け取る場合は定義関数の引数に `Props<…>` を指定し、親の JSX で `<Child … />` として配置する。Vite のプラグインはなく、構文の書き換えもない。[スタンザの書き方](RULES.md#3-スタンザの形)
 
@@ -53,7 +53,6 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - 型検査では Poetic のソースも利用側の設定で検査される。`strict` を前提に書いてある。
 - `.tsx` は Node の `--test` では読めない(JSX を変換しない)。Node で動かすテストが import するのは `.ts`(`.model.ts` など)にし、スタンザの `.tsx` と分ける。
 - DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。ランタイムのモジュールとテストの対応は [notes/stanza/runtime-modules.md](notes/stanza/runtime-modules.md)。
-- フォリオを書かずにスタンザを置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` / `provide` を使う(テストごとに `view` のないフォリオを起動する)。
-- テストで作った `mount` / `createRoot` / `provide` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
+- テストで作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
+- スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
-- 定義の登録はファイル内で残る。`defineStore` するスタンザを mount したファイルの後では、`createRoot` のフォリオも同じストアを提供する必要がある(ストアのテストと `createRoot` のテストはファイルを分ける)。`createRoot` が途中で例外になるテストはファイルの最後に置く。

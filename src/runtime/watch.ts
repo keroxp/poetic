@@ -4,8 +4,8 @@
 
 import { DEV } from "../env.ts";
 import { channelAttrs } from "./channel-write.ts";
-import { app, docRoot } from "./context.ts";
-import { ownerElement, placedByRoot } from "./ownership.ts";
+import { app } from "./context.ts";
+import { ownerElement } from "./ownership.ts";
 
 let watching = false;
 
@@ -58,15 +58,13 @@ function report(records: MutationRecord[]) {
     // <dialog> と <details> の open は、ブラウザ(showModal や利用者の操作)が書く
     if (record.type === "attributes" && record.attributeName === "open" && (target.localName === "dialog" || target.localName === "details")) continue;
     if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeName === "VITE-ERROR-OVERLAY")) continue;
-    // スタンザの外(静的な HTML と、そこを書く既存のコード)は見ない。ルートの根(<html> / <body>)の中で
-    // ルートが持つのは根の直下に置いたものだけで、静的な部分は見ない。<html> の属性はチャネルが書く
-    if (record.type === "attributes" && target === document.documentElement && target !== docRoot.element) {
-      if (docRoot.element && channelAttrs.has(record.attributeName!)) report1(docRoot.element.getAttribute("data-stanza")!, record, target);
+    // スタンザの外は、チャネルが管理している <html> の属性だけを見る。
+    if (record.type === "attributes" && target === document.documentElement) {
+      if (channelAttrs.has(record.attributeName!)) report1("root", record, target);
       continue;
     }
-    // 持ち主のスタンザに数える(差し込み口の中身は、置いた側のもの)
     const host = ownerElement(target);
-    if (!host || (host === docRoot.element && !placedByRoot(target))) continue;
+    if (!host) continue;
     report1(host.getAttribute("data-stanza")!, record, target);
   }
 }

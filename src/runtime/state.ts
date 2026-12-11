@@ -20,15 +20,22 @@ export function createState<S extends object>(owner: string, initial: S, onChang
       onChange();
     },
     subscribe(listener: (state: S) => void, options?: { signal?: AbortSignal }) {
+      const signal = options?.signal;
+      if (signal?.aborted) return () => {};
       listeners.add(listener);
-      const off = () => { listeners.delete(listener); };
-      options?.signal?.addEventListener("abort", off, { once: true });
+      const off = () => {
+        signal?.removeEventListener("abort", off);
+        listeners.delete(listener);
+      };
+      signal?.addEventListener("abort", off, { once: true });
       return off;
     },
     notify() {
       cell.changed = false;
       // 1 つが投げても、残りの知らせる先(ストアを読むほかのスタンザを含む)には届ける
-      for (const listener of [...listeners]) guard(owner, "subscribe", () => userCode(() => listener(value)));
+      for (const listener of [...listeners]) {
+        if (listeners.has(listener)) guard(owner, "subscribe", () => userCode(() => listener(value)));
+      }
     },
   };
   cell.view = Object.freeze({ get: cell.get, subscribe: cell.subscribe });

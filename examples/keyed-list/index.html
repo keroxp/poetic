@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ID で持つリスト — Poetic</title>
   <link rel="stylesheet" href="/examples/shared.css">
+  <style>
+    main { max-width: 640px; padding: 12px 16px; }
+    .log { margin-top: 12px; color: var(--muted); font-size: 13px; }
+  </style>
 </head>
 <body>
   <!-- 静的な HTML。見出しと説明は手で書き、一覧の置き場所(#notes)だけをページが受け持つ -->
@@ -21,9 +25,8 @@
   </main>
   <script type="module">
     import { createRoot } from "poetic";
-    import { App } from "./app.tsx";
     import { NoteList } from "./note-list.tsx";
-    const app = createRoot(App, document.body);
+    const app = createRoot();
     app.mount(NoteList, document.querySelector("#notes"));
   </script>
 </body>

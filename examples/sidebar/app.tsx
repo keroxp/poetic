@@ -1,37 +1,36 @@
-import { type FolioDefinition, html, css, defineState, defineDerived } from "poetic";
+import { sidebarStore } from "./sidebar.store.ts";
+import { type StanzaDefinition, html, css, defineStore, defineDerived } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.tsx";
-import * as model from "./sidebar.model.ts";
 import { Sidebar, Toolbar } from "./sidebar.tsx";
 
-export const App = (): FolioDefinition => {
-  const [state, actions] = defineState(model.initial, model.actions);
+export const App = (): StanzaDefinition => {
+  const state = defineStore(sidebarStore);
   const layout = defineDerived(state, st => st.layout);
 
   return {
-    kind: "folio",
     view: html(
-      <body>
+      <div>
         <header class="sample-header">
           <h1>サイドバー</h1>
           <p>ページが開閉と幅を持ち、チャネルを通して CSS に渡します。<a href="/index.html">一覧へ</a></p>
         </header>
         <Sidebar
-          startResize={actions.startResize}
-          previewResize={actions.previewResize}
-          finishResize={actions.finishResize}
-          resetWidth={actions.resetWidth}
-          nudge={actions.nudge}
+          startResize={state.actions.startResize}
+          previewResize={state.actions.previewResize}
+          finishResize={state.actions.finishResize}
+          resetWidth={state.actions.resetWidth}
+          nudge={state.actions.nudge}
         />
         <main>
           <h2 class="main-title">本文</h2>
-          <Toolbar open={layout.bind.open} toggle={actions.toggle} reset={actions.reset} />
+          <Toolbar open={layout.bind.open} toggle={state.actions.toggle} reset={state.actions.reset} />
           <p>境界をドラッグすると幅が変わり、離すとその幅が保存されます。</p>
           <p>再読み込みしても、開閉と幅は localStorage から復元されます。下の欄に、いま &lt;html&gt; に書かれている内容が出ます。</p>
         </main>
         <DomView />
-      </body>
+      </div>
     ),
     style: css`
       :scope {
@@ -49,7 +48,7 @@ export const App = (): FolioDefinition => {
       .main-title { font-size: 15px; margin: 0 0 8px; }
     `,
     connect: ({ use, signal }) => {
-      const live = use(actions);
+      const live = use(state).actions;
       const saved = persisted<unknown>(localStorage, "poetic-stanza-01-sidebar", null);
       live.restore(saved.read());
       use(layout).subscribe(saved.write, { signal });
@@ -62,10 +61,5 @@ export const App = (): FolioDefinition => {
         }
       }, { signal });
     },
-    channels: [sidebarChannel.from(state, st => ({
-      open: st.layout.open,
-      width: st.drag?.width ?? st.layout.width,
-      resizing: st.drag !== null,
-    }))],
   };
 };

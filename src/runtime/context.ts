@@ -1,4 +1,4 @@
-// ランタイムが共有する型と、文書に 1 つの状態(インスタンスの表、定義の表、文書全体の後片付け、ルート)。
+// ランタイムが共有する型と、文書に 1 つの状態(インスタンスの表、定義の表、文書全体の後片付け)。
 // どのモジュールからも引かれる土台なので、ほかのモジュールの関数は持たない。
 
 import type { Def, StateView } from "../define.ts";
@@ -55,13 +55,11 @@ export interface EachSite {
 
 export const instances = new WeakMap<Element, Instance>();
 
-/** 提供されたストアの実体:読むだけの状態と、呼べるアクション */
+/** ストアの実体。読むだけの状態と、呼べるアクション。 */
 export interface StoreEntry {
   get(): object;
   subscribe(listener: (state: object) => void, options?: { signal?: AbortSignal }): () => void;
   actions: Readonly<Record<string, (...args: unknown[]) => void>>;
-  /** 提供した側(エラーの文面に使う) */
-  by: string;
 }
 
 export interface StateCell<S> extends StateView<S> {
@@ -81,6 +79,3 @@ export interface NeedSpec { action?: string; need?: string; store?: string; arg?
 export const defs = new Map<string, Def>();
 /** 文書全体の後片付け(イベントの委譲、見張り) */
 export const app = new AbortController();
-
-/** createRoot で引き継いだ根の要素(文書に 1 つ)と、ルートが根の直下に足したノード。ルートの根の中で、見張るのはその中だけ */
-export const docRoot: { element: Element | null; placed: Node[] } = { element: null, placed: [] };

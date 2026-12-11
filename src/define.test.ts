@@ -1,11 +1,11 @@
 // define.ts の単体テスト(DOM を使わない)。render.test.ts が確かめている出力の書式は重ねない。
-// 束縛・操作の参照・道具の誤用・ID の振り方・遅延評価・ストアの契約を、公開の形で確かめる。
+// 束縛・操作の参照・道具の誤用・ID の振り方・遅延評価・ストアのストアを、公開の形で確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, createStore, defOf, dig, html, Island, parsePath, Slot,
-  type Def, type PropsHandle, type StanzaDefinition, type FolioDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore
+  type Def, type PropsHandle, type StanzaDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore
 } from "./define.ts";
 import { createChannel, oneOf } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
@@ -13,7 +13,7 @@ import { jsx } from "./jsx-runtime.ts";
 const p = () => html(jsx("p", {}));
 /** 束縛の持ち主になる定義 */
 const owner = (): Def => defOf((): StanzaDefinition => ({ view: p() }));
-const doc = (...children: unknown[]) => jsx("body", { children });
+const doc = (...children: unknown[]) => jsx("div", { children });
 
 // ---- Binding ----
 
@@ -198,7 +198,7 @@ test("ActionRef:アクションは 番号.名前。defineState を複数書く�
 });
 
 test("ActionRef.target:props の関数は @、ストアの操作は ^、非同期の操作は $task を前に付ける", () => {
-  const store = createStore<{ n: number }, { add(n: number): void }>("counter");
+  const store = createStore({ initial: { n: 0 }, actions: { add: (state, n: number) => ({ n: state.n + n }) } });
   defOf((props: PropsHandle<{ go: (id: string) => void }>): StanzaDefinition => {
     assert.equal(props.go.target, "@go");
     assert.equal(props.go.via, "need");
@@ -214,7 +214,7 @@ test("ActionRef.target:props の関数は @、ストアの操作は ^、非同�
 });
 
 test("ActionRef.with:ストアの操作と props の関数に引数を束縛しても、接頭辞(^ / @)と名前は残る", () => {
-  const store = createStore<{ n: number }, { add(n: number): void }>("with-prefix");
+  const store = createStore({ initial: { n: 0 }, actions: { add: (state, n: number) => ({ n: state.n + n }) } });
   defOf((props: PropsHandle<{ go: (id: string) => void }>): StanzaDefinition => {
     const [state] = defineState({ id: "" }, {});
     const s = defineStore(store);
@@ -328,7 +328,7 @@ test("defineRef の誤用:タグ名か Island 以外は例外。名前は宣言�
 });
 
 test("defineEach / defineDerived の元:状態・props・ストアは通り、派生・一覧・ref・操作・非同期・ただの値は例外", () => {
-  const store = createStore<{ items: { id: string }[] }, {}>("list");
+  const store = createStore({ initial: { items: [] as { id: string }[] }, actions: {} });
   defOf((props: PropsHandle<{ items: { id: string }[] }>): StanzaDefinition => {
     const [state, actions] = defineState({ items: [] as { id: string }[] }, { noop: st => st });
     const s = defineStore(store);
@@ -432,28 +432,28 @@ test("defineTask:既定の mode は replace。done / fail は操作の参照(自
   assert.equal(def.states.length, 3);
 });
 
-test("defineStore:契約以外は例外、同じ契約を 2 回は例外、番号は宣言順で束縛と操作に現れる", () => {
-  const a = createStore<{ x: number }, { go(): void }>("sa");
-  const b = createStore<{ y: number }, { stop(): void }>("sb");
+test("defineStore:ストア以外は例外、同じストアを 2 回は例外、番号は宣言順で束縛と操作に現れる", () => {
+  const a = createStore({ initial: { x: 0 }, actions: { go: state => state } });
+  const b = createStore({ initial: { y: 0 }, actions: { stop: state => state } });
   defOf((): StanzaDefinition => {
-    for (const bad of [undefined, null, "sa", { name: "sa" }, a.name]) assert.throws(() => defineStore(bad as never), /defineStore には createStore\(…\) で作った契約を渡します/);
+    for (const bad of [undefined, null, "sa", { name: "sa" }, { ...a }]) assert.throws(() => defineStore(bad as never), /defineStore には createStore\(…\) で作ったストアを渡します/);
     const sa = defineStore(a);
     const sb = defineStore(b);
     assert.equal(sa.bind.x.path, "s0.x");
     assert.equal(sb.bind.y.path, "s1.y");
     assert.equal(sb.actions.stop.target, "^1.stop");
-    assert.throws(() => defineStore(a), /ストア sa を 2 回 defineStore しています/);
+    assert.throws(() => defineStore(a), /同じストアを 2 回 defineStore しています/);
     assert.equal(sa.kind, "store");
     return { view: p() };
   });
-  // 別のスタンザなら、同じ契約を使える
+  // 別のスタンザなら、同じストアを使える
   assert.deepEqual(defOf((): StanzaDefinition => { defineStore(a); return { view: p() }; }).stores, [a]);
 });
 
 test("定義関数の外で道具を呼ぶ(モジュールの最上位、return の後)と例外。道具ごとに呼んだ名前を知らせる", () => {
   let later!: () => void;
   const def = defOf((): StanzaDefinition => { later = () => defineState({}, {}); return { view: p() }; });
-  const store = createStore<{}, {}>("g");
+  const store = createStore({ initial: {}, actions: {} });
   const calls: [string, () => unknown][] = [
     ["defineState", () => defineState({}, {})],
     ["defineRef", () => defineRef("div")],
@@ -513,10 +513,6 @@ test("定義関数が投げても、次の定義の道具は正しい持ち主�
   assert.equal(ok.states.length, 1);
 });
 
-test("folio の定義関数は引数を受け取らない", () => {
-  assert.throws(() => defOf((_props: unknown): FolioDefinition => ({ kind: "folio" })), /フォリオの定義関数は引数を受け取りません/);
-});
-
 // ---- props ----
 
 test("props を引数に取る定義関数だけが needs になる。props の値は束縛、関数は操作の参照", () => {
@@ -525,7 +521,6 @@ test("props を引数に取る定義関数だけが needs になる。props の�
   defOf((props: PropsHandle<{ title: string; go: () => void }>): StanzaDefinition => {
     assert.equal((props as { kind: string }).kind, "needs");
     assert.equal(props.bind.title.path, "n.title");
-    assert.equal(props.bind.title.owner.kind, "stanza");
     assert.equal(Reflect.get(props.bind, Symbol.iterator), undefined);
     assert.ok(props.go instanceof ActionRef);
     return { view: p() };
@@ -536,20 +531,13 @@ test("props を引数に取る定義関数だけが needs になる。props の�
 
 test("定義関数の返り値の誤用:オブジェクトでない、connect が関数でない、view が文字列は例外", () => {
   for (const bad of [undefined, null, "view", 1]) assert.throws(() => defOf((): StanzaDefinition => bad as never), /定義関数は \{ view, style, connect \} を返します/, String(bad));
-  assert.throws(() => defOf((): FolioDefinition => undefined as never), /定義関数は.*を返します/);
+  assert.throws(() => defOf((): StanzaDefinition => undefined as never), /定義関数は.*を返します/);
   assert.throws(() => defOf((): StanzaDefinition => ({ view: p(), connect: "x" }) as never), /connect には関数を渡します/);
   assert.throws(() => defOf((): StanzaDefinition => ({ view: "text" }) as never), /view にはマークアップを渡します/);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})), other: 1 }) as never), /定義に other は書けません.*view、style、connect、channels、stores/);
+  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("div", {})), other: 1 }) as never), /定義に other は書けません.*view、style、connect/);
 });
 
-test("folio の根:空白だけの文字列は無視する。根が 2 つ・根なし・要素でない根は例外", () => {
-  assert.equal(defOf((): FolioDefinition => ({ kind: "folio", view: html([" ", jsx("body", {}), "\n"] as never) })).kind, "folio");
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html([jsx("body", {}), jsx("body", {})] as never) })), /根を <html> か <body> 1 つにします/);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html([] as never) })), /根を <html> か <body> 1 つにします/);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html("body" as never) })), /view にはマークアップを渡します/);
-});
-
-test("スタンザ・フォリオが返す値は、定義から style と connect を受け取る", () => {
+test("スタンザが返す値は、定義から style と connect を受け取る", () => {
   const connect = () => {};
   const def = defOf((): StanzaDefinition => ({ view: p(), style: "p { }" as never, connect }));
   assert.deepEqual(def.css, ["p { }"]);
@@ -564,10 +552,7 @@ test("スタンザ・フォリオが返す値は、定義から style と connec
 test("定義関数は、初めて使うまで呼ばれず、何度使っても 1 回だけ呼ばれる", () => {
   let runs = 0;
   const S = (): StanzaDefinition => { runs++; return { view: p() }; };
-  let folioRuns = 0;
-  const F = (): FolioDefinition => { folioRuns++; return { kind: "folio", view: html(jsx("body", {})) }; };
   assert.equal(runs, 0);
-  assert.equal(folioRuns, 0);
   // 取り出すだけ(run = false)では動かさない
   const raw = defOf(S, false);
   assert.equal(runs, 0);
@@ -578,8 +563,6 @@ test("定義関数は、初めて使うまで呼ばれず、何度使っても 1
   assert.ok(def.tree);
   defOf(S); defOf(S, false); defOf(S);
   assert.equal(runs, 1);
-  defOf(F); defOf(F);
-  assert.equal(folioRuns, 1);
 });
 
 test("collectDefs は、辿り着いた定義の定義関数を動かす(置かれなかったスタンザは動かさない)", () => {
@@ -587,7 +570,7 @@ test("collectDefs は、辿り着いた定義の定義関数を動かす(置か�
   const Leaf = (): StanzaDefinition => { runs.push("leaf"); return { view: p() }; };
   const Unused = (): StanzaDefinition => { runs.push("unused"); return { view: p() }; };
   const Mid = (): StanzaDefinition => { runs.push("mid"); return { view: html(jsx("div", { children: jsx(Leaf, {}) })) }; };
-  const App = (): FolioDefinition => { runs.push("app"); return { kind: "folio", view: doc(jsx(Mid, {})) as never }; };
+  const App = (): StanzaDefinition => { runs.push("app"); return { view: doc(jsx(Mid, {})) as never }; };
   void Unused;
   assert.deepEqual(runs, []);
   collectDefs(defOf(App, false));
@@ -611,11 +594,9 @@ test("定義関数が例外を投げたら、2 回目に使っても同じ例外
   assert.throws(() => defOf(Bad), /壊れた定義/);
 });
 
-test("defOf:スタンザかフォリオ以外は例外", () => {
+test("defOf:スタンザ以外は例外", () => {
   for (const bad of [undefined, null, {}, "stanza", 1]) assert.throws(() => defOf(bad), /定義関数を渡します/);
   assert.throws(() => defOf(() => {}), /定義関数は.*を返します/);
-  assert.equal(defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})) })).kind, "folio");
-  assert.equal(defOf((): StanzaDefinition => ({ view: p() })).kind, "stanza");
 });
 
 test("Slot / Island は JSX に書く", () => {
@@ -639,8 +620,8 @@ test("collectDefs:ID は 0 から木を辿る順(深さ優先)で、呼び直し
     const A = (): StanzaDefinition => {
       return { view: html(jsx("div", { children: [jsx(B, {}), jsx(C, {})] })) };
     };
-    const App = (): FolioDefinition => {
-      return { kind: "folio", view: doc(jsx(A, {}), jsx(D, {})) as never };
+    const App = (): StanzaDefinition => {
+      return { view: doc(jsx(A, {}), jsx(D, {})) as never };
     };
     return { App, A, B, C, D };
   };
@@ -674,10 +655,10 @@ test("collectDefs:根の直下・一覧の行・条件・スロットの子に�
   const Panel = (): StanzaDefinition => {
     return { view: html(jsx("section", { children: [jsx(Inside, {}), jsx(Slot, {})] })) };
   };
-  const App = (): FolioDefinition => {
+  const App = (): StanzaDefinition => {
     const [state] = defineState({ items: [] as { id: string }[], on: true }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
-    return { kind: "folio", view: html(jsx("body", { children: [
+    return { view: html(jsx("div", { children: [
       jsx(InRoot, {}),
       jsx("ul", { children: rows.map(() => jsx("li", { children: jsx(InRow, {}) })) }),
       jsx("div", { present: state.bind.on, children: jsx(InWhen, {}) }),
@@ -707,11 +688,11 @@ test("collectDefs:渡した ID の表に続けて振り、既にある定義は�
   const Other = (): StanzaDefinition => {
     return { view: html(jsx("div", { children: jsx(Shared, {}) })) };
   };
-  const First = (): FolioDefinition => {
-    return { kind: "folio", view: doc(jsx(Shared, {})) as never };
+  const First = (): StanzaDefinition => {
+    return { view: doc(jsx(Shared, {})) as never };
   };
-  const Second = (): FolioDefinition => {
-    return { kind: "folio", view: doc(jsx(Other, {})) as never };
+  const Second = (): StanzaDefinition => {
+    return { view: doc(jsx(Other, {})) as never };
   };
   const ids = collectDefs(defOf(First));
   assert.equal(defOf(Shared).id, "1");
@@ -729,87 +710,23 @@ test("collectDefs:渡した ID の表に続けて振り、既にある定義は�
   assert.equal(defOf(Other).id, "1");
 });
 
-// ---- createStore ----
+test("createStore は初期値を複製し、インスタンスごとに別の状態を持つ", () => {
+  const initial = { n: 1 };
+  const options = { initial, actions: { add: (state: typeof initial, n: number) => ({ n: state.n + n }) } };
+  const a = createStore(options);
+  const b = createStore(options);
+  initial.n = 10;
+  a.actions.add(2);
+  assert.deepEqual(a.get(), { n: 3 });
+  assert.deepEqual(b.get(), { n: 1 });
+});
 
-test("createStore:名前は英字で始まる英数字・- だけ(_ の可否は固定しない)。契約は名前を持ち、状態は持たない", () => {
-  for (const bad of ["", "1x", "-x", "a b", "a.b", "日本語", "a/b", undefined, null, 1, {}]) {
-    assert.throws(() => (createStore as unknown as (v: unknown) => unknown)(bad), /ストアの名前は英数字とハイフンにします/, String(bad));
+test("createStore は不正な初期値やアクションを拒否する", () => {
+  for (const input of [undefined, null, "old-name"]) {
+    assert.throws(() => createStore(input as never), /initial, actions/);
   }
-  for (const ok of ["editor", "A", "a1", "a-b", "x-"]) assert.equal(createStore(ok).name, ok);
-  // 呼ぶたびに別の契約。名前が同じでも同一ではない
-  assert.notEqual(createStore("same"), createStore("same"));
-});
-
-test("StoreContract.from:状態とアクションを持つ提供を返す。フォリオの stores に書くと提供になる", () => {
-  const store = createStore<{ n: number }, { add(n: number): void }>("c1");
-  const def = defOf((): FolioDefinition => {
-    const [state, actions] = defineState({ n: 0 }, { add: (st, d: number) => ({ n: st.n + d }) });
-    const provide = store.from(state, actions);
-    assert.equal(provide.store, store);
-    assert.equal(provide.state, state);
-    assert.equal(provide.actions, actions);
-    return { kind: "folio", view: html(jsx("body", {})), stores: [provide] };
-  });
-  assert.equal(def.provides.length, 1);
-  assert.equal(def.provides[0]!.store, store);
-  assert.deepEqual(def.provides[0]!.source, { state: 0, actions: 0 });
-});
-
-test("stores の誤用:提供でない値、2 回の提供(render.test.ts にも同じ確認がある)、別のスタンザの状態・アクション、状態でない取っ手は例外", () => {
-  const store = createStore<{ n: number }, { add(n: number): void }>("c2");
-  let foreign!: { state: any; actions: any };
-  defOf((): StanzaDefinition => { const [state, actions] = defineState({ n: 0 }, { add: (st, _d: number) => st }); foreign = { state, actions }; return { view: p() }; });
-  const make = (stores: (state: any, actions: any) => unknown[]) => () => defOf((): FolioDefinition => {
-    const [state, actions] = defineState({ n: 0 }, { add: (st, _d: number) => st });
-    return { kind: "folio", view: html(jsx("body", {})), stores: stores(state, actions) as never };
-  });
-  assert.throws(make(() => [{ store, state: 1, actions: 2 }]), /stores には store\.from\(state, actions\) を並べます/);
-  assert.throws(make(() => ["store"]), /stores には store\.from/);
-  assert.throws(make(() => [undefined]), /stores には store\.from/);
-  assert.throws(make((s, a) => [store.from(s, a), store.from(s, a)]), /ストア c2 を stores に 2 回書いています/);
-  assert.throws(make((_, a) => [store.from(foreign.state, a)]), /別のスタンザ\(.+\)のハンドルを使っています/);
-  assert.throws(make(s => [store.from(s, foreign.actions)]), /別のスタンザ\(.+\)のハンドルを使っています/);
-  assert.throws(make(s => [store.from(s, s)]), /actions のハンドルではありません/);
-  assert.throws(make((_, a) => [store.from(a, a)]), /state のハンドルではありません/);
-  assert.throws(make(() => [store.from({} as never, {} as never)]), /c2\.from には、defineState の状態か、get と subscribe を持つ値を渡します/);
-  // 外の値には、アクションを関数で渡す(フォリオのアクションのハンドルや、関数でない欄は例外)
-  const outside = { get: () => ({ n: 0 }), subscribe: () => {} };
-  assert.throws(make((_, a) => [store.from(outside, a)]), /アクションを契約の名前ごとの関数で渡します/);
-  assert.throws(make(() => [store.from(outside, { add: 1 } as never)]), /アクションを契約の名前ごとの関数で渡します/);
-  assert.throws(make(() => [store.from(outside, null as never)]), /アクションを契約の名前ごとの関数で渡します/);
-  assert.equal(make(() => [store.from(outside, { add: () => {} })])().provides.length, 1);
-  // 別々の契約なら、複数提供できる
-  const other = createStore<{ n: number }, { add(n: number): void }>("c3");
-  assert.equal(make((s, a) => [store.from(s, a), other.from(s, a)])().provides.length, 2);
-});
-
-test("stores 欄は、ストアを 1 つも提供しなくても空で通る。stores: [] の提供は 0 件", () => {
-  assert.equal(defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})), stores: [] })).provides.length, 0);
-  assert.equal(defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})) })).provides.length, 0);
-});
-
-// ---- channels / stores 欄をスタンザに書いた場合 ----
-
-test("channels 欄:フォリオでは、別のスタンザの状態・チャネルでない値は例外", () => {
-  const ch = createChannel("dt", { mode: oneOf(["a", "b"], { default: "a" }) });
-
-  let foreign!: any;
-  defOf((): StanzaDefinition => { [foreign] = defineState({ mode: "a" as const }, {}); return { view: p() }; });
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})), channels: [ch.from(foreign, st => st as never)] })), /別のスタンザ\(.+\)のハンドルを使っています/);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})), channels: [{ channel: ch }] as never })), /channels には channel\.from\(state, …\) を並べます/);
-});
-
-test("channels 欄:フォリオが 1 つのチャネルを書くと、定義に状態の番号と一緒に残る", () => {
-  const ch = createChannel("dt2", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const def = defOf((): FolioDefinition => {
-    defineState({ unused: 0 }, {});
-    const [state] = defineState({ mode: "b" as "a" | "b" }, {});
-    return { kind: "folio", view: html(jsx("body", {})), channels: [ch.from(state, st => ({ mode: st.mode }))] };
-  });
-  assert.equal(def.writes.length, 1);
-  assert.equal(def.writes[0]!.channel, ch);
-  assert.deepEqual(def.writes[0]!.source, { state: 1 });
-  assert.deepEqual(def.writes[0]!.map({ mode: "b" }), { mode: "b" });
+  assert.throws(() => createStore({ initial: 1 as never, actions: {} }), /initial/);
+  assert.throws(() => createStore({ initial: {}, actions: { bad: 1 } as never }), /actions/);
 });
 
 // ---- defineState の初期値の誤用 ----
@@ -845,25 +762,4 @@ test("collectDefs:定義関数が投げた定義には ID を振らず、登録�
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
   assert.equal(ids.size, 0);
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
-});
-
-test("collectDefs: JSX にフォリオがあると定義を追加せず、再試行でも拒否する", () => {
-  const Existing = (): StanzaDefinition => ({ view: p() });
-  const Leaf = (): StanzaDefinition => ({ view: p() });
-  const Nested = (): FolioDefinition => ({ kind: "folio" });
-  const App = (): FolioDefinition => ({
-    kind: "folio",
-    view: html(jsx("body", { children: [jsx(Leaf, {}), jsx(Nested, {})] })),
-  });
-  const existing = defOf(Existing);
-  const ids = collectDefs(existing);
-  const app = defOf(App);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    assert.throws(() => collectDefs(app, ids), /フォリオは JSX に置けません/);
-    assert.deepEqual([...ids], [["0", existing]]);
-    assert.equal(app.id, "folio");
-    assert.equal(defOf(Leaf).id, "stanza");
-  }
-  collectDefs(defOf(Leaf), ids);
-  assert.equal(ids.get("1"), defOf(Leaf));
 });

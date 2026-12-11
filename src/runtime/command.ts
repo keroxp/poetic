@@ -1,5 +1,5 @@
 // 命令(createCommand の契約)を送り、受けているスタンザの関数を呼ぶ。命令は状態に残らない一度きりの出来事。
-// 受け手は文書に 1 組(フォリオは文書に 1 つ)。受け手は connect の signal で外れるので、フォリオの stop で残らない。
+// 受け手は文書に 1 組。受け手は connect の signal で外れるので、ルートを止めると解除される。
 
 import type { CommandContract } from "../define.ts";
 import { guard } from "./error.ts";

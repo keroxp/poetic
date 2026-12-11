@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { createRoot, html, css, type FolioDefinition, type StanzaDefinition, type Props, defineState, createCommand, defineCommand } from "./index.ts";
+import { createRoot, html, css, type StanzaDefinition, type Props, defineState, createCommand, defineCommand } from "./index.ts";
 
 export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -126,9 +126,9 @@ export const Handled = (): StanzaDefinition => {
   };
 };
 
-// フォリオとスタンザを置ける場所は型で分かれる。
-const App = (): FolioDefinition => {
-  return { kind: "folio", view: html(<body><Checked /></body>) };
+// 同じスタンザを JSX と mount の両方に渡せる。
+const App = (): StanzaDefinition => {
+  return { view: html(<div><Checked /></div>) };
 };
 
 const Text = (props: Props<{ text: string }>): StanzaDefinition => ({
@@ -139,15 +139,12 @@ const Count = (props: Props<{ count: number }>): StanzaDefinition => ({
 });
 
 void (() => {
-  const root = createRoot(App, document.body);
+  const root = createRoot();
   root.mount(Checked, document.body);
-
-  // @ts-expect-error フォリオは JSX に置けない
   void <App />;
-  // @ts-expect-error フォリオは mount できない
   root.mount(App, document.body);
-  // @ts-expect-error スタンザは createRoot に渡せない
-  createRoot(Checked, document.body);
+  // @ts-expect-error createRoot は設定を受け取る
+  createRoot(App);
   // @ts-expect-error JSX の置き場所では doc が必須
   void <DocView />;
 

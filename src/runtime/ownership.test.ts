@@ -3,8 +3,8 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type FolioDefinition, html, Slot, type StanzaDefinition, defineState, defineRef } from "../index.ts";
-import { createRoot, mount } from "../testing/mount.ts";
+import { html, Slot, type StanzaDefinition, defineState, defineRef } from "../index.ts";
+import { mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -51,7 +51,7 @@ function slotPair() {
 
 // ---- 条件 × 一覧 × connect の境界 ----
 
-// ---- フォリオと静的な DOM、createRoot の失敗、ストアの検査の対象 ----
+// ---- フォリオと静的な DOM、mountApp の失敗、ストアの検査の対象 ----
 
 const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
@@ -71,18 +71,18 @@ function staticBody() {
   return { span, button };
 }
 
-const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): FolioDefinition => {
+const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
-  return { kind: "folio", view: html(jsx("body", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
+  return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 };
 
 /** 手書きの静的な要素に書いた書式が、フォリオ自身の要素の書式と同じであること(書式が変わったらここで落ちて分かる) */
 const sameFormat = (own: Element | null, attr: string, written: string) =>
   assert.ok(own?.getAttribute(attr)?.split(" ").includes(written), `内部の書式が変わった: ${attr}=${own?.getAttribute(attr)} に ${written} が無い`);
 
-// ---- createRoot の巻き戻し ----
+// ---- mountApp の巻き戻し ----
 
-// ---- createRoot のストア検査の対象 ----
+// ---- mountApp のストア検査の対象 ----
 
 // ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
 
@@ -139,14 +139,14 @@ test("Slot:置いた側の connect が差し込み口の中身を書くと、見
 
 test("フォリオは、自分が置いた <body> 直下の要素の束縛は書く(静的な要素と区別する前提の確認)", async () => {
   staticBody();
-  track(createRoot(statefulApp(), document.body));
+  track(mountApp(statefulApp(), document.body));
   assert.equal(text(document.body, "output.n"), "42");
   assert.equal(document.querySelector("output.n")!.getAttribute("title"), "42");
 });
 
 test("フォリオは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
   const { span } = staticBody();
-  track(createRoot(statefulApp(), document.body));
+  track(mountApp(statefulApp(), document.body));
   sameFormat(document.querySelector("output.n"), "data-bind", span.getAttribute("data-bind")!);
   assert.equal(document.querySelector("output.n")!.getAttribute("title"), "42");
   assert.equal(span.hasAttribute("title"), false);
@@ -156,7 +156,7 @@ test("フォリオは、手書きの静的な要素の data-bind を自分のも
 test("フォリオは、手書きの静的な要素の data-on を自分の操作として動かさない", async () => {
   const { button } = staticBody();
   // click の委譲のリスナーが付くよう、click を持つスタンザを置く
-  track(createRoot(statefulApp(Clicker()), document.body));
+  track(mountApp(statefulApp(Clicker()), document.body));
   sameFormat(document.querySelector("button.own"), "data-on", button.getAttribute("data-on")!);
   click(document.querySelector("button.own")!);   // 委譲のリスナーが生きていて、書式が通ることの確認
   assert.equal(text(document.body, "output.n"), "43");
@@ -164,12 +164,12 @@ test("フォリオは、手書きの静的な要素の data-on を自分の操�
   assert.equal(text(document.body, "output.n"), "43");
 });
 
-test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" があっても、createRoot は落ちず、その要素を書き換えない", async () => {
+test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" があっても、mountApp は落ちず、その要素を書き換えない", async () => {
   document.body.replaceChildren();
   const legacy = Object.assign(document.createElement("div"), { textContent: "knockout" });
   legacy.setAttribute("data-bind", "text:name");
   document.body.append(legacy);
-  track(createRoot(statefulApp(), document.body));
+  track(mountApp(statefulApp(), document.body));
   assert.equal(legacy.textContent, "knockout");
   assert.deepEqual(legacy.getAttributeNames(), ["data-bind"]);
 });
@@ -177,15 +177,14 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
 test("フォリオの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
-  const App = (): FolioDefinition => {
+  const App = (): StanzaDefinition => {
     const badge = defineRef("span");
     return {
-      kind: "folio",
-      view: html(jsx("body", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),
+      view: html(jsx("div", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),
       connect: ({ use, unsafeElement }) => { get = () => unsafeElement(use(badge)); },
     };
   };
-  track(createRoot(App, document.body));
+  track(mountApp(App, document.body));
   const own = document.querySelector(".own-badge")!;
   assert.equal(get(), own);
   const stat = Object.assign(document.createElement("span"), { textContent: "static" });

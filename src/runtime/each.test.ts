@@ -4,8 +4,8 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Slot, createStore, type FolioDefinition, html, type StanzaDefinition, type Props, defineState, defineEach, defineStore } from "../index.ts";
-import { collectErrors, createRoot, mount, provide } from "../testing/mount.ts";
+import { Slot, createStore, html, type StanzaDefinition, type Props, defineState, defineEach, defineStore } from "../index.ts";
+import { collectErrors, mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { ElementHandle } from "../define.ts";
 import assert from "node:assert/strict";
@@ -35,7 +35,7 @@ function elementList(initial: Item[]) {
 const lis = (root: ParentNode) => [...root.querySelectorAll("li")];
 const texts = (root: ParentNode) => lis(root).map(li => li.textContent);
 
-// ---- createRoot(defineStore する mount より前に置く。ファイル末尾の注記を参照) ----
+// ---- mountApp(defineStore する mount より前に置く。ファイル末尾の注記を参照) ----
 
 // ---- 行がスタンザ ----
 
@@ -120,15 +120,15 @@ const childRows = (li: Element) => [...li.querySelectorAll(":scope > ul > li")];
 
 // ---- props を元にした一覧 ----
 
-// ---- 以下は defineStore する mount を含む。定義の登録は戻らないので、createRoot のテストより後ろに置く ----
+// ---- 以下は defineStore する mount を含む。定義の登録は戻らないので、mountApp のテストより後ろに置く ----
 
-test("createRoot でも、初期の行が描かれ、項目の変化に追従する", () => {
+test("mountApp でも、初期の行が描かれ、項目の変化に追従する", () => {
   const { List, control } = elementList([item("a"), item("b")]);
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+  const App = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
   };
   document.body.replaceChildren();
-  track(createRoot(App, document.body));
+  track(mountApp(App, document.body));
   assert.deepEqual(texts(document), ["A", "B"]);
   const [a] = lis(document);
   control.set([item("c"), item("a", "A2")]);
@@ -136,13 +136,13 @@ test("createRoot でも、初期の行が描かれ、項目の変化に追従す
   assert.equal(lis(document)[1], a);
 });
 
-test("createRoot でも、キーが空文字の行は初期の行がそのまま使い回され、重ねて置かれない", () => {
+test("mountApp でも、キーが空文字の行は初期の行がそのまま使い回され、重ねて置かれない", () => {
   const { List, control } = elementList([item(""), item("b")]);
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+  const App = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
   };
   document.body.replaceChildren();
-  track(createRoot(App, document.body));
+  track(mountApp(App, document.body));
   assert.deepEqual(lis(document).map(li => li.getAttribute("data-key")), ["", "b"]);
   const [empty] = lis(document);
   control.set([item("b"), item("", "E2")]);
@@ -150,14 +150,14 @@ test("createRoot でも、キーが空文字の行は初期の行がそのまま
   assert.equal(lis(document)[1], empty);
 });
 
-test("createRoot でも、present で出し入れする要素の中の一覧(file-tree の形)が、開いた後の変化に追従する", () => {
+test("mountApp でも、present で出し入れする要素の中の一覧(file-tree の形)が、開いた後の変化に追従する", () => {
   const files = (names: string[]) => names.map(n => leaf(n, [], "/src"));
   const { Tree, control } = treeApp([leaf("src", files(["a", "b"]))]);
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(Tree, {}) }) })) };
+  const App = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(Tree, {}) }) })) };
   };
   document.body.replaceChildren();
-  track(createRoot(App, document.body));
+  track(mountApp(App, document.body));
   const src = document.querySelector("#app > ul > li")!;
   assert.equal(src.querySelector("ul"), null);
   toggle(src);
@@ -192,14 +192,14 @@ function presentRows(initial: Array<{ id: string; open: boolean }>) {
 
 const shown = (root: ParentNode) => [...root.querySelectorAll("li")].map(li => li.querySelector("b")?.textContent ?? "-");
 
-for (const via of ["mount", "createRoot"] as const) {
+for (const via of ["mount", "mountApp"] as const) {
   const place = (List: ReturnType<typeof presentRows>["List"]): ParentNode => {
     if (via === "mount") return track(mount(List, host())).element;
-    const App = (): FolioDefinition => {
-      return { kind: "folio", view: html(jsx("body", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
+    const App = (): StanzaDefinition => {
+      return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
     };
     document.body.replaceChildren();
-    track(createRoot(App, document.body));
+    track(mountApp(App, document.body));
     return document.querySelector("#app")!;
   };
 
@@ -791,9 +791,10 @@ test("一覧の行の focus={row.bind.x} は、後から複製した行では動
 });
 
 test("ストアから作る一覧(defineEach(store, …))が、ストアの状態の変化に追従する", () => {
-  const listStore = createStore<{ items: Item[] }, Record<string, never>>("list");
-  const state = live({ items: [item("a"), item("b")] });
-  track(provide(listStore, state, {}));
+  const listStore = createStore({
+    initial: { items: [item("a"), item("b")] },
+    actions: { replace: (_, items: Item[]) => ({ items }) },
+  });
   const Rows = (): StanzaDefinition => {
     const store = defineStore(listStore);
     const rows = defineEach(store, st => st.items, i => i.id);
@@ -802,7 +803,7 @@ test("ストアから作る一覧(defineEach(store, …))が、ストアの状�
   const m = track(mount(Rows, host()));
   const [a] = lis(m.element);
   assert.deepEqual(texts(m.element), ["A", "B"]);
-  state.set({ items: [item("c"), item("a", "A2")] });
+  listStore.actions.replace([item("c"), item("a", "A2")]);
   assert.deepEqual(texts(m.element), ["C", "A2"]);
   assert.equal(lis(m.element)[1], a);
 });

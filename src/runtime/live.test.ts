@@ -4,8 +4,8 @@
 
 import { assertDev, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, html, type StanzaDefinition, type LiveValue, type Props, defineStore } from "../index.ts";
-import { mount, provide } from "../testing/mount.ts";
+import { html, type StanzaDefinition, type LiveValue, type Props } from "../index.ts";
+import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -64,14 +64,6 @@ const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 
 // ---- mount の props(LiveValue) ----
 
-// ---- provide(外の get / subscribe) ----
-
-const extStore = createStore<{ n: number }, { bump(): void }>("unsubscribe-ext");
-const Reader = (): StanzaDefinition => {
-  const s = defineStore(extStore);
-  return { view: html(jsx("output", { children: s.bind.n })) };
-};
-
 test("LiveValue:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で描き直さない", () => {
   const v = leaky("a");
   const m = mount(Title, host(), { props: { text: v } });
@@ -118,66 +110,4 @@ test("LiveValue:subscribe が何も返さないアダプタも受け付ける(�
   v.set("b");
   assert.equal(m.element.textContent, "b");
   assert.doesNotThrow(() => m.stop());
-});
-
-test("外の値のストア(provide):signal を無視するアダプタでも、読むスタンザを stop すると解除関数が 1 回だけ呼ばれ、描き直さない", () => {
-  const state = leaky({ n: 1 });
-  track(provide(extStore, state, { bump: () => state.set({ n: state.get().n + 1 }) }));
-  const m = mount(Reader, host());
-  assertDev();
-  assert.equal(state.listeners.size, 1);
-  state.set({ n: 2 });
-  assert.equal(m.element.textContent, "2");
-  const before = devStats().renders[idOf(m.element)]!;
-  m.stop();
-  assert.equal(state.stats.offs, 1);
-  assert.equal(state.listeners.size, 0);
-  state.set({ n: 3 });
-  assert.equal(m.element.textContent, "2");
-  assert.equal(devStats().renders[idOf(m.element)], before);
-});
-
-test("外の値のストア(provide):提供を終えると、読んでいたスタンザの購読も解除関数で外れる", () => {
-  const state = leaky({ n: 1 });
-  const off = provide(extStore, state, { bump() {} });
-  const m = track(mount(Reader, host()));
-  off();
-  assert.equal(m.element.isConnected, false);
-  assert.equal(state.stats.offs, 1);
-  assert.equal(state.listeners.size, 0);
-});
-
-test("外の値のストア(provide):connect の use(store).subscribe も、signal の中断で解除関数が 1 回だけ呼ばれる。戻り値は常に関数", () => {
-  const state = leaky({ n: 1 });
-  track(provide(extStore, state, { bump() {} }));
-  const seen: number[] = [];
-  let returned: unknown;
-  const Probe = (): StanzaDefinition => {
-    const s = defineStore(extStore);
-    return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(v => seen.push(v.n), { signal }); } };
-  };
-  const m = mount(Probe, host());
-  assert.equal(typeof returned, "function");
-  assert.equal(state.listeners.size, 2);   // 描き直し用と、connect の購読
-  state.set({ n: 2 });
-  m.stop();
-  assert.equal(state.stats.offs, 2);
-  assert.equal(state.listeners.size, 0);
-  state.set({ n: 3 });
-  assert.deepEqual(seen, [2]);
-  (returned as () => void)();
-  assert.equal(state.stats.offs, 2);   // 中断で外した後に呼んでも、もう呼ばない
-});
-
-test("外の値のストア(provide):subscribe が何も返さないアダプタでも、use(store).subscribe は関数を返す", () => {
-  const state = silent({ n: 1 });
-  track(provide(extStore, state, { bump() {} }));
-  let returned: unknown;
-  const Probe = (): StanzaDefinition => {
-    const s = defineStore(extStore);
-    return { view: html(jsx("div", {})), connect: ({ use, signal }) => { returned = use(s).subscribe(() => {}, { signal }); } };
-  };
-  track(mount(Probe, host()));
-  assert.equal(typeof returned, "function");
-  assert.doesNotThrow(() => (returned as () => void)());
 });

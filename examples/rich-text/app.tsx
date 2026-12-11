@@ -1,11 +1,10 @@
-import { type FolioDefinition, html, css } from "poetic";
+import { type StanzaDefinition, html, css } from "poetic";
 import { Note } from "./rich-text.tsx";
 
-export const App = (): FolioDefinition => {
+export const App = (): StanzaDefinition => {
   return {
-    kind: "folio",
     view: html(
-      <body>
+      <div>
         <header class="sample-header">
           <h1>リッチテキストの欄:島(Island)</h1>
           <p>本文は contenteditable の島に置き、構造はブラウザが作る。ランタイムは島の中を描かず、見張りもしない。<a href="/index.html">一覧へ</a></p>
@@ -17,7 +16,7 @@ export const App = (): FolioDefinition => {
             保存した本文だけが状態に入り、localStorage に書かれます。編集欄を閉じると未保存の変更は捨てられ、開き直すと保存した本文から始まります。
           </p>
         </main>
-      </body>
+      </div>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

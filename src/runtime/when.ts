@@ -3,7 +3,7 @@
 import { parsePath } from "../define.ts";
 import { type Instance, instances } from "./context.ts";
 import { stopInside } from "./each.ts";
-import { adoptPlaced, forgetPlaced, placementOwner } from "./ownership.ts";
+import { placementOwner } from "./ownership.ts";
 import { type Rec, dropUnit, ensureUnit, registerSubtree, trackChild } from "./table.ts";
 import { valueAt } from "./values.ts";
 import { failed, startChild } from "./start.ts";
@@ -46,7 +46,6 @@ function evalWhen(inst: Instance, rec: Rec) {
   if (want && !shown) {
     const el = template.content.firstElementChild!.cloneNode(true) as Element;
     template.after(el);
-    adoptPlaced(template, el);
     ensureUnit(inst, el);
     registerSubtree(inst, el);
     for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
@@ -61,7 +60,6 @@ function evalWhen(inst: Instance, rec: Rec) {
     stopInside(inst, shown);
     dropUnit(inst, shown);
     shown.remove();
-    forgetPlaced(shown);
   }
 }
 
@@ -97,7 +95,6 @@ export function lifecycle(inst: Instance): boolean {
     if (want && !current) {
       const el = template.content.firstElementChild!.cloneNode(true) as Element;
       template.after(el);
-      adoptPlaced(template, el);
       ensureUnit(inst, el);
       registerSubtree(inst, el);
       const child = startChild(inst, el);
@@ -119,7 +116,6 @@ export function lifecycle(inst: Instance): boolean {
       stopInside(inst, next!);   // 差し込み口の中身に自分が置いたスタンザ
       dropUnit(inst, next!);
       next!.remove();
-      forgetPlaced(next!);
     }
   }
   } catch (error) {

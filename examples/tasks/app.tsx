@@ -1,11 +1,10 @@
-import { type FolioDefinition, html, css } from "poetic";
+import { type StanzaDefinition, html, css } from "poetic";
 import { Reader } from "./reader.tsx";
 
-export const App = (): FolioDefinition => {
+export const App = (): StanzaDefinition => {
   return {
-    kind: "folio",
     view: html(
-      <body>
+      <div>
         <header class="sample-header">
           <h1>非同期の操作と名前付きの引数:defineTask と .with({"{ … }"})</h1>
           <p>アクションは純粋なまま、非同期の処理は defineTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
@@ -17,7 +16,7 @@ export const App = (): FolioDefinition => {
             保存を続けて押すと順に行い(queue)、送信の二度押しは捨てます(drop)。
           </p>
         </main>
-      </body>
+      </div>
     ),
     style: css`
       main { max-width: 720px; padding: 12px 16px; }

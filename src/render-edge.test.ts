@@ -2,17 +2,18 @@
 // render.test.ts / attr.test.ts / channel.test.ts にあるものは重ねない。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Island, Slot, css, defOf, type FolioDefinition, html, type StanzaDefinition, type PropsHandle, defineState, defineRef, defineEach } from "./define.ts";
+import { Island, Slot, css, defOf, html, type StanzaDefinition, type PropsHandle, defineState, defineRef, defineEach } from "./define.ts";
 import { attrText } from "./attr.ts";
 import { bool, color, createChannel, dimension, fontFamily, image, keyword, num, oneOf, percent, px, text } from "./channel.ts";
 import { Fragment, jsx, jsxs } from "./jsx-runtime.ts";
 import { jsxDEV, Fragment as DevFragment } from "./jsx-dev-runtime.ts";
-import { renderFolio, renderStanza, toHTML, type OutNode } from "./render.ts";
+import { renderStanza, toHTML, type OutNode } from "./render.ts";
+import { renderChildren } from "./testing/render.ts";
 
-const doc = (...children: unknown[]) => jsx("body", { children });
-const markup = (r: ReturnType<typeof renderFolio>) => r.mounts.map(m => toHTML(m.nodes)).join("");
+const doc = (...children: unknown[]) => jsx("div", { children });
+const markup = (r: ReturnType<typeof renderChildren>) => r.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ置いたページを描く */
-const place = (S: unknown) => markup(renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(S, {}))) })));
+const place = (S: unknown) => markup(renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) })));
 /** view だけのスタンザ */
 const plain = (view: unknown, style?: string) => (): StanzaDefinition => ({ view: html(view as never), ...(style ? { style: style as never } : {}) });
 const el = (tag: string, attrs: [string, string][] = [], children: OutNode[] = []): OutNode => ({ kind: "element", tag, attrs, children });
@@ -209,11 +210,6 @@ test("値に書けないもの(関数、オブジェクト、別の操作)を属
   assert.throws(() => place(S), /属性 title に書けない値です/);
 });
 
-test("フォリオの根の <html> / <body> は、フォリオの外ではどの深さでも置けない", () => {
-  assert.throws(() => place(plain(jsx("html", {}))), /根が <html> のスタンザは kind: "folio" を返すフォリオ/);
-  assert.throws(() => place(plain(jsx("div", { children: jsx("html", {}) }))), /<html> はフォリオの根にだけ/);
-});
-
 test("スタンザの view の根は要素 1 つ。テキストだけ、複数、空は描画エラー(空白だけのテキストは数えない)", () => {
   assert.throws(() => place(plain("ただのテキスト")), /view にはマークアップ/);
   assert.throws(() => place(plain([jsx("p", {}), jsx("p", {})])), /根の要素を 1 つにします/);
@@ -377,10 +373,10 @@ test("Slot の中身を持つスタンザの CSS は、差し込み口の中に�
       `,
     };
   };
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc(jsx(Parent, {}))) };
+  const App = (): StanzaDefinition => {
+    return { view: html(doc(jsx(Parent, {}))) };
   };
-  const r = renderFolio(App);
+  const r = renderChildren(App);
   const id = defOf(Parent).id;
   const parentCss = r.styles.find(s => s.id === id)!.css;
   assert.ok(parentCss.startsWith(`@scope ([data-stanza="${id}"], [data-slot-owner="${id}"]) to `));
@@ -392,7 +388,7 @@ test("Slot の中身を持つスタンザの CSS は、差し込み口の中に�
 
 test("Slot の中身を持たないスタンザの CSS には、差し込み口のスコープも :not も付けない", () => {
   const S = plain(jsx("div", {}), ":scope { gap: 1px; }");
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
   assert.doesNotMatch(r.css, /data-slot-owner/);
   assert.doesNotMatch(r.css, /:not\(\[data-slot\]\)/);
 });
@@ -491,7 +487,7 @@ test("スタンザの view にある <style> / <script> の検査は、入れ子
 
 test("スタンザの CSS は @scope で包む。下限は子のスタンザの根の子と差し込み口の子", () => {
   const S = plain(jsx("p", {}), ":scope { margin: 0; }\np { color: red; }");
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
   const id = defOf(S).id;
   assert.equal(r.styles.find(s => s.id === id)!.css,
     `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) {\n:scope { margin: 0; }\np { color: red; }\n}`);
@@ -505,7 +501,7 @@ test("css.island は同じ @scope の中で島の要素の下に入れ子にし�
       style: [css`:scope { a: 1; }`, css.island`.cm-scroller { b: 1; }`, css`p { c: 1; }`, css.island`&.x .cm-cursor { d: 1; }`],
     };
   };
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
   const id = defOf(S).id;
   const scope = `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *)`;
   const entry = r.styles.find(s => s.id === id)!;
@@ -518,26 +514,24 @@ test("css.island だけのスタンザも styles に出す(css は空)。:scope 
   const Only = (): StanzaDefinition => {
     return { view: html(jsx("div", {})), style: css.island`.x { a: 1; }` };
   };
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(Only, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Only, {}))) }));
   const entry = r.styles.find(s => s.id === defOf(Only).id)!;
   assert.equal(entry.css, "");
   assert.match(entry.island, /\[data-island\] \{\n\.x \{ a: 1; \}/);
   const Scope = (): StanzaDefinition => {
     return { view: html(jsx("div", {})), style: [css.island`:scope .x { a: 1; }`] };
   };
-  assert.throws(() => renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(Scope, {}))) })), /css\.island の中に :scope は書けません/);
+  assert.throws(() => renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Scope, {}))) })), /css\.island の中に :scope は書けません/);
   const Frames = (): StanzaDefinition => {
     return { view: html(jsx("div", {})), style: css.island`@keyframes spin { to { a: 1; } }` };
   };
-  assert.throws(() => renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(Frames, {}))) })), /@keyframes の名前「spin」は大域です/);
+  assert.throws(() => renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Frames, {}))) })), /@keyframes の名前「spin」は大域です/);
 });
 
 test("style に css`…` / css.island`…` 以外を渡すと、定義でエラー(配列の中も見る)", () => {
   assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: 1 as never })), /css\.island/);
   assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: [css`a{}`, { text: "x" }] as never })), /css\.island/);
   assert.doesNotThrow(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: [] })));
-  assert.doesNotThrow(() => defOf((): FolioDefinition => ({ kind: "folio", style: [] })));
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", style: css.island`.x {}` })), /view のないフォリオには style を書けません/);
 });
 
 test("CSS が空(空白だけを含む)のスタンザは、styles に出さない。styles は描いた順で、css はそれを改行でつなぐ", () => {
@@ -545,18 +539,18 @@ test("CSS が空(空白だけを含む)のスタンザは、styles に出さな�
   const B = plain(jsx("b", {}), "  \n\t ");
   const C = plain(jsx("u", {}));
   const D = plain(jsx("s", {}), ":scope { d: 1; }");
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc(jsx(A, {}), jsx(B, {}), jsx(C, {}), jsx(D, {}))), style: css`:scope { f: 1; }` };
+  const App = (): StanzaDefinition => {
+    return { view: html(doc(jsx(A, {}), jsx(B, {}), jsx(C, {}), jsx(D, {}))), style: css`:scope { f: 1; }` };
   };
-  const r = renderFolio(App);
+  const r = renderChildren(App);
   assert.deepEqual(r.styles.map(s => s.id), [defOf(App).id, defOf(A).id, defOf(D).id]);
   assert.equal(r.css, r.styles.map(s => s.css).join("\n"));
-  assert.equal(renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc()) })).css, "");
+  assert.equal(renderChildren((): StanzaDefinition => ({ view: html(doc()) })).css, "");
 });
 
 test("スタンザの CSS:html / body / :root を主語にできない(クラスなどが続いても、カンマの 2 つ目、@media の中でも)", () => {
   const bad = (style: string) => () => place(plain(jsx("p", {}), style));
-  assert.throws(bad("body { margin: 0; }"), /「body」は body を指しています.*フォリオの css/);
+  assert.throws(bad("body { margin: 0; }"), /「body」は body を指しています.*静的な CSS/);
   assert.throws(bad("html { margin: 0; }"), /html を指しています/);
   assert.throws(bad(":root { --x: 1; }"), /:root を指しています/);
   assert.throws(bad("body.dark { margin: 0; }"), /「body\.dark」は body\.dark を指しています/);
@@ -568,17 +562,6 @@ test("スタンザの CSS:html / body / :root を主語にできない(クラス
   assert.doesNotThrow(bad("bodyx { margin: 0; } :scope { margin: 0; } p:where(.body) { margin: 0; }"));
   // コメントの中は見ない
   assert.doesNotThrow(bad("/* body { margin: 0; } */ p { margin: 0; }"));
-});
-
-test("フォリオの CSS:根が <html> なら html と :root は指せない(body は指せる)。根が <body> なら body も指せない", () => {
-  const onHtml = (style: string) => () => renderFolio((): FolioDefinition => ({ kind: "folio", view: html(jsx("html", {})), style: style as never }));
-  assert.throws(onHtml("html { margin: 0; }"), /フォリオの根の要素は :scope で指します/);
-  assert.throws(onHtml(":root { --x: 1; }"), /:root を指しています/);
-  assert.doesNotThrow(onHtml("body { margin: 0; }"));
-  assert.doesNotThrow(onHtml(":scope { margin: 0; }"));
-  const onBody = (style: string) => () => renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc()), style: style as never }));
-  assert.throws(onBody("body { margin: 0; }"), /body を指しています/);
-  assert.throws(onBody("html { margin: 0; }"), /html を指しています/);
 });
 
 test("根の要素のクラスは :scope か & なしでは指せない。子孫や似た名前のクラスは指せる", () => {
@@ -602,56 +585,6 @@ test("大域の at-rule:@font-face の family は、引用符なしでも単引�
   assert.throws(lit("@font-face { src: local(Arial); }"), /@font-face の名前「」/);
   assert.throws(lit("@keyframes \"spin\" { to { opacity: 0 } }"), /@keyframes の名前「spin」/);
   assert.throws(lit("@-moz-keyframes spin { to { opacity: 0 } }"), /@keyframes の名前「spin」/);
-});
-
-// ---------------------------------------------------------------- フォリオのチャネル(render.ts の書き出し)
-
-test("フォリオのチャネル:属性と CSS 変数の初期値を、チャネルの書式で書き出す", () => {
-  const ch = createChannel("t", {
-    dark: bool({ default: false }),
-    gap: px({ min: 0, max: 20, default: 4 }),
-    accentColor: color({ default: "#000" }),
-    label: text({ default: "" }),
-  });
-  const App = (): FolioDefinition => {
-    const [state] = defineState({ dark: true, gap: 99, c: " red ", label: `a"b` }, {});
-    return { kind: "folio", view: html(doc()), channels: [ch.from(state, st => ({ dark: st.dark, gap: st.gap, accentColor: st.c, label: st.label }))] };
-  };
-  const r = renderFolio(App);
-  assert.deepEqual([...r.rootAttrs], [["data-t-dark", "true"]]);
-  assert.deepEqual([...r.rootVars], [["--t-gap", "20px"], ["--t-accent-color", "red"], ["--t-label", `"a\\"b"`]]);
-});
-
-test("フォリオのチャネル:map が範囲外の値、キーの欠け、型違いを返すと描画エラー。余分なキーは無視する", () => {
-  const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }), gap: px({ min: 0, max: 9, default: 1 }) });
-  const withMap = (map: (st: any) => any) => (): FolioDefinition => {
-    const [state] = defineState({ m: "a", g: 1 }, {});
-    return { kind: "folio", view: html(doc()), channels: [ch.from(state, map)] };
-  };
-  assert.throws(() => renderFolio(withMap(() => ({ mode: "z", gap: 1 }))), /oneOf の候補にない値です: z/);
-  assert.throws(() => renderFolio(withMap(() => ({ mode: "a" }))), /px に数値以外が渡されました: undefined/);
-  assert.throws(() => renderFolio(withMap(() => ({ gap: 1 }))), /oneOf の候補にない値です: undefined/);
-  assert.throws(() => renderFolio(withMap(() => ({ mode: "a", gap: "1" }))), /px に数値以外/);
-  const r = renderFolio(withMap(() => ({ mode: "b", gap: 3, extra: "x" })));
-  assert.deepEqual([...r.rootAttrs.keys()], ["data-t-mode"]);
-  assert.deepEqual([...r.rootVars.keys()], ["--t-gap"]);
-});
-
-test("チャネルの from:channels に渡せるのは from が作ったものだけ。状態のハンドルと自分の状態が要る", () => {
-  const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const withChannels = (channels: (own: any) => unknown[]) => defOf((): FolioDefinition => {
-    const [state, actions] = defineState({ mode: "a" }, { go: s => s });
-    return { kind: "folio", view: html(doc()), channels: channels({ state, actions }) as never };
-  });
-  assert.throws(() => withChannels(() => [{}]), /channels には channel\.from\(state, …\) を並べます/);
-  assert.throws(() => withChannels(() => ["x"]), /channels には channel\.from/);
-  assert.throws(() => withChannels(({ actions }) => [ch.from(actions, () => ({ mode: "a" }) as never)]), /state のハンドルではありません/);
-  assert.throws(() => withChannels(() => [ch.from(undefined as never, () => ({ mode: "a" }) as never)]), /t\.from には、defineState の状態か、get と subscribe を持つ値を渡します/);
-  assert.throws(() => withChannels(() => [ch.from({ get: () => ({}) } as never, () => ({ mode: "a" }) as never)]), /get と subscribe を持つ値/);
-  let foreign: any;
-  defOf((): StanzaDefinition => { [foreign] = defineState({ mode: "a" }, {}); return { view: html(jsx("p", {})) }; });
-  assert.throws(() => withChannels(() => [ch.from(foreign, () => ({ mode: "a" }) as never)]), /別のスタンザ.*のハンドルを使っています/);
-  assert.doesNotThrow(() => withChannels(({ state }) => [ch.from(state, () => ({ mode: "a" }))]));
 });
 
 // ---------------------------------------------------------------- attr.ts
@@ -897,14 +830,13 @@ test("チャネルの var():既定値を format してフォールバックに�
   assert.throws(() => ch.var("nope" as never), /キー nope はありません/);
 });
 
-test("ch.from は、チャネルと状態と写しをそのまま持つ書き込みを返す", () => {
+test("ch.from は、チャネルと LiveValue と写しをそのまま持つ書き込みを返す", () => {
   const ch = createChannel("t", { mode: oneOf(["a"], { default: "a" }) });
-  let state: any;
-  defOf((): StanzaDefinition => { [state] = defineState({ m: "a" }, {}); return { view: html(jsx("p", {})) }; });
+  const source = { get: () => ({ m: "a" as const }), subscribe() {} };
   const map = (st: { m: "a" }) => ({ mode: st.m });
-  const write = ch.from(state, map);
+  const write = ch.from(source, map);
   assert.equal(write.channel, ch);
-  assert.equal(write.state, state);
+  assert.equal(write.source, source);
   assert.equal(write.map, map);
 });
 
@@ -1039,7 +971,7 @@ const rowStanzaList = () => {
 
 test("一覧:行がスタンザなら、行のテンプレートは templates に入り、初期の項目ごとに行の根がキー付きで並ぶ", () => {
   const { Row, List } = rowStanzaList();
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(List, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(List, {}))) }));
   const rowId = defOf(Row).id;
   assert.deepEqual([...r.templates.keys()], [rowId]);
   assert.match(toHTML([r.templates.get(rowId)!]), /^<li [^>]*data-stanza="[^"]+"[^>]*><\/li>$/);
@@ -1058,7 +990,7 @@ test("一覧:同じ行スタンザを複数の一覧で使っても、テンプ�
   };
   const A = mk();
   const B = mk();
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(A, {}), jsx(B, {}))) }));
+  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(A, {}), jsx(B, {}))) }));
   assert.equal(r.templates.size, 1);
 });
 
@@ -1073,7 +1005,7 @@ test("一覧:項目が空なら行は出ず、テンプレートだけが残る"
   assert.doesNotMatch(out, /data-key/);
 });
 
-test("renderStanza(mount のテンプレート):条件の中身と一覧の初期の行は書かず、テンプレートだけ書く。folio の置き場所では初期の中身も書く", () => {
+test("renderStanza(mount のテンプレート):条件の中身と一覧の初期の行は書かず、テンプレートだけ書く。初期値を描く場合では初期の中身も書く", () => {
   const S = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a", t: "x" }], ok: true }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
@@ -1100,7 +1032,7 @@ test("renderStanza(mount のテンプレート):present を付けて置いたス
   const tpl = toHTML(renderStanza(defOf(S)).mounts.flatMap(m => m.nodes));
   assert.match(tpl, /<template data-stanza-when="[^"]+"><em [^>]*>c<\/em><\/template><\/div>$/);
   assert.equal((tpl.match(/<em /g) ?? []).length, 1, "置いた子はテンプレートの中の 1 つだけ");
-  assert.equal((place(S).match(/<em /g) ?? []).length, 2, "folio の置き場所では、テンプレートと初期の子");
+  assert.equal((place(S).match(/<em /g) ?? []).length, 2, "初期値を描く場合では、テンプレートと初期の子");
 });
 
 test("差し込み口の中身に、同じスタンザを children なしで置くと、内側の差し込み口は空になる(外側の中身を繰り返さない)", () => {

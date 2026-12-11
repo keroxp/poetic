@@ -10,7 +10,13 @@
   <script type="module">
     import { createRoot } from "poetic";
     import { App } from "./app.tsx";
-    createRoot(App, document.body);
+    import { sidebarChannel } from "./sidebar.channel.ts";
+    import { sidebarStore } from "./sidebar.store.ts";
+
+    const root = createRoot({
+      channels: [sidebarChannel.from(sidebarStore, st => ({ open: st.layout.open, width: st.drag?.width ?? st.layout.width, resizing: st.drag !== null }))],
+    });
+    root.mount(App, document.body);
   </script>
 </body>
 </html>

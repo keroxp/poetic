@@ -1,19 +1,15 @@
 // スタンザのインスタンスを起動する(状態、ストア、子、最初の描画、connect)。
 
 import type { Def } from "../define.ts";
-import { writeChannel } from "./channel-write.ts";
 import { connectInstance } from "./connect.ts";
-import { type Instance, type StoreEntry, defs, instances } from "./context.ts";
+import { type Instance, defs, instances } from "./context.ts";
 import { inputsOf, resolveDeps } from "./deps.ts";
-import { adoptSubscribe } from "./live.ts";
 import { ownedStanzas } from "./ownership.ts";
 import { createState } from "./state.ts";
-import { provide, provided } from "./store.ts";
 import { createTable, registerSubtree, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
 import { sendCommand } from "./command.ts";
 import { update } from "./update.ts";
-import { runtimeWrite } from "./watch.ts";
 import { fail, guard } from "./error.ts";
 
 export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined): Instance {
@@ -25,7 +21,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     states: [], actions: [], children: new Map(), rows: [], eachSites: [], eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
-    stores: [],
+    stores: def.stores,
     stop: () => own.abort(),
   };
   inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst)));
@@ -39,42 +35,16 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     ...def.commands.map((command, i) => [`$cmd${i}`, (...args: unknown[]) => { if (!inst.signal.aborted) sendCommand(command, args[0]); }]),
   ]));
   if (def.needs && !deps) throw new Error(`${def.id} は定義関数の引数で props を受け取りますが、置き場所で属性が渡されていません`);
-  // 起動に失敗したら、ここまでに付けた購読と提供を外す(親が生きていても残らない)
+  // 起動に失敗したら、ここまでに付けた購読を外す(親が生きていても残らない)
   try { boot(inst); } catch (error) { own.abort(); throw error; }
   return inst;
 }
 
 function boot(inst: Instance) {
   const { def, root } = inst;
-  // フォリオが提供するストア(子が起動する前に)
-  for (const p of def.provides) {
-    const by = `フォリオ ${def.id}`;
-    if ("live" in p.source) {
-      // 外の値:get はメソッドとして呼び、subscribe は解除関数も中断のときに呼ぶ
-      const live = p.source.live;
-      provide(p.store, { get: () => live.get(), subscribe: adoptSubscribe(live) as StoreEntry["subscribe"], actions: p.source.actions as StoreEntry["actions"], by }, inst.signal);
-      continue;
-    }
-    const cell = inst.states[p.source.state]!;
-    provide(p.store, { get: cell.get, subscribe: cell.subscribe as StoreEntry["subscribe"], actions: Object.freeze(inst.actions[p.source.actions]!), by }, inst.signal);
+  for (const store of inst.stores) {
+    store.subscribe(() => guard(def.id, "subscribe", () => update(inst)), { signal: inst.signal });
   }
-  // 外の値(LiveValue)を写すチャネル。変わったら、そのチャネルだけを書き直す(フォリオは描き直さない)
-  for (const write of def.writes) {
-    if (!("live" in write.source)) continue;
-    adoptSubscribe(write.source.live)(() => {
-      if (!inst.signal.aborted) guard(def.id, "channel", () => runtimeWrite(() => writeChannel(inst, write)));
-    }, { signal: inst.signal });
-  }
-  // defineStore したストア。変わったら描き直す
-  inst.stores = def.stores.map(store => {
-    const entry = provided.get(store);
-    if (!entry) {
-      throw new Error(`${def.id}: ストア ${store.name} が提供されていません。フォリオの stores に ${store.name}.from(state, actions) を書きます`);
-    }
-    // 外の値のストアなら、外の subscribe に例外を返さない
-    entry.subscribe(() => guard(def.id, "subscribe", () => update(inst)), { signal: inst.signal });
-    return entry;
-  });
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
 
