@@ -24,6 +24,8 @@ export const Checked = (): StanzaDefinition => {
         <p clas="a" />
         {/* @ts-expect-error 要素に合わない属性(div に href はない) */}
         <div href="/x" />
+        {/* @ts-expect-error フォーカスの移動は connect で行う */}
+        <input focus={state.bind.on} />
         {/* @ts-expect-error React の名前(readonly と書く) */}
         <input readOnly />
         {/* @ts-expect-error React の名前(tabindex と書く) */}

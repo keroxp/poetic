@@ -1,4 +1,4 @@
-// 対象:src/runtime/bind.ts / values.ts。テキスト・属性・真偽値・focus の束縛と、.is() / .not() の比べる束縛。
+// 対象:src/runtime/bind.ts / values.ts。テキスト・属性・真偽値の束縛と、.is() / .not() の比べる束縛。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -270,60 +270,20 @@ test("状態にないキーの束縛は、定義のときに例外になる", ()
   assert.throws(() => mount(Bad, host()), /状態にキー nope はありません/);
 });
 
-test("focus の束縛が false から true になると、その要素へフォーカスが移る", () => {
+test("カスタム要素の focus 属性を束縛してもフォーカスは移動しない", () => {
   const S = (): StanzaDefinition => {
-    const [state, actions] = defineState({ on: false }, { on: () => ({ on: true }), off: () => ({ on: false }) });
+    const [state, actions] = defineState({ value: "off" }, { activate: () => ({ value: "on" }) });
     return { view: html(jsx("div", { children: [
-      jsx("input", { id: "f", focus: state.bind.on }),
-      jsx("button", { id: "on", onClick: actions.on, children: "on" }),
-      jsx("button", { id: "off", onClick: actions.off, children: "off" }),
+      jsx("x-field", { tabindex: 0, focus: state.bind.value }),
+      jsx("button", { onClick: actions.activate, children: "on" }),
     ] })) };
   };
-  const place = host();
-  track(mount(S, place));
-  const el = place.querySelector("#f") as HTMLElement;
-  assert.notEqual(document.activeElement, el);
-  assert.equal(el.hasAttribute("focus"), false);
-  click(place.querySelector("#on")!);
-  assert.equal(document.activeElement, el);
-  // true→true(新しい参照)では動かさない
-  const onBtn = place.querySelector("#on") as HTMLElement;
-  onBtn.focus();
-  assert.equal(document.activeElement, onBtn);
-  click(onBtn);
-  assert.equal(document.activeElement, onBtn);
-  // false に戻しても動かさない。再び false→true で戻る
-  click(place.querySelector("#off")!);
-  assert.equal(document.activeElement, onBtn);
-  click(onBtn);
-  assert.equal(document.activeElement, el);
-});
-
-test("focus の束縛が最初から true でも、最初の描画ではフォーカスを動かさない", () => {
-  const S = (): StanzaDefinition => {
-    const [state] = defineState({ on: true }, { x: st => st });
-    return { view: html(jsx("div", { children: jsx("input", { id: "f", focus: state.bind.on }) })) };
-  };
-  const place = host();
-  track(mount(S, place));
-  assert.notEqual(document.activeElement, place.querySelector("#f"));
-});
-
-test("すでに中にフォーカスがあれば、focus の束縛でも動かさない", () => {
-  const S = (): StanzaDefinition => {
-    const [state, actions] = defineState({ on: false }, { on: () => ({ on: true }) });
-    return { view: html(jsx("div", { id: "box", tabindex: -1, focus: state.bind.on, children: [
-      jsx("input", { id: "inner" }),
-      jsx("button", { onClick: actions.on, children: "on" }),
-    ] })) };
-  };
-  const place = host();
-  track(mount(S, place));
-  const inner = place.querySelector("#inner") as HTMLElement;
-  inner.focus();
-  assert.equal(document.activeElement, inner);
-  click(place.querySelector("button")!);
-  assert.equal(document.activeElement, inner);
+  const { element } = track(mount(S, host()));
+  const field = element.querySelector("x-field")!;
+  assert.equal(field.getAttribute("focus"), "off");
+  click(element.querySelector("button")!);
+  assert.equal(field.getAttribute("focus"), "on");
+  assert.notEqual(document.activeElement, field);
 });
 
 test("aria-* / data-* の真偽値が、実行時に true から false に戻ると \"false\" になる", () => {

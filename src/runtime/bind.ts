@@ -1,23 +1,10 @@
-// data-bind の記録を DOM に書く(テキスト、属性、focus)。
+// data-bind の記録を DOM に書く(テキストと属性)。
 
 import { attrText } from "../attr.ts";
 import type { Instance } from "./context.ts";
 import { updateIfChanged } from "./deps.ts";
-import { guard } from "./error.ts";
 import { type Rec, rememberRow } from "./table.ts";
 import { valueAt } from "./values.ts";
-
-/** 描き直したら、focus の束縛が true になった要素へフォーカスを移す(描き終えてから)。 */
-const pendingFocus: { inst: Instance; el: Element }[] = [];
-
-export function flushFocus() {
-  for (const { inst, el } of pendingFocus.splice(0)) {
-    if (inst.signal.aborted) continue;
-    guard(inst.def.id, "render", () => {
-      if (el.isConnected && !el.contains(document.activeElement)) (el as HTMLElement).focus();
-    });
-  }
-}
 
 /** bind の記録を当て直す:束縛の値を DOM に書く。 */
 function evalBind(inst: Instance, rec: Rec) {
@@ -27,14 +14,6 @@ function evalBind(inst: Instance, rec: Rec) {
   if (name === "#text") {
     const text = value === undefined || value === null ? "" : String(value);
     if (el.textContent !== text) el.textContent = text;
-    return;
-  }
-  if (name === "focus") {
-    // false から true になったときだけ動かす。最初の描画にある要素は動かさない(新しく複製した行は動かす)
-    const want = Boolean(value);
-    const before = focused.get(el) ?? (inst.mounted ? false : want);
-    focused.set(el, want);
-    if (want && !before) pendingFocus.push({ inst, el });
     return;
   }
   const text = attrText(el.localName, name, value);
@@ -72,6 +51,3 @@ export function flushPending(inst: Instance, kind: "bind" | "child") {
     }
   }
 }
-
-/** focus の束縛の、前の値。 */
-const focused = new WeakMap<Element, boolean>();

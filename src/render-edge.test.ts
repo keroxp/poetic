@@ -173,17 +173,6 @@ test("別のスタンザの束縛は、テキストにも属性にも使えな�
   defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(plain(jsx("p", { children: foreign.bind.x }))), /別のスタンザの状態です/);
   assert.throws(() => place(plain(jsx("p", { title: foreign.bind.x }))), /別のスタンザの状態です/);
-  assert.throws(() => place(plain(jsx("p", { focus: foreign.bind.x }))), /別のスタンザの状態です/);
-});
-
-test("focus には真偽値の束縛を渡し、属性は書かない", () => {
-  assert.throws(() => place(plain(jsx("input", { focus: true }))), /focus には真偽値の束縛/);
-  assert.throws(() => place(plain(jsx("input", { focus: "yes" }))), /focus には真偽値の束縛/);
-  const S = (): StanzaDefinition => {
-    const [state] = defineState({ on: false }, {});
-    return { view: html(jsx("input", { focus: state.bind.on })) };
-  };
-  assert.doesNotMatch(place(S), /<input [^>]*\bfocus=/);
 });
 
 test("ref:ハンドル以外、タグ違い、別のスタンザのものは描画エラー。ref は属性として書かれず、ハンドルの名前で引ける", () => {
@@ -393,7 +382,7 @@ test("Slot の中身を持たないスタンザの CSS には、差し込み口�
   assert.doesNotMatch(r.css, /:not\(\[data-slot\]\)/);
 });
 
-test("Island:ref が要る。束縛、イベント、focus、object、style は書けない。根や一覧の行の根にはできない", () => {
+test("Island:ref が要る。束縛、イベント、object、style は書けない。根や一覧の行の根にはできない", () => {
   const isl = (props: (tools: any) => Record<string, unknown>, extra?: (tools: any) => unknown) => (): StanzaDefinition => {
     const tools: any = { defineState, defineRef };
     const [state, actions] = tools.defineState({ v: "a" }, { go: (s: any) => s });
@@ -405,7 +394,6 @@ test("Island:ref が要る。束縛、イベント、focus、object、style は�
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), style: "x" }))), /style 属性は書けません/);
   assert.throws(() => place(isl(({ defineRef, state }) => ({ ref: defineRef(Island), title: state.bind.v }))), /Island には束縛もイベントも書けません\(title\)/);
   assert.throws(() => place(isl(({ defineRef, actions }) => ({ ref: defineRef(Island), onClick: actions.go }))), /Island には束縛もイベントも書けません\(onClick\)/);
-  assert.throws(() => place(isl(({ defineRef, state }) => ({ ref: defineRef(Island), focus: state.bind.v }))), /Island には束縛もイベントも書けません\(focus\)/);
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), "data-x": {} }))), /属性 data-x に書けない値です/);
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), onFoo: "x" }))), /Island には束縛もイベントも書けません\(onFoo\)/);
   let foreign: any;

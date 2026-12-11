@@ -766,30 +766,6 @@ test("止めた後は、一覧の操作で DOM が変わらない", () => {
   assert.equal(root.querySelectorAll("li").length, 1);
 });
 
-test("一覧の行の focus={row.bind.x} は、後から複製した行では動き、最初の描画にある行では動かない", () => {
-  const Focus = (): StanzaDefinition => {
-    const [state, actions] = defineState({ items: [item("a", "A", true)] }, { set: (_st, items: Item[]) => ({ items }) });
-    const rows = defineEach(state, st => st.items, i => i.id);
-    return {
-      view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: jsx("input", { "data-id": row.bind.id, focus: row.bind.done })})) })),
-      connect: ({ use }) => { control.set = items => use(actions).set(items); },
-    };
-  };
-  const control: { set(items: Item[]): void } = { set: () => {} };
-  const m = track(mount(Focus, host()));
-  const input = (id: string) => m.element.querySelector(`input[data-id="${id}"]`) as HTMLElement;
-  // 最初の描画では、done が true でも動かさない
-  assert.notEqual(document.activeElement, input("a"));
-  // 後から複製した行(done が true)では動く
-  control.set([item("a", "A", true), item("b", "B", true)]);
-  assert.equal(document.activeElement, input("b"));
-  // 既存の行が false から true になっても動く
-  control.set([item("a", "A", false), item("b", "B", true), item("c", "C", false)]);
-  assert.equal(document.activeElement, input("b"));
-  control.set([item("a", "A", true), item("b", "B", true), item("c", "C", false)]);
-  assert.equal(document.activeElement, input("a"));
-});
-
 test("ストアから作る一覧(defineEach(store, …))が、ストアの状態の変化に追従する", () => {
   const listStore = createStore({
     initial: { items: [item("a"), item("b")] },
