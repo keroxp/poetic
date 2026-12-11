@@ -8,10 +8,6 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-// ---- connect の呼ばれ方 ----
-
-// ---- 要素の取っ手 ----
-
 // ---- ref の誤用 ----
 
 /** 一覧:行ごとに <li><input ref=field /><button ref=del /></li>。島の行版は別に作る */
@@ -41,12 +37,6 @@ function listStanza() {
   };
   return { S, probe };
 }
-
-// ---- 島 ----
-
-// ---- 他のスタンザのハンドル ----
-
-// ---- connect の外で use を呼ぶ ----
 
 // ---- 開発時の見張り ----
 

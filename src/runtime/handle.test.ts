@@ -10,20 +10,6 @@ import assert from "node:assert/strict";
 
 const totalViolations = (): number => Object.values(devStats().violations).reduce((a, b) => a + b, 0);
 
-// ---- connect の呼ばれ方 ----
-
-// ---- 要素の取っ手 ----
-
-// ---- ref の誤用 ----
-
-// ---- 島 ----
-
-// ---- 他のスタンザのハンドル ----
-
-// ---- connect の外で use を呼ぶ ----
-
-// ---- 開発時の見張り ----
-
 // ---- 取っ手で value を書けない input(RULES.md 8 章) ----
 
 /** <input type=…> を 1 つ持ち、connect で取っ手を取り出すスタンザ。value 属性は attrs で渡す */

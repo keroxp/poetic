@@ -1,4 +1,4 @@
-// 対象:src/runtime/ownership.ts。持ち主の判定:Slot の中身の持ち主と、手書きの静的な HTML をフォリオが自分のものにしないこと。
+// 対象:src/runtime/ownership.ts。持ち主の判定:Slot の中身の持ち主と、手書きの静的な HTML を、ルートに置いたスタンザが自分のものにしないこと。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
@@ -9,8 +9,6 @@ import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
-
-// ---- フォリオ自身の connect と style ----
 
 // ---- Slot の中身の持ち主 ----
 
@@ -35,30 +33,14 @@ function slotPair() {
   return { Frame, Parent, seen };
 }
 
-// ---- 実行時の SVG の xlink:href の束縛 ----
-
-// ---- 描き直しの最中に何度変わっても subscribe は 1 回(RULES 5.1) ----
-
-// ---- mount の props の型と、実行時の欠け ----
-
-// ---- defineTask:replace で捨てた実行と queue の pending ----
-
-// ---- 泡立たないイベント(focus / blur 以外) ----
-
-// ---- 並べ替えは moveBefore があればそれを使う ----
-
-// ---- CSS のシートは同じ定義で使い回される ----
-
-// ---- 条件 × 一覧 × connect の境界 ----
-
-// ---- フォリオと静的な DOM、mountApp の失敗、ストアの検査の対象 ----
+// ---- ルートに置いたスタンザと静的な DOM ----
 
 const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
-// ---- フォリオが静的な DOM を自分のものとして扱わない ----
+// ---- ルートに置いたスタンザが、静的な DOM を自分のものとして扱わない ----
 
 /** <body> に、手書きの静的な要素(data-bind / data-on を持つ)を置く */
 function staticBody() {
@@ -76,17 +58,9 @@ const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition
   return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 };
 
-/** 手書きの静的な要素に書いた書式が、フォリオ自身の要素の書式と同じであること(書式が変わったらここで落ちて分かる) */
+/** 手書きの静的な要素に書いた書式が、スタンザ自身の要素の書式と同じであること(書式が変わったらここで落ちて分かる) */
 const sameFormat = (own: Element | null, attr: string, written: string) =>
   assert.ok(own?.getAttribute(attr)?.split(" ").includes(written), `内部の書式が変わった: ${attr}=${own?.getAttribute(attr)} に ${written} が無い`);
-
-// ---- mountApp の巻き戻し ----
-
-// ---- mountApp のストア検査の対象 ----
-
-// ---- フォリオを止めた後の、mount 済みの defineStore のスタンザ ----
-
-// ---- ストアの提供が終わったら、読んでいる mount の単位を止めて外す(RULES.md 9 章) ----
 
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
@@ -137,14 +111,14 @@ test("Slot:置いた側の connect が差し込み口の中身を書くと、見
   assert.equal(devStats().violations[frameId], undefined);
 });
 
-test("フォリオは、自分が置いた <body> 直下の要素の束縛は書く(静的な要素と区別する前提の確認)", async () => {
+test("<body> に置いたスタンザは、自分が置いた <body> 直下の要素の束縛は書く(静的な要素と区別する前提の確認)", async () => {
   staticBody();
   track(mountApp(statefulApp(), document.body));
   assert.equal(text(document.body, "output.n"), "42");
   assert.equal(document.querySelector("output.n")!.getAttribute("title"), "42");
 });
 
-test("フォリオは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
+test("<body> に置いたスタンザは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
   const { span } = staticBody();
   track(mountApp(statefulApp(), document.body));
   sameFormat(document.querySelector("output.n"), "data-bind", span.getAttribute("data-bind")!);
@@ -153,7 +127,7 @@ test("フォリオは、手書きの静的な要素の data-bind を自分のも
   assert.equal(span.textContent, "static");
 });
 
-test("フォリオは、手書きの静的な要素の data-on を自分の操作として動かさない", async () => {
+test("<body> に置いたスタンザは、手書きの静的な要素の data-on を自分の操作として動かさない", async () => {
   const { button } = staticBody();
   // click の委譲のリスナーが付くよう、click を持つスタンザを置く
   track(mountApp(statefulApp(Clicker()), document.body));
@@ -174,7 +148,7 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
   assert.deepEqual(legacy.getAttributeNames(), ["data-bind"]);
 });
 
-test("フォリオの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
+test("<body> に置いたスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
   const App = (): StanzaDefinition => {

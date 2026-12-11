@@ -37,8 +37,6 @@ function spyLive<T>(initial: T) {
   };
 }
 
-// ---- 複数の置き場所 ----
-
 // ---- props:固定値 ----
 
 const Title = (props: Props<{ text: string; count: number }>): StanzaDefinition => {
@@ -46,12 +44,6 @@ const Title = (props: Props<{ text: string; count: number }>): StanzaDefinition 
     view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: props.bind.count })] })),
   };
 };
-
-// ---- props:LiveValue ----
-
-// ---- props の誤用 ----
-
-// ---- stop / signal ----
 
 // ---- 起動の失敗 ----
 

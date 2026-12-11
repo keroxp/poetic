@@ -10,20 +10,6 @@ import assert from "node:assert/strict";
 
 const idOf = (m: { element: Element }): string => m.element.getAttribute("data-stanza")!;
 
-// ---- connect の呼ばれ方 ----
-
-// ---- 要素の取っ手 ----
-
-// ---- ref の誤用 ----
-
-// ---- 島 ----
-
-// ---- 他のスタンザのハンドル ----
-
-// ---- connect の外で use を呼ぶ ----
-
-// ---- 開発時の見張り ----
-
 // ---- 取っ手で value を書けない input(RULES.md 8 章) ----
 
 test("renders:スタンザごとに、最初の描画と、状態が変わるたびの描き直しを数える", async () => {

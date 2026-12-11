@@ -11,18 +11,6 @@ import assert from "node:assert/strict";
 const totalViolations = (): number => Object.values(devStats().violations).reduce((a, b) => a + b, 0);
 const idOf = (m: { element: Element }): string => m.element.getAttribute("data-stanza")!;
 
-// ---- connect の呼ばれ方 ----
-
-// ---- 要素の取っ手 ----
-
-// ---- ref の誤用 ----
-
-// ---- 島 ----
-
-// ---- 他のスタンザのハンドル ----
-
-// ---- connect の外で use を呼ぶ ----
-
 // ---- 開発時の見張り ----
 
 /** connect の中で p を書く(書き方を渡す) */

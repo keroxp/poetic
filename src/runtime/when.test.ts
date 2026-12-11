@@ -115,12 +115,6 @@ const makeFrame = () => (): StanzaDefinition => {
   ] })) };
 };
 
-// ---- children を渡したスタンザの条件つき ----
-
-// ---- children に一覧 ----
-
-// ---- 描き直しの差分、子から親への伝え方 ----
-
 // ---- Slot の中身に置いた条件つきスタンザ ----
 
 test("親の stop で、置かれている子の signal が中断される", () => {
@@ -798,7 +792,6 @@ for (const mode of ["stanza", "element"] as const) {
     assert.equal(place.querySelector(".doc"), null);
   });
 }
-
 
 test("束縛の present(…) は 0、空文字、false では外さない(null / undefined だけを見る)", () => {
   const Show = (): StanzaDefinition => {

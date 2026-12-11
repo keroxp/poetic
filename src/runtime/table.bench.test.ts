@@ -82,8 +82,6 @@ function selectable(n: number) {
 
 const active = (el: Element) => [...el.querySelectorAll("li")].filter(li => li.getAttribute("data-active") === "true").map(li => li.getAttribute("data-key"));
 
-// ---- 計算の回数 ----
-
 // ---- 例外と派生の古い値(レビューの指摘) ----
 
 test("計測:1000 件の一覧で、カーソルを 1 回動かす", () => {

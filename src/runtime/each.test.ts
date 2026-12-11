@@ -35,8 +35,6 @@ function elementList(initial: Item[]) {
 const lis = (root: ParentNode) => [...root.querySelectorAll("li")];
 const texts = (root: ParentNode) => lis(root).map(li => li.textContent);
 
-// ---- mountApp(defineStore する mount より前に置く。ファイル末尾の注記を参照) ----
-
 // ---- 行がスタンザ ----
 
 interface RowCalls { picked: string[]; started: Record<string, number>; aborted: string[]; incs: Record<string, () => void> }
@@ -117,8 +115,6 @@ function treeApp(initial: Node[]) {
 const nameOf = (li: Element) => li.querySelector(":scope > span")!.textContent;
 const toggle = (li: Element) => click(li.querySelector(":scope > button")!);
 const childRows = (li: Element) => [...li.querySelectorAll(":scope > ul > li")];
-
-// ---- props を元にした一覧 ----
 
 // ---- 以下は defineStore する mount を含む。定義の登録は戻らないので、mountApp のテストより後ろに置く ----
 
