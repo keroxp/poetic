@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     rolldownOptions: {
-      input: Object.fromEntries([["index", "index.html"], ...examples.map(name => [name, `examples/${name}/index.html`])]),
+      input: Object.fromEntries([["index", "index.html"], ...examples.map(name => [name, `examples/${name}/index.html`]), ["bench-rows", "bench/rows/index.html"]]),
     },
   },
 });
