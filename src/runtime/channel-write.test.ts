@@ -85,18 +85,32 @@ test("重複・無効な書き込み元・不正な初期値は起動前に拒�
   assert.equal(mode(), null);
 });
 
-test("購読が途中で失敗すると書き込んだ値と先に設定した購読を外す", () => {
+test("購読が途中で失敗すると先に設定した購読を外し、既存の値を保つ", () => {
   let offs = 0;
   const source = {
     get: () => ({ mode: "list" as const, gap: 1 }),
     subscribe: () => () => { offs++; },
   };
   const broken = { get: () => true, subscribe() { throw new Error("subscribe failed"); } };
+  document.documentElement.setAttribute("data-layout-mode", "before");
   assert.throws(() => createRoot({ channels: [layout.from(source, st => st), dense.from(broken, value => ({ dense: value }))] }), /subscribe failed/);
   assert.equal(offs, 1);
-  assert.equal(mode(), null);
+  assert.equal(mode(), "before");
   assert.equal(gap(), "");
   track(createRoot());
+});
+
+test("初期値は購読を始めた時点の変更を反映する", () => {
+  const source = {
+    value: false,
+    get() { return this.value; },
+    subscribe(listener: (value: boolean) => void) {
+      this.value = true;
+      listener(this.value);
+    },
+  };
+  track(createRoot({ channels: [dense.from(source, value => ({ dense: value }))] }));
+  assert.equal(document.documentElement.getAttribute("data-density-dense"), "true");
 });
 
 test("更新時の不正な値を onError に送り、同じチャネルの前の値を残す", () => {

@@ -51,14 +51,14 @@
 | `ownership.ts` | `ownership.test.ts`(8) |
 | `events.ts` | `events.test.ts`(46)、`events.cross.test.ts`(1) |
 | `install.ts` | `install.test.ts`(4)、`install.cross.test.ts`(1) |
-| `channel-write.ts` | `channel-write.test.ts`(6) |
+| `channel-write.ts` | `channel-write.test.ts`(7) |
 | `connect.ts` | `connect.test.ts`(21) |
 | `handle.ts` | `handle.test.ts`(22) |
 | `rows-live.ts` | `rows-live.test.ts`(15)、`rows-live.cross.test.ts`(4) |
 | `operation.ts` | `operation.test.ts`(1) |
 | `deps.ts` | 専用なし(`mount.test.ts` の props、`each.test.ts` の行のスタンザ、`update.connect.test.ts` の「束縛が変わらない子は描き直さない」) |
 | `state.ts` | `state.test.ts`(17) |
-| `store.ts` | `store.test.ts`(7)、`store.cross.test.ts`(2) |
+| `store.ts` | `store.test.ts`(8)、`store.cross.test.ts`(2) |
 | `task.ts` | `task.test.ts`(36)、`task.cross.test.ts`(2) |
 | `command.ts` | `command.test.ts`(8) |
 | `live.ts` | `live.test.ts`(4) |

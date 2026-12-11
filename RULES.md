@@ -689,7 +689,7 @@ export const StatusBar = (): StanzaDefinition => {
 
 - 同じストアを import したスタンザが状態を共有する。読み手は `defineStore(store)` で束縛と操作を取得し、`defineEach` や `defineDerived` の元にもできる。`connect` の `use(storeHandle)` では `get()`・`subscribe()`・`actions` を取得できる。
 - ストアが変わると、それを読むスタンザが同期で描き直される。多数の一覧行では、一覧側でストアを読み、行には必要な値を props で渡す。
-- ストアの状態はオブジェクトに属する。ルートを止めるとスタンザの購読は外れ、同じストアを使って起動し直すと現在値を読む。
+- ストアの状態はオブジェクトに属する。`use(storeHandle).subscribe()` の購読はスタンザの停止で外れる。`signal` を渡せば先に解除できる。同じストアを使って起動し直すと現在値を読む。
 
 ---
 

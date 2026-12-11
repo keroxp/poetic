@@ -99,6 +99,39 @@ test("connect の use(store) は get / subscribe / actions を持ち、停止で
   assert.equal(mounted.element.textContent, "6");
 });
 
+test("use(store) の購読は signal を省いてもスタンザの停止で外れる", () => {
+  const store = counter();
+  const early = new AbortController();
+  const later = new AbortController();
+  const seen = { implicit: [] as number[], early: [] as number[], later: [] as number[], direct: [] as number[] };
+  const Show = (): StanzaDefinition => {
+    const state = defineStore(store);
+    return {
+      view: html(jsx("output", { children: state.bind.n })),
+      connect: ({ use }) => {
+        use(state).subscribe(st => seen.implicit.push(st.n));
+        use(state).subscribe(st => seen.early.push(st.n), { signal: early.signal });
+        use(state).subscribe(st => seen.later.push(st.n), { signal: later.signal });
+      },
+    };
+  };
+  const root = track(createRoot());
+  root.mount(Show, host());
+  const off = store.subscribe(st => seen.direct.push(st.n));
+  try {
+    store.actions.bump();
+    early.abort();
+    store.actions.bump();
+    root.stop();
+    store.actions.bump();
+    track(createRoot()).mount(Show, host());
+    store.actions.bump();
+  } finally {
+    off();
+  }
+  assert.deepEqual(seen, { implicit: [6, 7, 9], early: [6], later: [6, 7, 9], direct: [6, 7, 8, 9] });
+});
+
 test("ルートを停止してもストアの状態は残り、再起動で引き続き読める", () => {
   const store = counter();
   const Show = reader(store);

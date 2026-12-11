@@ -37,9 +37,11 @@ function useIn(inst: Instance, handle: unknown): never {
     case "needs": return inst.deps as never;
     case "store": {
       const entry = inst.stores[info.index]!;
-      // 知らせる関数が投げたら、読んでいるこのスタンザの例外として知らせる(外の値のストアなら、外の subscribe に返さない)
-      const subscribe: StoreEntry["subscribe"] = (listener, options) =>
-        entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), options);
+      // ストアの状態が残っても、購読は読んでいるスタンザと一緒に止める。
+      const subscribe: StoreEntry["subscribe"] = (listener, options) => {
+        const signal = options?.signal ? AbortSignal.any([inst.signal, options.signal]) : inst.signal;
+        return entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), { signal });
+      };
       return Object.freeze({ get: entry.get, subscribe, actions: entry.actions }) as never;
     }
     case "task": {

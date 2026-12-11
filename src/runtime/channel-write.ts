@@ -29,8 +29,6 @@ export function startChannels(channels: readonly ChannelWrite[], signal: AbortSi
     if (names.has(write.channel.name)) throw new Error(`チャネル ${write.channel.name} を channels に 2 回書いています`);
     names.add(write.channel.name);
   }
-  // 値の検査を終えてから書き始める。1 つでも無効なら、既存の HTML に手を加えない。
-  const initial = entries.map(readChannel);
   const root = document.documentElement;
   const vars = new Set<string>();
   const hadStyle = root.hasAttribute("style");
@@ -55,13 +53,17 @@ export function startChannels(channels: readonly ChannelWrite[], signal: AbortSi
     vars.clear();
   };
 
+  let ready = false;
   try {
-    runtimeWrite(() => initial.forEach(apply));
     for (const write of entries) {
       adoptSubscribe(write.source)(() => {
-        if (!signal.aborted) guard("root", "channel", () => runtimeWrite(() => apply(readChannel(write))));
+        if (ready && !signal.aborted) guard("root", "channel", () => runtimeWrite(() => apply(readChannel(write))));
       }, { signal });
     }
+    // 購読の開始で値が変わることがある。すべての購読を設定してから初期値を読み、検査する。
+    const initial = entries.map(readChannel);
+    runtimeWrite(() => initial.forEach(apply));
+    ready = true;
   } catch (error) {
     runtimeWrite(clear);
     throw error;
