@@ -350,7 +350,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
       continue;
     }
     if (name === "style") throw new Error(`${owner.id}: style 属性は書けません。見た目は css で書きます`);
-    if (value instanceof Binding || value instanceof ActionRef || name === "focus" || /^on[A-Z]/.test(name)) {
+    if (value instanceof Binding || value instanceof ActionRef || /^on[A-Z]/.test(name)) {
       throw new Error(`${owner.id}: Island には束縛もイベントも書けません(${name})。中はランタイムの外なので、connect で受け持ちます`);
     }
     if ((typeof value === "object" && value !== null) || typeof value === "function") throw new Error(`${owner.id}: 属性 ${name} に書けない値です`);
@@ -479,12 +479,6 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       // 扱いは種類の後ろに ! で付ける(click!prevent!bubble:save)
       const flags = (value.options?.prevent ? "!prevent" : "") + (value.options?.bubble ? "!bubble" : "");
       events.push(`${type}${flags}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
-      continue;
-    }
-    if (name === "focus") {
-      if (!(value instanceof Binding)) throw new Error(`${owner.id}: focus には真偽値の束縛を渡します(focus={row.bind.active})`);
-      valueOf(value, owner, row);   // 束縛を使える場所かを確かめる
-      binds.push(`focus:${value.path}`);
       continue;
     }
     if (value instanceof Binding) {

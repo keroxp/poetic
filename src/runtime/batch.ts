@@ -1,6 +1,5 @@
 // 状態は同期で更新し、チャネル、DOM、公開の購読通知を順に処理する。
 
-import { flushFocus } from "./bind.ts";
 import type { Instance } from "./context.ts";
 import { fail } from "./error.ts";
 
@@ -57,7 +56,6 @@ function flushIfReady() {
         write();
       }
       for (const inst of [...renders.keys()]) renderPending(inst);
-      flushFocus();
 
       // 描画中に生まれた更新を先に終え、購読者には DOM が揃ってから知らせる。
       if (channels.size || renders.size) continue;

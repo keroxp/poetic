@@ -101,8 +101,6 @@ type PoeticProps<T extends string> = {
   /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
   style?: never;
   ref?: RefMarker<T>;
-  /** true になったときにフォーカスを移す(属性は書かない)。最初の描画では動かさない */
-  focus?: Binding<boolean>;
   /** true の間だけ、要素を DOM ごと置く(属性は書かない)。`条件 && <X />` の代わり */
   present?: Binding<boolean> | boolean;
   children?: JSX.Element;

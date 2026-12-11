@@ -221,22 +221,24 @@ test("コールバックが投げても、先に反映した状態を描画し�
   assert.deepEqual(seen, [1, 2]);
 });
 
-test("focus の失敗がバッチ内の例外やストアの通知を隠さない", () => {
+test("購読から呼んだ focus の失敗がバッチ内の例外やストアの通知を隠さない", () => {
   const focusError = new Error("focus failed");
-  window.customElements.define("x-batch-broken-focus", class extends HTMLElement {
-    override focus() { throw focusError; }
-  });
   let focus!: () => void;
   const App = (): StanzaDefinition => {
     const [state, actions] = defineState({ yes: false }, { focus: () => ({ yes: true }) });
+    const field = defineRef("input");
     return {
-      view: html(jsx("x-batch-broken-focus", { focus: state.bind.yes })),
-      connect: ({ use }) => { focus = use(actions).focus; },
+      view: html(jsx("input", { ref: field })),
+      connect: ({ use, signal }) => {
+        focus = use(actions).focus;
+        use(state).subscribe(st => { if (st.yes) use(field).focus(); }, { signal });
+      },
     };
   };
   const errors: [unknown, ErrorInfo][] = [];
   const root = track(createRoot({ onError: (error, info) => { errors.push([error, info]); } }));
   const { element } = root.mount(App, host());
+  Object.defineProperty(element, "focus", { value: () => { throw focusError; } });
   const seen: number[] = [];
   const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
   store.subscribe(st => seen.push(st.n));
@@ -246,7 +248,7 @@ test("focus の失敗がバッチ内の例外やストアの通知を隠さな�
     store.actions.increment();
     throw actionError;
   }), err => err === actionError);
-  assert.deepEqual(errors, [[focusError, { phase: "render", stanza: element.getAttribute("data-stanza") }]]);
+  assert.deepEqual(errors, [[focusError, { phase: "subscribe", stanza: element.getAttribute("data-stanza") }]]);
   assert.deepEqual(seen, [1]);
 });
 

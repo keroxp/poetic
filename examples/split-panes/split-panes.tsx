@@ -16,6 +16,7 @@ export const SplitPanes = (): StanzaDefinition => {
   const area = defineRef("div");
   const paneLayer = defineRef("div");
   const dividerLayer = defineRef("div");
+  const field = defineRef("textarea");
   const panes = defineEach(state, model.panes, pane => pane.id);
   const dividers = defineEach(state, model.dividers, divider => divider.id);
 
@@ -39,7 +40,7 @@ export const SplitPanes = (): StanzaDefinition => {
                 onPointerDown={actions.setActive.with(pane.bind.id)}
               >
                 <div class="pane-header"><span>{pane.bind.label}</span></div>
-                <textarea aria-label={pane.bind.label} focus={pane.bind.active}>{pane.bind.text}</textarea>
+                <textarea ref={field} aria-label={pane.bind.label}>{pane.bind.text}</textarea>
               </section>
             ))}
           </div>
@@ -97,13 +98,20 @@ export const SplitPanes = (): StanzaDefinition => {
       }
       .divider:hover, .divider[data-dragging="true"] { background: var(--accent); }
     `,
-    // 分割や閉じるで操作対象が変わったら、そのペインの入力欄にフォーカスが移る(textarea の focus の束縛)
     connect: ({ use, signal, unsafeElement }) => {
       const areaBox = use(area);
       const layer = use(dividerLayer);
       const live = use(actions);
       const current = use(state);
       const lines = use(dividers);
+      const paneRows = use(panes);
+      let active = current.get().active;
+      // 描き直した後で、操作対象になったペインの入力欄にフォーカスを移す
+      current.subscribe(st => {
+        if (st.active === active) return;
+        active = st.active;
+        paneRows.ref(String(active), field)?.focus();
+      }, { signal });
 
       // 境界線のドラッグ:ポインタの位置を、分割した領域に対する比率にする
       let drag: { id: string; pointer: number } | null = null;

@@ -10,7 +10,7 @@ export interface Instance {
   parent?: Instance;
   root: Element;
   signal: AbortSignal;
-  /** 最初の描画を終えたか(focus の束縛は、最初の描画では動かさない) */
+  /** 最初の描画を終えたか */
   mounted: boolean;
   states: StateCell<object>[];
   actions: Record<string, (...args: unknown[]) => void>[];
