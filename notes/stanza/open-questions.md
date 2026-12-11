@@ -125,7 +125,7 @@ React / Solid / Vue / Svelte と比べ、既存の大きなアプリに `mount()
 導入の入口で当たるもの:
 
 - **W1 Vite 以外のビルドに入らない。**TS のソースのまま配り、`runtime.ts` が `import.meta.env.DEV` を直接読む。webpack、Jest、素の Node では最初の `mount` で止まる。ビルド済みの `dist` と exports の条件を足し、開発時の判定を 1 か所に集める。(M)
-- **W2 JSX の設定がプロジェクト全体に及ぶ。**tsconfig の `jsxImportSource` が全ファイルに効き、React などの TSX と既定のままではぶつかる。案:Poetic のファイルにだけ効くよう、ファイルごとのプラグマ(`/** @jsxImportSource poetic */`)にする。ファイル名の接尾辞(`.stanza.tsx`)で絞る案は、接尾辞をやめたので使えない(log.md「例のファイル名を揃えた」)。(S)
+- ~~**W2 JSX の設定がプロジェクト全体に及ぶ。**tsconfig の `jsxImportSource` が全ファイルに効き、React などの TSX と既定のままではぶつかる。~~(閉じた。ファイルごとのプラグマ `/** @jsxImportSource poetic */` で同居できる。仕組みは足さず、README に書き方を書いた。log.md「React の TSX とプラグマで同居する(W2)」)
 - ~~**W3 イベントの委譲が `document` に固定。**置いた先の祖先が `stopPropagation` すると、例外も警告もなく効かない。Shadow DOM の中でも動かない。`connect` で要素に直接付ける逃げ道はある。置いた根に委譲する(React 17 と同じ)。(M)~~(閉じた。フォリオの根と mount の置き場所に委譲する。log.md「イベントの委譲と扱い(W3・W4・W35)」)
 - ~~**W4 宣言したイベントで `preventDefault` できない。**`<form onSubmit>` の遷移を止められない。同じ種類の入れ子は内側しか動かない。修飾を足すか、イベントを渡すか。(S〜M)~~(閉じた。定義関数で `actions.x.on({ prevent, bubble })` の変種を作る。入れ子は既定で内側だけ、`bubble` で外側にも配る。同上)
 - ~~**W5 例外を閉じ込める境界がない。**1 つのスタンザが描画で投げると、同じストアを読む後ろの購読者が古いまま残る。フォリオのチャネルで投げると購読者は 1 つも呼ばれない。状態は進み、DOM は途中まで書かれる。行の `connect` が投げると、親の描き直しのたびに起動し直して投げ続ける。購読の境界で捕まえ、`onError` を足す。(S〜M)~~(閉じた。境界はスタンザの描き直し 1 回と、知らせる関数 1 つ。`createRoot` の `onError` に送る。描きかけの DOM は残す。log.md「W5:例外をスタンザごとに閉じ込め、onError を足した」)

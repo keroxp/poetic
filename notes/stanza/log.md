@@ -1374,3 +1374,13 @@ open-questions.md で、作業で解消したのに開いたままだった項�
 - examples/split-panes は、`textarea` に `ref` を付け、`connect` で `active` が変わったらそのペインの入力欄に `focus()` するように書き換えた。
 - ランタイムから外したもの:`bind.ts` のフォーカスの記録と `flushFocus`、バッチの最後に流す処理、JSX の `focus` 属性。`focus()` が投げた例外は、`render` ではなく `subscribe` の例外として知らせる。
 - 退けた理由や、束縛にしていたことの不都合は、コミットに残っていない。
+
+## React の TSX とプラグマで同居する(W2)
+
+> 問い:tsconfig の `jsxImportSource` が全ファイルに効くので、React などの TSX があるプロジェクトには入れられないのではないか。
+
+- **仕組みは足さない。ファイルの先頭の `/** @jsxImportSource poetic */` で切り替えられる。**tsconfig は既存の設定(`"react"` など)のまま残し、スタンザの `.tsx` にだけ書く。逆向き(tsconfig を `"poetic"` にし、React のファイルに書く)でもよい。README の「別のプロジェクトで使う」に書いた。
+- 確かめたこと:tsconfig の `jsxImportSource` を別のランタイム(React の代わりの小さなもの)にした一時的なプロジェクトで、プラグマのある `.tsx` と、ない `.tsx` を並べた。
+  - `tsc`:プラグマのあるファイルは Poetic の型で検査された(`className` が型エラー)。プラグマを外すと型検査が落ちた。
+  - `vite build`(Vite 8):プラグマのないファイルは別のランタイムの `jsx`、あるファイルは `src/jsx-runtime.ts` の `jsx` で変換された。
+  - 本物の React と並べては試していない。
