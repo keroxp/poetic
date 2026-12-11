@@ -25,7 +25,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     stores: def.stores,
     stop: () => own.abort(),
   };
-  inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst)));
+  inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst), inst.signal));
   inst.actions = def.actions.map(a => {
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));

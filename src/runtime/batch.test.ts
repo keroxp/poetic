@@ -160,7 +160,7 @@ test("use で得た状態、ストア、派生値も公開の通知前に LiveVa
     view: html(jsx("output", { children: props.bind.value.bind.n })),
   });
   const root = track(createRoot());
-  root.mount(Publisher, host());
+  const publisher = root.mount(Publisher, host());
   for (const value of sources) readers.push(root.mount(Reader, host(), { props: { value } }).element);
   batch(() => {
     increment();
@@ -168,6 +168,11 @@ test("use で得た状態、ストア、派生値も公開の通知前に LiveVa
     increment();
     store.actions.increment();
   });
+  assert.deepEqual(observed, ["2/2/4"]);
+  publisher.stop();
+  increment();
+  assert.equal(sources[0]!.get().n, 3);
+  assert.deepEqual(readers.map(el => el.textContent), ["2", "2", "4"]);
   assert.deepEqual(observed, ["2/2/4"]);
 });
 
