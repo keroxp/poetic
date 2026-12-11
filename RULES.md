@@ -62,7 +62,7 @@ export const ThemeSwitch = (props: Props<{
 };
 ```
 
-- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかは定義関数の引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(受け取らない定義になる)。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ほかの欄を返すと例外になる。文書のチャネルの書き込み元は `createRoot({ channels })` で指定する。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
@@ -76,7 +76,7 @@ export const ThemeSwitch = (props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`defineName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`defineName` は名前の文字列を返す)。
+- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`defineName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`defineName` は名前の文字列を返す)。
   - **`define*` は、定義に欄を 1 つ設けて、その名前(ハンドル)を返す。**値ではない。定義ごとに 1 回だけ動き(インスタンスごとではない)、値はインスタンスごとに `connect` の中の `use(x)` で引く。定義して(define)、使う(use)。`defineStore` はストアを作るのではなく(作るのは `createStore`)、提供されたストアを読む欄を定義する。
   - **`create*` との違い。**`create*`(`createStore`、`createChannel`、`createRoot`)は呼んだ時点で値を作る。`define*` は定義に欄を設けるだけ。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。定義関数の外(`connect` の中など)で呼ぶと例外になる。
@@ -95,6 +95,7 @@ export const ThemeSwitch = (props: Props<{
 | `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `defineStore` | `const editor = defineStore(editorStore)` | 共有ストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`defineEach` / `defineDerived` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
+| `defineInitial` | `const title = defineInitial(props, p => p.title)` | フォームの欄の初期値を宣言する。`<input value={title} />`、`checked={…}`、`<option selected={…}>`、`<textarea>{title}</textarea>` にそのまま書く。要素を置いたときに 1 回だけ入れ、後は追わない(8 章「フォームの値」)。元は状態・props・ストアか、`defineEach` の一覧(行ごとの初期値。その `rows.map(…)` の中にだけ書ける) |
 | `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onClick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
 | `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
@@ -110,7 +111,7 @@ export const ThemeSwitch = (props: Props<{
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
 - **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `defineState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`defineState({ recording: false }, { start: () => ({ recording: true }) })`)。
 
-書く順序:ハンドル(`defineStore` → `defineCommand` → `defineState` → `defineTask` → `defineDerived` → `defineRef` → `defineEach` → `defineName`)→ `return { view, style, connect }`。
+書く順序:ハンドル(`defineStore` → `defineCommand` → `defineState` → `defineTask` → `defineDerived` → `defineInitial` → `defineRef` → `defineEach` → `defineName`)→ `return { view, style, connect }`。
 
 ### 4.3 非同期の操作:`defineTask`
 
@@ -151,6 +152,7 @@ view: html(
 | `rows`(`defineEach`) | `rows.map(row => …)` | `element(key)`、`ref(key, rename)`、`keyOf(event, rename?)` |
 | `save`(`defineTask`) | `save.run`、`save.run.with(…)`(`onClick` などに書く)、`save.bind.pending` / `save.bind.error` | `run(arg)`(終わったら解決する Promise)、`get()`、`subscribe(fn, { signal })` |
 | `view`(`defineDerived`) | `view.bind.x` | `get()`、`subscribe(fn, { signal })` |
+| `title`(`defineInitial`) | `value={title}`、`checked={…}`、`selected={…}`、`<textarea>{title}</textarea>` | `get()`(いまの元から計算し直した値。欄に入っている値ではない)。行ごとなら `get(key)` |
 | `editor`(`defineStore`) | `editor.bind.x`、`editor.actions.save` | `get()`、`subscribe(fn, { signal })`、`actions` |
 | `bold`(`defineCommand`) | `bold.send`、`bold.send.with(…)`(`onClick` などに書く) | `send(arg)`、`handle(fn, { signal })` |
 | `props` | `props.bind.title`(値の束縛)、`props.select`(受け取った操作) | 親から渡された値 |
@@ -388,9 +390,13 @@ style: css`
 - `textContent`、`setAttribute`、`classList`、`querySelector`、`parentElement` はない。表示は束縛で書き、別の要素は `ref` を付けて引く。
 - **一覧の行**は `use(rows)` で引く:`element(key)` は行の根、`ref(key, rename)` は行の中の ref。イベントがどの行で起きたかは `keyOf(event)`、どの行のどの ref かは `keyOf(event, rename)`(その ref の中で起きたときだけキーを返す)。
 - **フォームの値はブラウザが持つ。**入力中の値を状態に写さない。始めるときに `value` を入れ、確定のときに読んで操作に渡す。
+  - **フォームの値は束縛できない。**`<input>` の `value` / `checked`、`<option>` の `selected`、`<textarea>` の中身は、HTML では初期値で、利用者が触った後は書いても表示が変わらない。束縛すると型エラーで、置くときにも例外になる。定数か、`defineInitial` の初期値を書く。
+  - **初期値は `defineInitial` で入れる。**`const title = defineInitial(props, p => p.title)` と宣言し、`<input value={title} />` と書く。要素を置いたとき(起動、一覧の行を足したとき、`present` で置いたとき)に 1 回だけ計算して、属性(フォームの reset で戻る値)といまの値の両方に入れる。元が後で変わっても書き直さない。束縛の表には載らない。
+  - チェックボックスのように、クリックで状態も変える欄は、初期値を `defineInitial` で入れ、`onChange` で操作を呼ぶ(欄と状態が一緒に変わる)。状態が別の所から変わって欄を合わせたいときは、`connect` で取っ手に書く(`use(field).checked = …`)。
+  - 入れ直す(取り消し、別の文書を開いた)ときは、`connect` で `use(title).get()` を読んで取っ手に書く。
   - **入力中の値から計算した表示**(文字数、頻出語)は、`input` のリスナーで `value` を読んで計算し、**結果だけ**を操作で状態に入れてよい。値そのものは状態に入れない。
-  - 数の決まった入力欄(エディタ A と B)は、`defineRef("textarea")` を欄の数だけ書く。初めの値はマークアップに書いてよい(`<textarea>{model.texts.a}</textarea>`)。
-  - 一覧の行の入力欄に初めの値を入れるときは、`connect` で `use(rows).ref(key, field).value = …` と入れる。行の項目をテキストとして束縛しない(ユーザーが入力した後は効かない)。
+  - 数の決まった入力欄(エディタ A と B)は、`defineRef("textarea")` を欄の数だけ書く。初めの値が定数なら、マークアップにそのまま書いてよい(`<textarea>{model.texts.a}</textarea>`)。
+  - 一覧の行の入力欄の初めの値は、`defineInitial(rows, item => item.text)` を行の中に書く(`<input value={text} />`)。行を足したときに入れ、並べ替えや項目の変化では書き直さない(利用者が書いた値が残る)。
   - **取っ手で `value` を書けるのは、利用者が編集する値を持つ欄だけ**(テキストの類の `input`、`range`、`color`、日付の類、`textarea`、`select`)。`input` の `type` が `checkbox` / `radio` / `hidden` / `button` / `submit` / `reset` / `image` / `file` のとき、取っ手に `value` を書くと例外になる(読むことはできる)。これらの `value` は属性に映るか、書けない。JSX の属性に書き、変わる値は状態から束縛する(`<input type="checkbox" value={state.bind.id} />`)。チェックの状態は `checked` で動かす。
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
 - 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。島(`IslandElement`)を渡すと、外のライブラリに渡すための `HTMLElement` になる(下の「島」)。

@@ -1,7 +1,7 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
-import { eventName, REACT_NAMES } from "./dom-names.ts";
-import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
+import { eventName, isInitialAttr, REACT_NAMES } from "./dom-names.ts";
+import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, InitialMarker, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -121,6 +121,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
   if (typeof child === "string" || typeof child === "number") return [textNode(String(child))];
   if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
   if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
+  if (child instanceof InitialMarker) throw new Error(`${owner.id}: defineInitial の初期値は、<textarea> のただ 1 つの子か、フォームの欄の value / checked / selected に書きます`);
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return [renderSlot(node, owner, ctx)];
   if (node.kind === "place") {
@@ -280,7 +281,7 @@ const slotStack: { host: Def; owner: Def; children: readonly Child[]; row: Row |
 
 function containsSlot(child: Child): boolean {
   if (Array.isArray(child)) return child.some(containsSlot);
-  if (!child || typeof child !== "object" || child instanceof Binding) return false;
+  if (!child || typeof child !== "object" || child instanceof Binding || child instanceof InitialMarker) return false;
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return true;
   if (node.kind === "element") return node.children.some(containsSlot);
@@ -291,7 +292,7 @@ function containsSlot(child: Child): boolean {
 
 function countSlots(child: Child | undefined): number {
   if (Array.isArray(child)) return child.reduce((n: number, c: Child) => n + countSlots(c), 0);
-  if (!child || typeof child !== "object" || child instanceof Binding) return 0;
+  if (!child || typeof child !== "object" || child instanceof Binding || child instanceof InitialMarker) return 0;
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return 1;
   if (node.kind === "element") return countSlots(node.children);
@@ -325,7 +326,7 @@ function renderSlot(node: SlotNode, host: Def, ctx: Context): OutNode {
 
 function containsIsland(child: Child): boolean {
   if (Array.isArray(child)) return child.some(containsIsland);
-  if (!child || typeof child !== "object" || child instanceof Binding) return false;
+  if (!child || typeof child !== "object" || child instanceof Binding || child instanceof InitialMarker) return false;
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return false;
   if (node.kind === "element") return Boolean(node.island) || node.children.some(containsIsland);
@@ -391,7 +392,7 @@ function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, r
 }
 
 /** ランタイムが目印に使う属性の名前。書き手の属性としては書けない */
-const RESERVED_ATTRS = new Set(["data-on", "data-bind", "data-stanza", "data-stanza-needs", "data-stanza-when", "data-stanza-template", "data-key", "data-ref", "data-slot", "data-slot-owner", "data-island", "data-when", "data-when-shown", "data-each", "data-row-stanza"]);
+const RESERVED_ATTRS = new Set(["data-on", "data-bind", "data-init", "data-stanza", "data-stanza-needs", "data-stanza-when", "data-stanza-template", "data-key", "data-ref", "data-slot", "data-slot-owner", "data-island", "data-when", "data-when-shown", "data-each", "data-row-stanza"]);
 
 /**
  * 置き場所の属性で渡した子の props を、data-stanza-needs に JSON で書き出す。
@@ -437,10 +438,19 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   if (node.tag === "html" || node.tag === "body") throw new Error(`${owner.id}: <${node.tag}> は静的な HTML に書きます。スタンザは既存の要素に mount します`);
   const row = options.row;
   const binds: string[] = [];
+  const inits: string[] = [];
   checkRawText(node, owner);
   const only = node.children.length === 1 ? node.children[0] : undefined;
   let inner: OutNode[];
-  if (only instanceof Binding) {
+  if (node.tag === "textarea" && only instanceof Binding) {
+    throw new Error(`${owner.id}: <textarea> の中身は束縛できません(利用者が触った後は、書いても表示が変わらない)。初期値は defineInitial で入れます(<textarea>{init}</textarea>)`);
+  }
+  if (only instanceof InitialMarker) {
+    if (node.tag !== "textarea") throw new Error(`${owner.id}: defineInitial の初期値は、<textarea> のただ 1 つの子か、フォームの欄の value / checked / selected に書きます(<${node.tag}> の子には書けません)`);
+    checkInitial(only, owner, row);
+    inner = [];
+    inits.push(`#value:${only.index}`);
+  } else if (only instanceof Binding) {
     // テキストの束縛:要素のただ 1 つの子のときだけ。中身を値で置き換える
     const current = valueOf(only, owner, row);
     inner = current && current.value !== undefined && current.value !== null ? [textNode(String(current.value))] : [];
@@ -481,6 +491,15 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       events.push(`${type}${flags}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
       continue;
     }
+    if (value instanceof InitialMarker) {
+      if (!isInitialAttr(node.tag, name)) throw new Error(`${owner.id}: defineInitial の初期値は、<input> の value / checked、<option> の selected、<textarea> の中身にだけ書けます(<${node.tag}> の ${name} には書けません)`);
+      checkInitial(value, owner, row);
+      inits.push(`${name.toLowerCase()}:${value.index}`);
+      continue;
+    }
+    if (value instanceof Binding && isInitialAttr(node.tag, name)) {
+      throw new Error(`${owner.id}: <${node.tag}> の ${name} は束縛できません(HTML では初期値で、利用者が触った後は書いても表示が変わらない)。初期値は defineInitial で入れ(${name}={init})、入れ直すときは connect で取っ手に書きます`);
+    }
     if (value instanceof Binding) {
       const current = valueOf(value, owner, row);
       const text = current ? attrText(node.tag, name, current.value) : null;
@@ -496,11 +515,20 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   }
   if (events.length) attrs.set("data-on", events.join(" "));
   if (binds.length) attrs.set("data-bind", binds.join(" "));
+  if (inits.length) attrs.set("data-init", inits.join(" "));
   if (options.key !== undefined) attrs.set("data-key", options.key);   // 行の根の要素だけ
   if (options.stanza) attrs.set("data-stanza", options.stanza);
   for (const [name, value] of options.extra ?? []) attrs.set(name, value);
   if (VOID.has(node.tag) && node.children.length) throw new Error(`${owner.id}: <${node.tag}> は子を持てません`);
   return elementNode(node.tag, attrs, VOID.has(node.tag) ? [] : inner);
+}
+
+/** 初期値を書いてよい場所か:自分の defineInitial で、行ごとの初期値なら、その defineEach の rows.map(…) の中。 */
+function checkInitial(marker: InitialMarker, owner: Def, row: Row | undefined) {
+  if (marker.owner !== owner) throw new Error(`${owner.id}: 別のスタンザ(${marker.owner.id})の defineInitial です`);
+  if (marker.row !== undefined && row?.index !== marker.row) {
+    throw new Error(`${owner.id}: 行ごとの defineInitial(一覧の行の項目から計算する初期値)は、その defineEach の rows.map(…) の中でだけ書けます`);
+  }
 }
 
 /**

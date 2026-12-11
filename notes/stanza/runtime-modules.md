@@ -20,6 +20,7 @@
 | | `each.ts` | 一覧:キーの表、行の索引、複製・並べ替え・取り外し |
 | | `when.ts` | 条件:`present`(要素)と `&&`(子のスタンザ) |
 | | `values.ts` | 場所から値を引く。派生は 1 回の描き直しで 1 回 |
+| | `initial.ts` | `defineInitial` の初期値を、要素を置いたときに 1 回だけフォームの欄に入れる(W18) |
 | 境界 | `ownership.ts` | 持ち主の判定、mount の置き先の検査 |
 | | `events.ts` | `data-on` の委譲(mount の置き場所に付ける)と、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
 | | `install.ts` | テンプレートと CSS の差し込み |
@@ -50,6 +51,7 @@
 | `each.ts` | `each.test.ts`(48)、`each.cross.test.ts`(1) |
 | `when.ts` | `when.test.ts`(36) |
 | `values.ts` | `values.test.ts`(4。defineDerived)、`values.cross.test.ts`(1) |
+| `initial.ts` | `initial.test.ts`(9) |
 | `ownership.ts` | `ownership.test.ts`(8) |
 | `events.ts` | `events.test.ts`(46)、`events.cross.test.ts`(1) |
 | `install.ts` | `install.test.ts`(4)、`install.cross.test.ts`(1) |

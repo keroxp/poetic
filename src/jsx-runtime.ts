@@ -1,8 +1,8 @@
 // view の JSX を、静的な木にする。ビルドはこの木から HTML を書き、ブラウザは起動時にこの木から置き場所を辿る(ID を振る)。
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
-import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS } from "./dom-names.ts";
-import { Binding, Island, Slot, type ActionRef, type Def, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
+import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, type INITIAL_ATTRS } from "./dom-names.ts";
+import { Binding, Island, Slot, type ActionRef, type Def, type FormValue, type InitialMarker, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -96,6 +96,12 @@ export const jsxs = jsx;
 /** 属性に書ける値。実行時の値(関数、オブジェクト)は書けない。 */
 type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean>;
 
+/** フォームの値の属性(INITIAL_ATTRS)に書ける値:定数か defineInitial の初期値。束縛は書けない */
+type InitialValue<K> = K extends "value" ? string | number | null | undefined | InitialMarker<string | number | null | undefined>
+  : boolean | null | undefined | InitialMarker<boolean | null | undefined>;
+/** <textarea> の中身:定数の文字列か defineInitial の初期値。束縛は書けない */
+type TextareaChildren = string | number | InitialMarker<string | number | null | undefined> | readonly (string | number)[];
+
 /** どの要素にも書ける、Poetic の欄。T はタグ名で、ref はタグ名が一致する defineRef("T") だけを受け付ける。 */
 type PoeticProps<T extends string> = {
   /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
@@ -103,7 +109,8 @@ type PoeticProps<T extends string> = {
   ref?: RefMarker<T>;
   /** true の間だけ、要素を DOM ごと置く(属性は書かない)。`条件 && <X />` の代わり */
   present?: Binding<boolean> | boolean;
-  children?: JSX.Element;
+  // 名前を照合しない要素(string)は、<textarea> の中身も含めて受ける(要素ごとの型が、この型に収まるように)
+  children?: string extends T ? JSX.Element | InitialMarker : T extends "textarea" ? TextareaChildren : JSX.Element;
 };
 
 /** イベント:onClick、onKeyDown、onDblClick(dom-names.ts の EVENTS)。値は Actions のハンドル */
@@ -116,11 +123,13 @@ type AttrName<T extends string> = (typeof GLOBAL_ATTRS)[number] | (T extends key
  * HTML 要素の属性。許可の一覧にない名前(書き間違い、要素に合わない属性、React の名前)は型エラー。
  * ハイフンを含む名前(data-*、aria-*)は TypeScript の JSX が照合しないので、どれでも書ける。
  */
-type HtmlAttributes<T extends string> = { [K in AttrName<T>]?: AttrValue } & EventProps & PoeticProps<T>;
+type HtmlAttributes<T extends string> = {
+  [K in AttrName<T>]?: T extends keyof typeof INITIAL_ATTRS ? K extends (typeof INITIAL_ATTRS)[T][number] ? InitialValue<K> : AttrValue : AttrValue;
+} & EventProps & PoeticProps<T>;
 
 /** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる) */
 type OtherAttributes = {
-  [name: string]: AttrValue | ActionRef<[]> | RefMarker | JSX.Element;
+  [name: string]: AttrValue | InitialMarker | ActionRef<[]> | RefMarker | JSX.Element;
 } & EventProps & {
   /** onclick="…" のような小文字のイベント属性は書けない。onClick={actions.x} と書く */
   [event: `on${Lowercase<string>}`]: never;

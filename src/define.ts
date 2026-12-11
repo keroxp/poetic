@@ -225,6 +225,27 @@ export class RefMarker<T extends string = string> {
   constructor(owner: Def, name: string, tag: T) { this.owner = owner; this.name = name; this.tag = tag; }
 }
 
+/** フォームの欄の初期値に入れられる値。 */
+export type FormValue = string | number | boolean | null | undefined;
+
+/**
+ * defineInitial の印。フォームの値(`<input value>`、`checked`、`<option selected>`、`<textarea>` の中身)にだけ書ける。
+ * 置いたときに 1 回だけ値を計算して入れ、その後は追わない(束縛ではない)。Row が true なら一覧の行ごとの初期値。
+ */
+export class InitialMarker<T extends FormValue = FormValue, Row extends boolean = boolean> {
+  declare readonly __value?: T;
+  declare readonly __row?: Row;
+  readonly owner: Def;
+  readonly index: number;
+  /** 行ごとの初期値なら、その defineEach の番号 */
+  readonly row: number | undefined;
+  constructor(owner: Def, index: number, row: number | undefined) { this.owner = owner; this.index = index; this.row = row; }
+  /** 初期値は値ではない。文字列にすると黙って "[object Object]" になるので、例外にする */
+  [Symbol.toPrimitive](): never {
+    throw new Error(`${this.owner.id}: defineInitial の初期値は値ではありません。フォームの欄の value / checked / selected か、<textarea> の中身に書きます`);
+  }
+}
+
 // ---- 島 ----
 
 /**
@@ -469,6 +490,19 @@ export type DeriveHandle<D> = Live<StateView<D>> & {
   readonly bind: { readonly [K in keyof D]-?: Binding<D[K]> };
 };
 
+/** connect で use(init) すると、いまの元から初期値を計算し直した値を返す(欄に入っている値ではない)。 */
+export interface InitialLive<T> {
+  get(): T;
+}
+/** 一覧の行ごとの初期値。use(init).get(key) は、その行のいまの項目から計算した値 */
+export interface RowInitialLive<T> {
+  get(key: string): T | undefined;
+}
+/** defineInitial の戻り値。`<input value={init} />` のように、フォームの値にそのまま書く */
+export type InitialHandle<T extends FormValue> = InitialMarker<T, false> & Live<InitialLive<T>>;
+/** 一覧の行ごとの defineInitial の戻り値。その defineEach の rows.map(…) の中にだけ書ける */
+export type RowInitialHandle<T extends FormValue> = InitialMarker<T, true> & Live<RowInitialLive<T>>;
+
 /** 一覧の行。`row.value` は項目全体、`row.bind.x` は項目の欄への束縛。 */
 export interface RowHandle<I> {
   readonly value: Binding<I>;
@@ -549,6 +583,18 @@ export interface StanzaTools {
   defineDerived<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
   /** ストアの値から計算する(ストアが変われば計算し直す) */
   defineDerived<S extends object, D extends object>(store: StoreHandle<S, any>, fn: (state: S) => D): DeriveHandle<D>;
+  /**
+   * フォームの欄の初期値。要素を置いたとき(起動、一覧の行を足したとき、present で置いたとき)に 1 回だけ計算して入れ、その後は追わない。
+   * `<input value={title} />`、`<input type="checkbox" checked={done} />`、`<option selected={…}>`、`<textarea>{body}</textarea>` に書く。
+   * フォームの値は束縛できない(利用者が触った後は、属性を書いても表示が変わらないため)。入れ直すときは connect で取っ手に書く
+   */
+  defineInitial<S extends object, T extends FormValue>(state: StateHandle<S>, fn: (state: S) => T): InitialHandle<T>;
+  /** 置き場所で受け取った値から初期値を計算する */
+  defineInitial<P, T extends FormValue>(props: PropsHandle<P>, fn: (props: P) => T): InitialHandle<T>;
+  /** ストアの値から初期値を計算する */
+  defineInitial<S extends object, T extends FormValue>(store: StoreHandle<S, any>, fn: (state: S) => T): InitialHandle<T>;
+  /** 一覧の行の項目から、行ごとの初期値を計算する。その defineEach の rows.map(…) の中にだけ書ける */
+  defineInitial<I extends object, T extends FormValue>(rows: EachHandle<I>, fn: (item: I) => T): RowInitialHandle<T>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   defineEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
@@ -687,6 +733,8 @@ export interface Def {
   needs: boolean;
   eaches: { state: Source; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: Source; fn: (state: any) => object }[];
+  /** defineInitial の宣言。row があれば一覧の行の項目から、なければ state から計算する */
+  initials: { state: Source | undefined; row: number | undefined; fn: (input: any) => FormValue }[];
   tree?: JSX.Element;
   css: string[];
   /** css.island`…` の CSS。島の要素の下に入れ子にし、レイヤーの外に置く */
@@ -760,6 +808,7 @@ export type HandleInfo =
   | { kind: "needs"; owner: Def }
   | { kind: "each"; owner: Def; index: number }
   | { kind: "derive"; owner: Def; index: number }
+  | { kind: "initial"; owner: Def; index: number }
   | { kind: "task"; owner: Def; index: number }
   | { kind: "store"; owner: Def; index: number }
   | { kind: "command"; owner: Def; index: number };
@@ -799,6 +848,7 @@ export const defineState: StanzaTools["defineState"] = (initial, actions) => too
 export const defineRef = ((tag: never) => toolsFor("defineRef").defineRef(tag)) as StanzaTools["defineRef"];
 export const defineDerived = ((source: never, fn: never) => toolsFor("defineDerived").defineDerived(source, fn)) as StanzaTools["defineDerived"];
 export const defineEach = ((source: never, items: never, key: never) => toolsFor("defineEach").defineEach(source, items, key)) as StanzaTools["defineEach"];
+export const defineInitial = ((source: never, fn: never) => toolsFor("defineInitial").defineInitial(source, fn)) as StanzaTools["defineInitial"];
 export const defineName: StanzaTools["defineName"] = label => toolsFor("defineName").defineName(label);
 export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
 export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
@@ -871,6 +921,17 @@ function createTools(def: Def) {
     return { bind, [HANDLE]: { kind: "derive", owner: def, index } } as never;
   }
 
+  function defineInitial(source: unknown, fn: (input: any) => FormValue) {
+    if (typeof fn !== "function") throw new TypeError(`${def.id}: defineInitial には元と、初期値を返す関数を渡します(defineInitial(props, p => p.title))`);
+    const info = (source as { [HANDLE]?: HandleInfo } | null)?.[HANDLE];
+    const row = info?.kind === "each" && info.owner === def ? info.index : undefined;
+    const state = row === undefined ? sourceOf(source, "defineInitial") : undefined;
+    const index = def.initials.push({ state, row, fn }) - 1;
+    const marker = new InitialMarker(def, index, row);
+    Object.defineProperty(marker, HANDLE, { value: { kind: "initial", owner: def, index } });
+    return marker as never;
+  }
+
   function defineName(label: string) {
     if (typeof label !== "string" || !/^[a-zA-Z][\w]*(-[\w]+)*$/.test(label)) throw new Error(`${def.id}: defineName には英数字とハイフンの名前を渡します(defineName("spin"))`);
     const name = `${label}-${nameSerial++}`;
@@ -916,7 +977,7 @@ function createTools(def: Def) {
     return { kind: "command", send: new ActionRef(def, `$cmd${index}`), [HANDLE]: { kind: "command", owner: def, index } };
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineName, defineTask, defineStore, defineCommand } as unknown as StanzaTools;
+  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -958,7 +1019,7 @@ export function defOf(value: unknown, run = true): Def {
   let def = definitions.get(value);
   if (!def) {
     const created: Def = {
-      id: "stanza", states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
+      id: "stanza", states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
     };
     definitions.set(value, created);
     pending.set(created, () => {

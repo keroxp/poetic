@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { createRoot, html, css, type StanzaDefinition, type Props, defineState, createCommand, defineCommand } from "./index.ts";
+import { createRoot, html, css, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand } from "./index.ts";
 
 export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -10,7 +10,7 @@ export const Checked = (): StanzaDefinition => {
         {/* HTML の名前のまま書ける。data-* と aria-* は照合されない */}
         <a href="/x" target="_blank" rel="noopener">リンク</a>
         <label for="x">名前</label>
-        <input type="text" name="q" readonly required maxlength={10} placeholder="検索" value={state.bind.n} />
+        <input type="text" name="q" readonly required maxlength={10} placeholder="検索" value="初めの値" />
         <button type="button" disabled={state.bind.on} onClick={actions.go} onDblClick={actions.go} onKeyDown={actions.go}>押す</button>
         <form action="/s" method="post" novalidate onSubmit={actions.go}>
           <select name="s" multiple><option value="1" selected>1</option></select>
@@ -158,3 +158,43 @@ void (() => {
   // @ts-expect-error Text が選ばれる場合にも text が必要
   root.mount(Selected, document.body, { props: { count: 1 } });
 });
+
+// ---- フォームの値は束縛できず、定数か defineInitial の初期値だけ(W18) ----
+export const FormInitials = (props: Props<{ title: string; done: boolean; n: number }>): StanzaDefinition => {
+  const [state] = defineState({ on: false, items: [{ id: "a", text: "x" }] }, {});
+  const title = defineInitial(props, p => p.title);
+  const done = defineInitial(props, p => p.done);
+  const fromState = defineInitial(state, st => st.on);
+  const rows = defineEach(state, st => st.items, item => item.id);
+  const rowText = defineInitial(rows, item => item.text);
+  return {
+    view: html(
+      <form>
+        <input value={title} />
+        <input type="checkbox" checked={done} />
+        <input type="checkbox" checked={fromState} />
+        <input value="定数" />
+        <input type="checkbox" checked />
+        <select><option selected={done}>a</option></select>
+        <textarea>{title}</textarea>
+        <textarea>定数</textarea>
+        {/* @ts-expect-error input の value は束縛できない */}
+        <input value={props.bind.title} />
+        {/* @ts-expect-error checked は束縛できない */}
+        <input type="checkbox" checked={props.bind.done} />
+        {/* @ts-expect-error option の selected は束縛できない */}
+        <select><option selected={props.bind.done}>a</option></select>
+        {/* @ts-expect-error textarea の中身は束縛できない */}
+        <textarea>{props.bind.title}</textarea>
+        {/* @ts-expect-error checked に文字列の初期値は書けない */}
+        <input type="checkbox" checked={title} />
+        {/* @ts-expect-error 初期値はほかの属性には書けない */}
+        <div title={title} />
+        <ul>{rows.map(() => <li><input value={rowText} /></li>)}</ul>
+        {/* option の value や meter の value は初期値ではないので、今までどおり束縛できる */}
+        <select><option value={props.bind.title}>a</option></select>
+        <meter value={props.bind.n} />
+      </form>
+    ),
+  };
+};

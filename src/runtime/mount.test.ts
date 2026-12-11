@@ -288,17 +288,12 @@ test("mount した親の props の LiveValue が、子のスタンザまで伝�
   assert.equal(text(place, "b"), "子へ");
 });
 
-test("props の値が input の value に束縛され、入力前なら LiveValue で書き換わる", () => {
+test("input の value は束縛できず、置くときに例外になる(初期値は defineInitial で入れる。W18)", () => {
   const v = live("初期");
   const Field = (props: Props<{ v: string }>): StanzaDefinition => {
     return { view: html(jsx("input", { value: props.bind.v })) };
   };
-  const place = host();
-  track(mount(Field, place, { props: { v } }));
-  const el = place.querySelector("input")!;
-  assert.equal(el.value, "初期");
-  v.set("後");
-  assert.equal(el.value, "後");
+  assert.throws(() => mount(Field, host(), { props: { v } }), /<input> の value は束縛できません/);
 });
 
 test("props を受け取らないスタンザに props を渡すと、例外になる", () => {

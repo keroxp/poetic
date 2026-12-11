@@ -106,3 +106,16 @@ export const REACT_NAMES: Readonly<Record<string, string>> = {
   inputMode: "inputmode", enterKeyHint: "enterkeyhint", accessKey: "accesskey", srcSet: "srcset", dateTime: "datetime",
   onDoubleClick: "onDblClick",
 };
+
+/**
+ * フォームの値の属性。HTML では初期値(defaultValue / defaultChecked / defaultSelected)で、利用者が触った後は書いても表示が変わらない。
+ * そのため束縛できず、定数か defineInitial の初期値だけを書ける(<textarea> の中身も同じ)。
+ */
+export const INITIAL_ATTRS = {
+  input: ["value", "checked"],
+  option: ["selected"],
+} as const satisfies Record<string, readonly string[]>;
+
+export function isInitialAttr(tag: string, name: string): boolean {
+  return (INITIAL_ATTRS as Record<string, readonly string[]>)[tag]?.includes(name.toLowerCase()) ?? false;
+}

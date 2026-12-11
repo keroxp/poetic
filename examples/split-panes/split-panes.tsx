@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial } from "poetic";
 import * as model from "./panes.model.ts";
 
 /**
@@ -18,6 +18,7 @@ export const SplitPanes = (): StanzaDefinition => {
   const dividerLayer = defineRef("div");
   const field = defineRef("textarea");
   const panes = defineEach(state, model.panes, pane => pane.id);
+  const text = defineInitial(panes, pane => pane.text);   // 行を作ったときの入力欄の中身。入力中の文字は欄が持つ
   const dividers = defineEach(state, model.dividers, divider => divider.id);
 
   return {
@@ -40,7 +41,7 @@ export const SplitPanes = (): StanzaDefinition => {
                 onPointerDown={actions.setActive.with(pane.bind.id)}
               >
                 <div class="pane-header"><span>{pane.bind.label}</span></div>
-                <textarea ref={field} aria-label={pane.bind.label}>{pane.bind.text}</textarea>
+                <textarea ref={field} aria-label={pane.bind.label}>{text}</textarea>
               </section>
             ))}
           </div>

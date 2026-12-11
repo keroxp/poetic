@@ -7,6 +7,7 @@ import { type ParsedPath, parsePath } from "../define.ts";
 import type { Instance, NeedSpec } from "./context.ts";
 import { islandInside, ownerElement, placementOwner } from "./ownership.ts";
 import { rawValueAt } from "./values.ts";
+import { applyInitials } from "./initial.ts";
 
 type RecKind = "bind" | "when" | "stanza-when" | "child";
 const NONE = Symbol("none");
@@ -215,7 +216,7 @@ function childPaths(el: Element): string[] {
   return Object.values(JSON.parse(text) as Record<string, NeedSpec>).flatMap(need => need.bind !== undefined ? [need.bind] : []);
 }
 
-const TABLE_SELECTOR = "[data-bind],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
+const TABLE_SELECTOR = "[data-bind],[data-init],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
 
 /** scope(とその中)にある、inst の束縛・条件・単位を表に足す。起動時と、行や条件で要素を置いたときに呼ぶ。 */
 export function registerSubtree(inst: Instance, scope: Element) {
@@ -232,6 +233,7 @@ export function registerSubtree(inst: Instance, scope: Element) {
       if (el.hasAttribute("data-stanza-when")) addRec(inst, newRec("stanza-when", el, "", el.getAttribute("data-stanza-when")!), true);
       continue;
     }
+    applyInitials(inst, el);   // フォームの初期値は、置いたときに 1 回だけ入れる(表には載せない)
     const bind = el.getAttribute("data-bind");
     if (bind === null) continue;
     for (const entry of bind.split(" ")) {

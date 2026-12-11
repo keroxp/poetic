@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, defineEach, defineInitial } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs.model.ts";
 
@@ -15,12 +15,13 @@ interface DocNeeds {
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
 export const DocView = (props: Props<DocNeeds>): StanzaDefinition => {
+  const draft = defineInitial(props, p => p.draft);   // 欄の初めの値。入力中の値は欄が持ち、input で親に返す
   const area = defineRef("textarea");
 
   return {
     view: html(
       <div class="doc">
-        <textarea ref={area} aria-label="本文">{props.bind.draft}</textarea>
+        <textarea ref={area} aria-label="本文">{draft}</textarea>
         <p class="meta"><span>{props.bind.chars}</span> 文字(確定した本文)</p>
       </div>
     ),

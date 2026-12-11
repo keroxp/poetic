@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, Slot, css, type Props, defineState, defineEach } from "poetic";
+import { type StanzaDefinition, html, Slot, css, type Props, defineState, defineEach, defineInitial } from "poetic";
 import * as model from "./board.model.ts";
 
 /**
@@ -65,6 +65,7 @@ export const Counter = (props: Props<{ value: number; reset: () => void }>): Sta
 export const Board = (): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const notes = defineEach(state, st => st.notes, note => note.id);
+  const showTips = defineInitial(state, st => st.showTips);   // チェックの初期値。後はクリックで欄と状態が一緒に変わる
 
   return {
     view: html(
@@ -93,7 +94,7 @@ export const Board = (): StanzaDefinition => {
           </Collapsible>
         </Collapsible>
 
-        <label class="tips"><input type="checkbox" checked={state.bind.showTips} onChange={actions.toggleTips} /> ヒントを出す(枠ごと出し入れする)</label>
+        <label class="tips"><input type="checkbox" checked={showTips} onChange={actions.toggleTips} /> ヒントを出す(枠ごと出し入れする)</label>
         <Card present={state.bind.showTips} heading="ヒント">
           <p class="line">いまの回数は <b>{state.bind.count}</b>。閉じても状態は Board にあるので、開き直しても同じ値です。</p>
           <Counter value={state.bind.count} reset={actions.reset} />

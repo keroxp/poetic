@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, defineState, defineDerived, defineEach, defineTask } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineDerived, defineEach, defineInitial, defineTask } from "poetic";
 import * as model from "./reader.model.ts";
 
 interface Opened { id: string; pin: boolean; body: string }
@@ -45,6 +45,7 @@ export const Reader = (): StanzaDefinition => {
     saves: `保存した回数:${st.saves}`,
     sends: `送信した回数:${st.sends}`,
   }));
+  const failSave = defineInitial(state, st => st.failSave);   // チェックの初期値。後はクリックで欄と状態が一緒に変わる
 
   return {
     view: html(
@@ -64,7 +65,7 @@ export const Reader = (): StanzaDefinition => {
           <p class="body">{view.bind.body}</p>
           <div class="bar">
             <button type="button" class="save" onClick={save.run.with({ id: view.bind.openedId, fail: state.bind.failSave })}>保存</button>
-            <label><input type="checkbox" checked={state.bind.failSave} onChange={actions.toggleFail} /> 保存を失敗させる</label>
+            <label><input type="checkbox" checked={failSave} onChange={actions.toggleFail} /> 保存を失敗させる</label>
             <span class="status" hidden={save.bind.pending.not()}>保存中…</span>
             <span class="saves">{view.bind.saves}</span>
           </div>
