@@ -35,7 +35,11 @@ export interface Instance {
   rendering: boolean;
   dirty: boolean;
   /** use(derive) で購読された派生の値(前の値と、知らせる先) */
-  derived: { last: object | undefined; listeners: Set<(value: object) => void> }[];
+  derived: {
+    last: object | undefined;
+    listeners: Set<(value: object) => void>;
+    observed?: { value: object; listeners: Set<() => void> };
+  }[];
   /** 親の束縛から受け取った値の前回値。変わったときだけ描き直す */
   inputs: unknown[] | undefined;
   /** defineStore したストアの実体(番号は def.stores と同じ) */
@@ -69,6 +73,7 @@ export interface StateCell<S> extends StateView<S> {
   set(next: S): void;
   /** 書き手に渡す、読むだけの実体 */
   view: StateView<S>;
+  observe(listener: () => void, options?: { signal?: AbortSignal }): () => void;
   /** 前に知らせてから変わったか */
   changed: boolean;
   prepareNotification(): (() => void) | undefined;

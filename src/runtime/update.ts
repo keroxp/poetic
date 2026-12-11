@@ -44,6 +44,20 @@ function paint(inst: Instance) {
     inst.rendering = false;
   }
   if (DEV) renders[inst.def.id] = (renders[inst.def.id] ?? 0) + 1;
+  if (inst.signal.aborted) return;
+  inst.derived.forEach((cell, index) => {
+    const observed = cell.observed;
+    if (!observed?.listeners.size) return;
+    let next: object;
+    try { next = deriveAt(inst, index); }
+    catch (error) {
+      if (!cell.listeners.size) fail(inst.def.id, "render", error);
+      return;
+    }
+    if (shallowEqual(observed.value, next)) return;
+    observed.value = next;
+    for (const listener of observed.listeners) listener();
+  });
   queueNotification(inst, () => prepareNotifications(inst));
 }
 

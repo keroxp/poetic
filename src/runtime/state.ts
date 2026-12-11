@@ -1,7 +1,9 @@
 // 状態(defineState)の実体。set するとその場で描き直し、描き終えてから subscribe の関数を呼ぶ。
 
 import type { StateView } from "../define.ts";
+import { batch } from "./batch.ts";
 import type { StateCell } from "./context.ts";
+import { registerLiveObserver } from "./live.ts";
 import { userCode } from "./watch.ts";
 import { guard } from "./error.ts";
 
@@ -9,6 +11,11 @@ import { guard } from "./error.ts";
 export function createState<S extends object>(owner: string, initial: S, onChange: () => void): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();
+  const observers = new Set<() => void>();
+  const invalidate = () => {
+    onChange();
+    for (const observer of observers) observer();
+  };
   const cell: StateCell<S> = {
     changed: false,
     view: undefined as unknown as StateView<S>,
@@ -17,9 +24,11 @@ export function createState<S extends object>(owner: string, initial: S, onChang
       if (Object.is(next, value)) return;
       value = next;
       cell.changed = true;
-      onChange();
+      if (observers.size) batch(invalidate);
+      else onChange();
     },
     subscribe: (listener, options) => subscribeTo(listeners, listener, options),
+    observe: (listener, options) => subscribeTo(observers, listener, options),
     prepareNotification() {
       if (!cell.changed) return;
       cell.changed = false;
@@ -33,7 +42,7 @@ export function createState<S extends object>(owner: string, initial: S, onChang
       };
     },
   };
-  cell.view = Object.freeze({ get: cell.get, subscribe: cell.subscribe });
+  cell.view = registerLiveObserver(Object.freeze({ get: cell.get, subscribe: cell.subscribe }), cell.observe);
   return cell;
 }
 

@@ -2,6 +2,20 @@
 
 import type { LiveValue } from "../define.ts";
 
+type ChangeObserver = (listener: () => void, options?: { signal?: AbortSignal }) => () => void;
+const changeObservers = new WeakMap<object, ChangeObserver>();
+
+/** Poetic の値は公開の購読通知より先に、描画のための変更を知らせる。 */
+export function registerLiveObserver<T extends object>(source: T, observe: ChangeObserver): T {
+  changeObservers.set(source, observe);
+  return source;
+}
+
+export function observeLive<T>(source: LiveValue<T>, listener: () => void, options?: { signal?: AbortSignal }): () => void {
+  const observe = changeObservers.get(source);
+  return observe ? observe(listener, options) : adoptSubscribe(source)(listener, options);
+}
+
 /**
  * 外の subscribe を包む(source のメソッドとして呼ぶ)。戻り値が関数なら、signal の中断か、包んだ側の戻り値の呼び出しの、先に来たほうで 1 回だけ呼ぶ。
  * signal を尊重するアダプタで二重に外れても、アダプタの解除関数は 1 回しか呼ばない。戻り値は常に関数

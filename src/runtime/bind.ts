@@ -3,15 +3,19 @@
 import { attrText } from "../attr.ts";
 import type { Instance } from "./context.ts";
 import { updateIfChanged } from "./deps.ts";
+import { guard } from "./error.ts";
 import { type Rec, rememberRow } from "./table.ts";
 import { valueAt } from "./values.ts";
 
 /** 描き直したら、focus の束縛が true になった要素へフォーカスを移す(描き終えてから)。 */
-const pendingFocus: Element[] = [];
+const pendingFocus: { inst: Instance; el: Element }[] = [];
 
 export function flushFocus() {
-  for (const el of pendingFocus.splice(0)) {
-    if (el.isConnected && !el.contains(document.activeElement)) (el as HTMLElement).focus();
+  for (const { inst, el } of pendingFocus.splice(0)) {
+    if (inst.signal.aborted) continue;
+    guard(inst.def.id, "render", () => {
+      if (el.isConnected && !el.contains(document.activeElement)) (el as HTMLElement).focus();
+    });
   }
 }
 
@@ -30,7 +34,7 @@ function evalBind(inst: Instance, rec: Rec) {
     const want = Boolean(value);
     const before = focused.get(el) ?? (inst.mounted ? false : want);
     focused.set(el, want);
-    if (want && !before) pendingFocus.push(el);
+    if (want && !before) pendingFocus.push({ inst, el });
     return;
   }
   const text = attrText(el.localName, name, value);

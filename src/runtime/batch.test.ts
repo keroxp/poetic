@@ -1,7 +1,7 @@
 import { click, devStats, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batch, createChannel, createRoot, createStore, defineDerived, defineRef, defineState, defineStore, html, num, type Props, type StanzaDefinition } from "../index.ts";
+import { batch, createChannel, createRoot, createStore, defineDerived, defineRef, defineState, defineStore, html, num, type ErrorInfo, type LiveValue, type Props, type StanzaDefinition } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 test("batch は状態をすぐに更新し、入れ子の処理が終わったところで一度だけ描画して通知する", () => {
@@ -136,6 +136,41 @@ test("mount の LiveValue として受け取ったストアも購読者の通知
   assert.deepEqual(observed, ["2@22"]);
 });
 
+test("use で得た状態、ストア、派生値も公開の通知前に LiveValue の描画に反映する", () => {
+  const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
+  const observed: string[] = [];
+  const readers: Element[] = [];
+  let sources!: LiveValue<{ n: number }>[];
+  let increment!: () => void;
+  const Publisher = (): StanzaDefinition => {
+    const [state, actions] = defineState({ n: 0 }, { increment: st => ({ n: st.n + 1 }) });
+    const doubled = defineDerived(state, st => ({ n: st.n * 2 }));
+    const shared = defineStore(store);
+    return {
+      view: html(jsx("div", {})),
+      connect: ({ use, signal }) => {
+        const local = use(state);
+        sources = [local, use(shared), use(doubled)];
+        increment = use(actions).increment;
+        local.subscribe(() => observed.push(readers.map(el => el.textContent).join("/")), { signal });
+      },
+    };
+  };
+  const Reader = (props: Props<{ value: { n: number } }>): StanzaDefinition => ({
+    view: html(jsx("output", { children: props.bind.value.bind.n })),
+  });
+  const root = track(createRoot());
+  root.mount(Publisher, host());
+  for (const value of sources) readers.push(root.mount(Reader, host(), { props: { value } }).element);
+  batch(() => {
+    increment();
+    store.actions.increment();
+    increment();
+    store.actions.increment();
+  });
+  assert.deepEqual(observed, ["2/2/4"]);
+});
+
 test("connect のリスナーからは batch で明示した同期処理だけをまとめる", () => {
   const App = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { increment: st => ({ n: st.n + 1 }) });
@@ -179,6 +214,35 @@ test("コールバックが投げても、先に反映した状態を描画し�
   assert.deepEqual(seen, [1]);
   store.actions.increment();
   assert.deepEqual(seen, [1, 2]);
+});
+
+test("focus の失敗がバッチ内の例外やストアの通知を隠さない", () => {
+  const focusError = new Error("focus failed");
+  window.customElements.define("x-batch-broken-focus", class extends HTMLElement {
+    override focus() { throw focusError; }
+  });
+  let focus!: () => void;
+  const App = (): StanzaDefinition => {
+    const [state, actions] = defineState({ yes: false }, { focus: () => ({ yes: true }) });
+    return {
+      view: html(jsx("x-batch-broken-focus", { focus: state.bind.yes })),
+      connect: ({ use }) => { focus = use(actions).focus; },
+    };
+  };
+  const errors: [unknown, ErrorInfo][] = [];
+  const root = track(createRoot({ onError: (error, info) => { errors.push([error, info]); } }));
+  const { element } = root.mount(App, host());
+  const seen: number[] = [];
+  const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
+  store.subscribe(st => seen.push(st.n));
+  const actionError = new Error("action failed");
+  assert.throws(() => batch(() => {
+    focus();
+    store.actions.increment();
+    throw actionError;
+  }), err => err === actionError);
+  assert.deepEqual(errors, [[focusError, { phase: "render", stanza: element.getAttribute("data-stanza") }]]);
+  assert.deepEqual(seen, [1]);
 });
 
 test("購読で追加された更新は次の周回で、描画を揃えてから通知される", () => {

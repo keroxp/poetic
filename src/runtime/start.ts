@@ -4,13 +4,13 @@ import type { Def } from "../define.ts";
 import { connectInstance } from "./connect.ts";
 import { type Instance, defs, instances } from "./context.ts";
 import { inputsOf, resolveDeps } from "./deps.ts";
+import { observeLive } from "./live.ts";
 import { ownedStanzas } from "./ownership.ts";
 import { createState } from "./state.ts";
 import { createTable, registerSubtree, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
 import { sendCommand } from "./command.ts";
 import { renderInitial, update } from "./update.ts";
-import { observeStore } from "./store.ts";
 import { fail } from "./error.ts";
 
 export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, parent?: Instance): Instance {
@@ -44,7 +44,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
 function boot(inst: Instance) {
   const { def, root } = inst;
   for (const store of inst.stores) {
-    observeStore(store, () => update(inst), { signal: inst.signal });
+    observeLive(store, () => update(inst), { signal: inst.signal });
   }
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });

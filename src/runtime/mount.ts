@@ -5,10 +5,9 @@ import { renderStanza, toDOM } from "../render.ts";
 import { type Instance, app, defs } from "./context.ts";
 import { listenAt, listenFor } from "./events.ts";
 import { install } from "./install.ts";
-import { adoptSubscribe } from "./live.ts";
+import { observeLive } from "./live.ts";
 import { checkPlacement } from "./ownership.ts";
 import { start } from "./start.ts";
-import { observeStore } from "./store.ts";
 import { update } from "./update.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 
@@ -73,7 +72,7 @@ export function place<S extends StanzaComponent>(stanza: S, element: Element, op
         if (isLive(value)) {
           Object.defineProperty(deps, name, { enumerable: true, get: () => value.get() });
           const changed = () => { if (inst) update(inst); };
-          observeStore(value, changed, { signal }) ?? adoptSubscribe(value)(changed, { signal });
+          observeLive(value, changed, { signal });
         } else {
           deps[name] = value;
         }
