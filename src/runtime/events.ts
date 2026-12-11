@@ -1,5 +1,6 @@
 // data-on の操作を、置いた根に付けたリスナーで配る(イベントの委譲)。
 
+import { batch } from "./batch.ts";
 import { app, instances } from "./context.ts";
 import { operation } from "./operation.ts";
 import { ownerElement } from "./ownership.ts";
@@ -72,7 +73,7 @@ function attach(root: Element, state: { attached: Set<string>; controller: Abort
   state.attached.add(type);
   // 泡立たないイベント(focus、blur、mouseenter など)は、根まで上がってこないので捕獲で受ける
   const capture = NON_BUBBLING.has(type);
-  root.addEventListener(type, event => deliver(root, type, event, capture), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
+  root.addEventListener(type, event => batch(() => deliver(root, type, event, capture)), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
 }
 
 /** 種類と扱い(click!prevent!bubble:save=… の click と prevent・bubble) */

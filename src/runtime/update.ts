@@ -1,7 +1,8 @@
-// 描き直し:状態が変わったら、その場で描き直し、描き終えてから subscribe の関数を呼ぶ。
+// 状態の変化を描き直しの列に積み、購読者には描画後の値を知らせる。
 
 import { DEV } from "../env.ts";
-import { flushFocus, flushPending } from "./bind.ts";
+import { batch, queueNotification, queueRender } from "./batch.ts";
+import { flushPending } from "./bind.ts";
 import type { Instance } from "./context.ts";
 import { collectRows, reconcile } from "./each.ts";
 import { detectChanges } from "./table.ts";
@@ -10,14 +11,21 @@ import { renders, runtimeWrite, userCode } from "./watch.ts";
 import { lifecycle, runWhens } from "./when.ts";
 import { fail, guard } from "./error.ts";
 
-/**
- * 状態が変わったら、その場で描き直す。描き直しの最中に変わったら、終わってからもう一度描く。
- * 描き終えてから、変わった状態の subscribe の関数を、最後の値で呼ぶ。
- */
+/** 初回の描画は、connect が DOM を使う前に済ませる。 */
+export function renderInitial(inst: Instance) {
+  batch(() => paint(inst));
+}
+
+/** すでに置かれたスタンザの描き直しを予約する。 */
 export function update(inst: Instance) {
-  inst.deriveRound?.clear();   // 状態が変わったので、覚えた派生の値は古い
+  inst.deriveRound?.clear();
   if (inst.signal.aborted) return;
   if (inst.rendering) { inst.dirty = true; return; }
+  if (inst.mounted) queueRender(inst, paint);
+}
+
+function paint(inst: Instance) {
+  if (inst.signal.aborted) return;
   inst.rendering = true;
   try {
     let rounds = 0;
@@ -35,29 +43,61 @@ export function update(inst: Instance) {
   } finally {
     inst.rendering = false;
   }
-  flushFocus();
   if (DEV) renders[inst.def.id] = (renders[inst.def.id] ?? 0) + 1;
-  // subscribe の関数が状態を変えると、ここに入れ子で戻ってくる。変え続けるなら、スタックが溢れる前に知らせる
-  if (++notifying > 100) { notifying = 0; inst.deriveRound = undefined; throw new Error(`${inst.def.id}: subscribe の中で状態が変わり続けています`); }
+  if (inst.signal.aborted) return;
+  inst.derived.forEach((cell, index) => {
+    const observed = cell.observed;
+    if (!observed?.listeners.size) return;
+    let next: object;
+    try { next = deriveAt(inst, index); }
+    catch (error) {
+      if (!cell.listeners.size) fail(inst.def.id, "render", error);
+      return;
+    }
+    if (shallowEqual(observed.value, next)) return;
+    observed.value = next;
+    for (const listener of observed.listeners) listener();
+  });
+  queueNotification(inst, () => prepareNotifications(inst));
+}
+
+function prepareNotifications(inst: Instance): (() => void) | undefined {
   try {
-    for (const state of inst.states) if (state.changed) state.notify();
-    // 購読された派生の値は、浅く比べて変わったときだけ知らせる
+    if (inst.signal.aborted) return;
+    const notifications: (() => void)[] = [];
+    for (const state of inst.states) {
+      const notify = state.prepareNotification();
+      if (notify) notifications.push(notify);
+    }
     inst.derived.forEach((cell, index) => {
       if (!cell.listeners.size) return;
       let next: object;
-      try { next = deriveAt(inst, index); } catch (error) { fail(inst.def.id, "render", error); return; }
+      try { next = deriveAt(inst, index); }
+      catch (error) {
+        notifications.push(() => fail(inst.def.id, "render", error));
+        return;
+      }
       if (cell.last && shallowEqual(cell.last, next)) return;
       cell.last = next;
-      for (const listener of [...cell.listeners]) guard(inst.def.id, "subscribe", () => userCode(() => listener(next)));
+      const listeners = [...cell.listeners];
+      notifications.push(() => {
+        for (const listener of listeners) {
+          if (!inst.signal.aborted && cell.listeners.has(listener)) {
+            guard(inst.def.id, "subscribe", () => userCode(() => listener(next)));
+          }
+        }
+      });
     });
+    if (notifications.length) return () => {
+      for (const notify of notifications) {
+        if (inst.signal.aborted) break;
+        notify();
+      }
+    };
   } finally {
-    if (notifying > 0) notifying--;
     inst.deriveRound = undefined;
   }
 }
-
-/** 知らせ(subscribe の関数の呼び出し)の入れ子の深さ。 */
-let notifying = 0;
 
 function render(inst: Instance) {
   inst.deriveRound = new Map();

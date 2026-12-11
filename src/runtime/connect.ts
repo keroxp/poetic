@@ -3,6 +3,7 @@
 import { HANDLE, type HandleInfo } from "../define.ts";
 import type { Instance } from "./context.ts";
 import { handleOf, islandOf, rawOf } from "./handle.ts";
+import { observeLive, registerLiveObserver } from "./live.ts";
 import { operation } from "./operation.ts";
 import { owned } from "./ownership.ts";
 import { rowsLive } from "./rows-live.ts";
@@ -10,6 +11,7 @@ import { deriveAt } from "./values.ts";
 import { userCode } from "./watch.ts";
 import { guard } from "./error.ts";
 import { handleCommand } from "./command.ts";
+import { subscribeTo } from "./state.ts";
 import type { StoreEntry } from "./context.ts";
 
 /** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
@@ -38,16 +40,20 @@ function useIn(inst: Instance, handle: unknown): never {
     case "store": {
       const entry = inst.stores[info.index]!;
       // ストアの状態が残っても、購読は読んでいるスタンザと一緒に止める。
+      const signalFor = (options?: { signal?: AbortSignal }) =>
+        options?.signal ? AbortSignal.any([inst.signal, options.signal]) : inst.signal;
       const subscribe: StoreEntry["subscribe"] = (listener, options) => {
-        const signal = options?.signal ? AbortSignal.any([inst.signal, options.signal]) : inst.signal;
-        return entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), { signal });
+        return entry.subscribe(state => guard(inst.def.id, "subscribe", () => listener(state)), { signal: signalFor(options) });
       };
-      return Object.freeze({ get: entry.get, subscribe, actions: entry.actions }) as never;
+      return registerLiveObserver(
+        Object.freeze({ get: entry.get, subscribe, actions: entry.actions }),
+        (listener, options) => observeLive(entry, listener, { signal: signalFor(options) }),
+      ) as never;
     }
     case "task": {
       const cell = inst.states[inst.def.tasks[info.index]!.state]!;
       const run = operation(inst, `$task${info.index}`) as unknown as (arg?: unknown) => Promise<void>;
-      return Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }) as never;
+      return registerLiveObserver(Object.freeze({ get: cell.get, subscribe: cell.subscribe, run }), cell.observe) as never;
     }
     case "command": {
       const command = inst.def.commands[info.index]!;
@@ -59,15 +65,18 @@ function useIn(inst: Instance, handle: unknown): never {
     }
     case "derive": {
       const cell = inst.derived[info.index]!;
-      return Object.freeze({
+      const view = Object.freeze({
         get: () => deriveAt(inst, info.index),
         subscribe(listener: (value: object) => void, options?: { signal?: AbortSignal }) {
           if (cell.last === undefined) cell.last = deriveAt(inst, info.index);
-          cell.listeners.add(listener);
-          const off = () => { cell.listeners.delete(listener); };
-          options?.signal?.addEventListener("abort", off, { once: true });
-          return off;
+          return subscribeTo(cell.listeners, listener, options);
         },
+      });
+      return registerLiveObserver(view, (listener, options) => {
+        const signal = options?.signal ? AbortSignal.any([inst.signal, options.signal]) : inst.signal;
+        if (signal.aborted) return () => {};
+        if (!cell.observed?.listeners.size) cell.observed = { value: view.get(), listeners: new Set() };
+        return subscribeTo(cell.observed.listeners, listener, { signal });
       }) as never;
     }
     case "each": return rowsLive(inst, info.index) as never;

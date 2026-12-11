@@ -5,4 +5,4 @@ export { createStore, createCommand, html, css, Island, Slot, defineState, defin
   type ElementHandle, type InputHandle, type TextFieldHandle, type SelectHandle, type DialogHandle, type RowsLive, type PropsHandle as Props,
   type StoreHandle, type CommandContract, type CommandHandle, type CommandLive, type StoreLive, type Store, type StoreActions, type TaskHandle, type TaskLive, type TaskStatus, type TaskMode, type TaskOptions, type NamedArg } from "./define.ts";
 export { createChannel, bool, oneOf, px, num, dimension, percent, color, fontFamily, keyword, text, image, type CssUnit, type ChannelValue, type ChannelWrite } from "./channel.ts";
-export { createRoot, type RootHandle, type RootOptions, type ErrorInfo, type ErrorPhase, type MountOptions, type MountProps, type Mounted, type LiveValue } from "./runtime/index.ts";
+export { batch, createRoot, type RootHandle, type RootOptions, type ErrorInfo, type ErrorPhase, type MountOptions, type MountProps, type Mounted, type LiveValue } from "./runtime/index.ts";

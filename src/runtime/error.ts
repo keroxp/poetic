@@ -6,7 +6,7 @@ import type { ChannelWrite } from "../channel.ts";
 /** 例外が起きた場所。start は一覧の行や条件で後から置いたスタンザの起動(connect を含む)、command は命令の受け手の関数 */
 export type ErrorPhase = "render" | "subscribe" | "event" | "channel" | "start" | "command";
 export interface ErrorInfo {
-  /** 例外が起きたスタンザの ID。チャネルの書き込みは "root" */
+  /** 例外が起きたスタンザの ID。チャネルやバッチ全体の例外は "root" */
   readonly stanza: string;
   readonly phase: ErrorPhase;
 }
