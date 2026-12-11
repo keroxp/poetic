@@ -2,8 +2,10 @@
 
 import { ChannelWrite } from "../channel.ts";
 import { isLive } from "../define.ts";
+import { queueChannel } from "./batch.ts";
 import { guard } from "./error.ts";
 import { adoptSubscribe } from "./live.ts";
+import { observeStore } from "./store.ts";
 import { runtimeWrite } from "./watch.ts";
 
 /** チャネルが書いている属性。開発時の見張りが使う。 */
@@ -56,9 +58,11 @@ export function startChannels(channels: readonly ChannelWrite[], signal: AbortSi
   let ready = false;
   try {
     for (const write of entries) {
-      adoptSubscribe(write.source)(() => {
-        if (ready && !signal.aborted) guard("root", "channel", () => runtimeWrite(() => apply(readChannel(write))));
-      }, { signal });
+      const refresh = () => {
+        if (!signal.aborted) guard("root", "channel", () => runtimeWrite(() => apply(readChannel(write))));
+      };
+      const changed = () => { if (ready && !signal.aborted) queueChannel(refresh); };
+      observeStore(write.source, changed, { signal }) ?? adoptSubscribe(write.source)(changed, { signal });
     }
     // 購読の開始で値が変わることがある。すべての購読を設定してから初期値を読み、検査する。
     const initial = entries.map(readChannel);

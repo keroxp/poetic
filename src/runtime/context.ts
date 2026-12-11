@@ -6,6 +6,8 @@ import type { Table } from "./table.ts";
 
 export interface Instance {
   def: Def;
+  /** props を渡す側のスタンザ。 */
+  parent?: Instance;
   root: Element;
   signal: AbortSignal;
   /** 最初の描画を終えたか(focus の束縛は、最初の描画では動かさない) */
@@ -69,7 +71,7 @@ export interface StateCell<S> extends StateView<S> {
   view: StateView<S>;
   /** 前に知らせてから変わったか */
   changed: boolean;
-  notify(): void;
+  prepareNotification(): (() => void) | undefined;
 }
 
 export interface NeedSpec { action?: string; need?: string; store?: string; arg?: string; state?: number; bind?: string; value?: unknown }

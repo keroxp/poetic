@@ -13,7 +13,8 @@
 | 起動 | `root.ts` | `createRoot`。起動の失敗の巻き戻し |
 | | `mount.ts` | `handle.mount`(`place`)と `Mounted` などの型 |
 | | `start.ts` | インスタンスの起動(状態、ストア、子、最初の描画、connect) |
-| 描き直し | `update.ts` | `update`(同期の描き直し、通知)と `render` |
+| 描き直し | `batch.ts` | 同期バッチでチャネル、描画、公開の購読通知を順に流す |
+| | `update.ts` | `update`(同期の描き直し、通知)と `render` |
 | | `table.ts` | 束縛の表と索引(W34)。変わった欄の記録だけを当て直す |
 | | `bind.ts` | data-bind を DOM に書く(テキスト、属性、focus) |
 | | `each.ts` | 一覧:キーの表、行の索引、複製・並べ替え・取り外し |
@@ -42,6 +43,7 @@
 | `root.ts` | `root.test.ts`(4)、`root.cross.test.ts`(5) |
 | `mount.ts` | `mount.test.ts`(50)、`mount.root.test.ts`(2)、`mount.cross.test.ts`(1) |
 | `start.ts` | 専用なし(`connect.test.ts` の起動順、`store.test.ts`、`when.test.ts`・`each.test.ts` の子の起動) |
+| `batch.ts` | `batch.test.ts` |
 | `update.ts` | `update.test.ts`(5)、`update.connect.test.ts`(4。renders)、`update.cross.test.ts`(1) |
 | `table.ts` | `table.bench.test.ts`(8。1000 件の計測と、行・条件の記録の当て直し) |
 | `bind.ts` | `bind.test.ts`(19)、`bind.cross.test.ts`(3。SVG の `xlink:href`) |
@@ -71,4 +73,4 @@
 
 - 1 つの旧ファイルが複数のモジュールにまたがっていた分(特に `runtime-connect` の 84 件と `runtime-integration` の 45 件)は、題名で振り分けた。境目のテスト(例:`renders` の数え上げ)は、中心になるモジュールに置いてある。
 - `*.cross.test.ts` は、旧 `runtime-integration` の「領域をまたぐ抜け」の補いを、1 件ずつ対応するモジュールに置いたもの。1〜2 件の小さなファイルが多いので、各モジュールの本体のテストに足す余地がある(補助関数の名前の衝突を直してから)。
-- `update.ts` と `table.ts` のテストは薄い(描き直しの合流と計測が中心)。W11(変わった出どころを溜めて流す)を進めるときに、表の当て直しの単体のテストを足す。
+- `update.ts` と `table.ts` のテストは薄い(描き直しの合流と計測が中心)。W34 の出どころ別の差分処理を進めるときに、表の当て直しの単体のテストを足す。

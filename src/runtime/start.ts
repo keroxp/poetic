@@ -9,13 +9,14 @@ import { createState } from "./state.ts";
 import { createTable, registerSubtree, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
 import { sendCommand } from "./command.ts";
-import { update } from "./update.ts";
-import { fail, guard } from "./error.ts";
+import { renderInitial, update } from "./update.ts";
+import { observeStore } from "./store.ts";
+import { fail } from "./error.ts";
 
-export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined): Instance {
+export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, parent?: Instance): Instance {
   const own = new AbortController();
   const inst: Instance = {
-    def, root, deps,
+    def, root, deps, parent,
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
     states: [], actions: [], children: new Map(), rows: [], eachSites: [], eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
@@ -43,7 +44,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
 function boot(inst: Instance) {
   const { def, root } = inst;
   for (const store of inst.stores) {
-    store.subscribe(() => guard(def.id, "subscribe", () => update(inst)), { signal: inst.signal });
+    observeStore(store, () => update(inst), { signal: inst.signal });
   }
   instances.set(root, inst);
   inst.signal.addEventListener("abort", () => instances.delete(root), { once: true });
@@ -57,12 +58,12 @@ function boot(inst: Instance) {
     if (inst.signal.aborted) break;   // 子の connect が単位を止めた。残りの子は起動しない
     if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);
-    inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el)));
+    inst.children.set(el, start(childDef, el, inst.signal, resolveDeps(inst, el), inst));
     trackChild(inst, el);
   }
 
   // 2. 最初の描画(ビルドした HTML と同じはずだが、書き手の値で揃える)。一覧の行の子と条件の子もここで動く
-  update(inst);
+  renderInitial(inst);
   inst.mounted = true;
   inst.inputs = inputsOf(inst);   // 親が次に描き直すとき、入力が変わっていなければ描き直さない
 
@@ -79,9 +80,9 @@ export const failed = new WeakSet<Element>();
  */
 export function startChild(inst: Instance, el: Element): Instance | undefined {
   const def = defById(el.getAttribute("data-stanza")!);
-  if (!inst.mounted) return start(def, el, inst.signal, resolveDeps(inst, el));
+  if (!inst.mounted) return start(def, el, inst.signal, resolveDeps(inst, el), inst);
   if (failed.has(el)) return undefined;
-  try { return start(def, el, inst.signal, resolveDeps(inst, el)); }
+  try { return start(def, el, inst.signal, resolveDeps(inst, el), inst); }
   catch (error) { failed.add(el); fail(def.id, "start", error); return undefined; }
 }
 

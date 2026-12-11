@@ -8,6 +8,7 @@ import { install } from "./install.ts";
 import { adoptSubscribe } from "./live.ts";
 import { checkPlacement } from "./ownership.ts";
 import { start } from "./start.ts";
+import { observeStore } from "./store.ts";
 import { update } from "./update.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 
@@ -71,7 +72,8 @@ export function place<S extends StanzaComponent>(stanza: S, element: Element, op
         if (signal.aborted) break;
         if (isLive(value)) {
           Object.defineProperty(deps, name, { enumerable: true, get: () => value.get() });
-          adoptSubscribe(value)(() => { if (inst) update(inst); }, { signal });
+          const changed = () => { if (inst) update(inst); };
+          observeStore(value, changed, { signal }) ?? adoptSubscribe(value)(changed, { signal });
         } else {
           deps[name] = value;
         }
