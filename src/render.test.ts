@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionRef, Binding, collectDefs, css, defOf, html, type FolioDefinition, type StanzaDefinition, createStore, type PropsHandle, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore } from "./define.ts";
-import { oneOf, createChannel } from "./channel.ts";
-import { jsx, type JSX } from "./jsx-runtime.ts";
-import { renderFolio, renderStanza, toHTML, type Rendered } from "./render.ts";
+import { ActionRef, Binding, collectDefs, css, defOf, html, type StanzaDefinition, createStore, type PropsHandle, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore } from "./define.ts";
+import { jsx } from "./jsx-runtime.ts";
+import { renderStanza, toHTML, type Rendered } from "./render.ts";
+import { renderChildren } from "./testing/render.ts";
 
-/** フォリオの根:既存の <body> を引き継ぎ、#app にまとめて置く */
-const doc = (...children: unknown[]) => jsx("body", { children });
+/** テストの置き場所になるスタンザの根 */
+const doc = (...children: unknown[]) => jsx("div", { children });
 /** 置き場所に描いたマークアップ */
 const markup = (rendered: Rendered) => rendered.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ置いたページを描く */
-const place = (S: unknown) => markup(renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(S, {}))) })));
+const place = (S: unknown) => markup(renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) })));
 
 test("定義関数は { view, style, connect } を返す。ほかの欄や view の欠けはエラーにする", () => {
   const ok = (): StanzaDefinition => {
@@ -26,28 +26,6 @@ test("定義関数は { view, style, connect } を返す。ほかの欄や view 
   assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("p", {})), style: 1 }) as never), /style には css`…`/);
 });
 
-test("フォリオの根は <html> / <body> で、属性は書けない。スタンザの根にはできない", () => {
-  const Folio = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("html", {})) };
-  };
-  assert.equal(defOf(Folio).kind, "folio");
-  assert.equal(defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})) })).kind, "folio");
-  assert.equal(renderFolio((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", {})) })).mounts.length, 0);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", { class: "x" })) })), /属性を書けません/);
-  assert.throws(() => defOf((): FolioDefinition => ({ kind: "folio", view: html(jsx("main", {})) })), /根を <html> か <body> 1 つにします/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("body", {})) })), /kind: "folio" を返すフォリオ/);
-  // <html> / <body> は根の位置だけ。フォリオは置けず、mount もできない
-  assert.throws(() => place((): StanzaDefinition => ({ view: html(jsx("div", { children: jsx("body", {}) })) })), /<body> はフォリオの根にだけ/);
-  // フォリオは JSX に置くと型エラーになり、実行時も定義を辿ると例外になる
-  // @ts-expect-error FolioComponent は JSX の要素型ではない
-  const asTag: JSX.ElementType = Folio;
-  void asTag;
-  assert.throws(() => place(Folio), /フォリオは JSX に置けません/);
-  assert.throws(() => renderStanza(defOf(Folio)), /フォリオは mount できません/);
-  // @ts-expect-error スタンザは FolioComponent ではない
-  assert.throws(() => renderFolio((): StanzaDefinition => ({ view: html(jsx("p", {})) })), /フォリオではありません/);
-});
-
 test("根の直下の子は、書いた順に根の末尾に足す。ルートが持つ要素も置ける", () => {
   const A = (): StanzaDefinition => {
     return { view: html(jsx("aside", {})) };
@@ -55,7 +33,7 @@ test("根の直下の子は、書いた順に根の末尾に足す。ルート�
   const B = (): StanzaDefinition => {
     return { view: html(jsx("nav", {})) };
   };
-  const r = renderFolio((): FolioDefinition => ({ kind: "folio", view: html(jsx("body", { children: [
+  const r = renderChildren((): StanzaDefinition => ({ view: html(jsx("div", { children: [
     jsx("header", { children: "見出し" }),
     jsx(A, {}),
     jsx(B, {}),
@@ -71,7 +49,7 @@ test("mount のテンプレート:置き場所の値なしで 1 回だけ描き�
     const [state] = defineState({ n: 3 }, {});
     return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
   };
-  const ids = collectDefs(defOf((): FolioDefinition => ({ kind: "folio", view: html(doc()) })));
+  const ids = collectDefs(defOf((): StanzaDefinition => ({ view: html(doc()) })));
   collectDefs(defOf(Title), ids);
   assert.equal(defOf(Title).id, "1");
   const r = renderStanza(defOf(Title));
@@ -89,15 +67,15 @@ test("ID はルートから辿った順に振る。同じスタンザは何度�
   const Side = (): StanzaDefinition => {
     return { view: html(jsx("aside", { children: jsx(Leaf, {}) })) };
   };
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc(jsx(Mid, {}), jsx(Side, {}))) };
+  const App = (): StanzaDefinition => {
+    return { view: html(doc(jsx(Mid, {}), jsx(Side, {}))) };
   };
   const ids = collectDefs(defOf(App));
   assert.deepEqual([...ids.keys()], ["0", "1", "2", "3"]);
   assert.equal(ids.get("1"), defOf(Mid));
   assert.equal(ids.get("2"), defOf(Leaf));
   assert.equal(ids.get("3"), defOf(Side));
-  assert.match(markup(renderFolio(App)), /^<div data-stanza="1">/);
+  assert.match(markup(renderChildren(App)), /^<div data-stanza="1">/);
 });
 
 test("view は定義の時点で確定する。自分自身や後ろで定義したスタンザも置ける", () => {
@@ -107,8 +85,8 @@ test("view は定義の時点で確定する。自分自身や後ろで定義し
   const Later = (): StanzaDefinition => {
     return { view: html(jsx("b", {})) };
   };
-  const ids = collectDefs(defOf((): FolioDefinition => ({ kind: "folio", view: html(doc(jsx(Tree, {}))) })));
-  assert.deepEqual([...ids.values()].map(d => d.kind), ["folio", "stanza", "stanza"]);
+  const ids = collectDefs(defOf((): StanzaDefinition => ({ view: html(doc(jsx(Tree, {}))) })));
+  assert.equal(ids.size, 3);
   assert.equal(ids.get("1"), defOf(Tree));
   assert.equal(ids.get("2"), defOf(Later));
 });
@@ -126,10 +104,9 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
   const Card = (): StanzaDefinition => {
     return { view: html(jsx("aside", {})) };
   };
-  const App = (): FolioDefinition => {
+  const App = (): StanzaDefinition => {
     const [state] = defineState({ open: false, tips: true }, {});
     return {
-      kind: "folio",
       view: html(doc(
         jsx("ul", { present: state.bind.open, class: "kids" }),
         jsx(Card, { present: state.bind.tips }),
@@ -138,7 +115,7 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
       )),
     };
   };
-  const out = markup(renderFolio(App));
+  const out = markup(renderChildren(App));
   // 閉じている要素はテンプレートだけ、開いているスタンザはテンプレートと初期の DOM
   assert.match(out, /<template data-when="0\.open"><ul class="kids" data-when-shown><\/ul><\/template>(?!<ul)/);
   assert.match(out, /<template data-stanza-when="0\.tips"><aside data-stanza="1"><\/aside><\/template><aside data-stanza="1">/);
@@ -153,44 +130,10 @@ test("props を受け取るスタンザは、置き場所で受け取った値�
     return { view: html(jsx("h1", { children: props.bind.text })) };
   };
   assert.equal(defOf(Title).needs, true);
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc(jsx(Title, { text: "やあ" }))) };
+  const App = (): StanzaDefinition => {
+    return { view: html(doc(jsx(Title, { text: "やあ" }))) };
   };
-  assert.match(markup(renderFolio(App)), /<h1[^>]*>やあ<\/h1>/);
-});
-
-test("フォリオは channels に channel.from(state, …) を並べ、<html> に初期値を書き出す。ほかのスタンザは書けない", () => {
-  const ch = createChannel("t", { mode: oneOf(["a", "b"], { default: "a" }) });
-  const App = (): FolioDefinition => {
-    const [state] = defineState({ mode: "b" as "a" | "b" }, {});
-    return { kind: "folio", view: html(doc()), channels: [ch.from(state, st => ({ mode: st.mode }))] };
-  };
-  assert.equal(renderFolio(App).rootAttrs.get("data-t-mode"), "b");
-
-  const twice = (): FolioDefinition => {
-    const [state] = defineState({ mode: "a" as const }, {});
-    return { kind: "folio", view: html(doc()), channels: [ch.from(state, st => st), ch.from(state, st => st)] };
-  };
-  assert.throws(() => defOf(twice), /2 回書いています/);
-
-  const leaf = (): StanzaDefinition => {
-    const [state] = defineState({ mode: "a" as const }, {});
-    // @ts-expect-error channels はフォリオだけの欄
-    return { view: html(jsx("p", {})), channels: [ch.from(state, st => st)] };
-  };
-  assert.throws(() => defOf(leaf), /channels はフォリオだけが書けます/);
-});
-
-test("根が <body> のフォリオでは body を :scope で指す。<html> が根なら body を指せる", () => {
-  const onBody = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc()), style: css`body { margin: 0; }` };
-  };
-  assert.throws(() => renderFolio(onBody), /フォリオの根の要素は :scope で指します/);
-  assert.match(renderFolio((): FolioDefinition => ({ kind: "folio", view: html(doc()), style: css`:scope { margin: 0; }` })).css, /:scope \{ margin: 0; \}/);
-  const onHtml = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("html", {})), style: css`body { margin: 0; }` };
-  };
-  assert.match(renderFolio(onHtml).css, /body \{ margin: 0; \}/);
+  assert.match(markup(renderChildren(App)), /<h1[^>]*>やあ<\/h1>/);
 });
 
 test("view は html(…) で包む(包み忘れは型エラー)", () => {
@@ -198,7 +141,7 @@ test("view は html(…) で包む(包み忘れは型エラー)", () => {
     // @ts-expect-error JSX をそのまま view に渡せない
     return { view: jsx("p", {}) };
   };
-  assert.equal(defOf(Bare).kind, "stanza");
+  assert.ok(defOf(Bare).tree);
 });
 
 test("defineName は衝突しない名前を返し、スタンザの大域の at-rule は defineName の名前に限る", () => {
@@ -217,27 +160,22 @@ test("defineName は衝突しない名前を返し、スタンザの大域の at
   const B = (): StanzaDefinition => {
     return { view: html(jsx("p", {})), style: css`@keyframes ${defineName("spin")} { to { rotate: 1turn } }` };
   };
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc(jsx(A, {}), jsx(B, {}))) };
+  const App = (): StanzaDefinition => {
+    return { view: html(doc(jsx(A, {}), jsx(B, {}))) };
   };
-  const out = renderFolio(App).css;
+  const out = renderChildren(App).css;
   const names = [...out.matchAll(/@keyframes (spin-\d+)/g)].map(m => m[1]);
   assert.equal(names.length, 2);
   assert.notEqual(names[0], names[1]);
   assert.match(out, /@property --angle-\d+/);
 
-  const literal = (style: string) => (): FolioDefinition => ({ kind: "folio", view: html(doc(jsx((): StanzaDefinition => ({ view: html(jsx("p", {})), style: style as never }), {}))) });
-  assert.throws(() => renderFolio(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」は大域です.*defineName/);
-  assert.throws(() => renderFolio(literal("@-webkit-keyframes spin { to { rotate: 1turn } }")), /@keyframes/);
-  assert.throws(() => renderFolio(literal("@property --x { syntax: '<length>'; inherits: false; initial-value: 0px; }")), /@property の名前「x」/);
-  assert.throws(() => renderFolio(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
+  const literal = (style: string) => (): StanzaDefinition => ({ view: html(doc(jsx((): StanzaDefinition => ({ view: html(jsx("p", {})), style: style as never }), {}))) });
+  assert.throws(() => renderChildren(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」は大域です.*defineName/);
+  assert.throws(() => renderChildren(literal("@-webkit-keyframes spin { to { rotate: 1turn } }")), /@keyframes/);
+  assert.throws(() => renderChildren(literal("@property --x { syntax: '<length>'; inherits: false; initial-value: 0px; }")), /@property の名前「x」/);
+  assert.throws(() => renderChildren(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
   // コメントの中は見ない
-  assert.doesNotThrow(() => renderFolio(literal("/* @keyframes spin */ :scope { margin: 0; }")));
-  // フォリオは直書きしてよい
-  const pageLevel = (): FolioDefinition => {
-    return { kind: "folio", view: html(doc()), style: css`@keyframes fade { to { opacity: 0 } }` };
-  };
-  assert.match(renderFolio(pageLevel).css, /@keyframes fade/);
+  assert.doesNotThrow(() => renderChildren(literal("/* @keyframes spin */ :scope { margin: 0; }")));
   // defineName の引数と、定義関数のあとの呼び出し
   assert.throws(() => defOf((): StanzaDefinition => { defineName("1x"); return { view: html(jsx("p", {})) }; }), /defineName には英数字/);
   let late!: (label: string) => string;
@@ -332,8 +270,14 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
   void CheckTaskActions;
 });
 
-test("ストア:フォリオが stores で提供し、どの深さのスタンザも defineStore で束縛と操作を書く", () => {
-  const editor = createStore<{ title: string; dirty: boolean; items: { id: string; text: string }[] }, { save(): void; open(id: string): void }>("editor");
+test("ストア:どの深さのスタンザも defineStore で束縛と操作を書く", () => {
+  const editor = createStore({
+    initial: { title: "a", dirty: false, items: [] as { id: string; text: string }[] },
+    actions: {
+      save: st => ({ ...st, dirty: false }),
+      open: (st, id: string) => ({ ...st, title: id }),
+    },
+  });
   const Status = (): StanzaDefinition => {
     const ed = defineStore(editor);
     const rows = defineEach(ed, st => st.items, item => item.id);
@@ -353,30 +297,16 @@ test("ストア:フォリオが stores で提供し、どの深さのスタン�
     const ed = defineStore(editor);
     return { view: html(jsx("div", { children: [jsx(Status, {}), jsx(Button, { go: ed.actions.save })] })) };
   };
-  const App = (): FolioDefinition => {
-    const [state, actions] = defineState({ title: "a", dirty: false, items: [] as { id: string; text: string }[] }, {
-      save: st => ({ ...st, dirty: false }),
-      open: (st, id: string) => ({ ...st, title: id }),
-    });
-    return { kind: "folio", view: html(doc(jsx(Middle, {}))), stores: [editor.from(state, actions)] };
-  };
-  const out = markup(renderFolio(App));
+  const App = (): StanzaDefinition => ({ view: html(doc(jsx(Middle, {}))) });
+  const out = markup(renderChildren(App));
   // 値は実行時に決まるので、テンプレートには場所だけを書く
   assert.match(out, /<span data-bind="#text:s0\.title"><\/span>/);
   assert.match(out, /<template data-when="s0\.dirty"><b data-when-shown>未保存<\/b><\/template>/);
   assert.match(out, /data-on="click:\^0\.save"/);
   assert.match(out, /<template data-each="0"><li data-on="click:\^0\.open=r0\.id" data-bind="#text:r0\.text"><\/li><\/template><\/ul>/);
   assert.match(out, /data-stanza-needs="\{&quot;go&quot;:\{&quot;store&quot;:&quot;0\.save&quot;\}\}"/);
-  assert.equal(defOf(App).provides.length, 1);
   assert.equal(defOf(Status).stores[0], editor);
 
-  // 型:契約と合わない状態・アクション、ない欄、引数の型の違い
-  const CheckStoreProvide = (): FolioDefinition => {
-    const [state, actions] = defineState({ title: 1 }, { save: st => st });
-    // @ts-expect-error 状態の型が契約と違う(title が数値、ほかの欄がない)
-    void editor.from(state, actions);
-    return { kind: "folio", view: html(jsx("body", {})) };
-  };
   const CheckStoreRead = (): StanzaDefinition => {
     const ed = defineStore(editor);
     // @ts-expect-error ない欄
@@ -385,15 +315,5 @@ test("ストア:フォリオが stores で提供し、どの深さのスタン�
     void ed.actions.open.with({ id: 1 } as never as Binding<number>);
     return { view: html(jsx("p", {})) };
   };
-  void CheckStoreProvide;
   void CheckStoreRead;
-  // stores はフォリオだけ。スタンザに書くと型エラー(実行時も例外)
-  // @ts-expect-error stores はフォリオだけの欄
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("p", {})), stores: [] })), /stores はフォリオ/);
-  assert.throws(() => defOf((): FolioDefinition => {
-    const [state, actions] = defineState({ title: "", dirty: false, items: [] }, { save: st => st, open: (st, _: string) => st });
-    return { kind: "folio", view: html(jsx("body", {})), stores: [editor.from(state, actions), editor.from(state, actions)] };
-  }), /2 回書いています/);
-  assert.throws(() => defOf((): StanzaDefinition => { defineStore(editor); defineStore(editor); return { view: html(jsx("p", {})) }; }), /2 回 defineStore/);
-  assert.throws(() => createStore("1x"), /英数字とハイフン/);
 });

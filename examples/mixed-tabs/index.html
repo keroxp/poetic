@@ -10,7 +10,13 @@
   <script type="module">
     import { createRoot } from "poetic";
     import { App } from "./app.tsx";
-    createRoot(App, document.body);
+    import { editorChannel } from "./editor.channel.ts";
+    import { fontStore } from "./font.store.ts";
+
+    const root = createRoot({
+      channels: [editorChannel.from(fontStore, st => ({ fontSize: st.fontSize }))],
+    });
+    root.mount(App, document.body);
   </script>
 </body>
 </html>

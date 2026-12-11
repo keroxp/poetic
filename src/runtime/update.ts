@@ -2,7 +2,6 @@
 
 import { DEV } from "../env.ts";
 import { flushFocus, flushPending } from "./bind.ts";
-import { writeChannel } from "./channel-write.ts";
 import type { Instance } from "./context.ts";
 import { collectRows, reconcile } from "./each.ts";
 import { detectChanges } from "./table.ts";
@@ -68,9 +67,8 @@ function render(inst: Instance) {
   reconcile(inst);
   for (;;) {
     runWhens(inst);
-    // 子を起動した先(connect)で、この単位が止まることがある。止まったら、外したチャネルの値を書き戻さず、続きも描かない
+    // 子を起動した先(connect)で、この単位が止まることがある。止まったら続きは描かない
     if (inst.signal.aborted) return;
-    for (const write of inst.def.writes) writeChannel(inst, write);
     flushPending(inst, "bind");
     if (inst.signal.aborted) return;
     // 差し込み口の中身を置いたら、その束縛と一覧も描く

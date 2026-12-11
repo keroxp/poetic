@@ -1,7 +1,8 @@
-// スタンザとフォリオの定義。定義関数は初めて使われるときに 1 回だけ動き、
+// スタンザの定義。定義関数は初めて使われるときに 1 回だけ動き、
 // ハンドル(宣言)と登録を集める。インスタンスごとの実体は runtime/ が作る。
 
-import { ChannelWrite, type ChannelValue, type Shape } from "./channel.ts";
+import { isStore } from "./runtime/store.ts";
+export { createStore } from "./runtime/store.ts";
 import type { JSX } from "./jsx-runtime.ts";
 
 /** 実体の型を運ぶための印。実行時には存在しない。 */
@@ -276,37 +277,11 @@ export const Slot = Object.assign(
 
 // ---- ストア ----
 
-/**
- * ストアの契約:フォリオが提供し、どの深さのスタンザでも defineStore で読む、文書に 1 つの状態と操作。
- * チャネルと同じく、型と名前だけをファイルに置く(`editor.store.ts`)。値は持たない。
- *
- * ```ts
- * export const editorStore = createStore<{ activeId: string | null }, { open(id: string): void; save(): void }>("editor");
- * ```
- */
-export class StoreContract<S extends object = object, A extends StoreActions<A> = any> {
-  declare readonly __state?: S;
-  declare readonly __actions?: A;
-  readonly name: string;
-  constructor(name: string) { this.name = name; }
-  /**
-   * ストアを提供する(フォリオの stores 欄に並べる)。状態の型と、アクションの引数の型が契約と合わなければ型エラー。
-   * - フォリオの状態とアクション:`stores: [editorStore.from(state, actions)]`
-   * - 外の変わる値(LiveValue:既存のコードが持つ状態)と、契約の名前ごとの関数:`editorStore.from(app.editorLive, { open: id => app.open(id), save: () => app.save() })`
-   */
-  from(state: StateHandle<S>, actions: { readonly [K in keyof A]: ActionRef<Parameters<A[K]>> }): StoreProvide;
-  from(source: LiveValue<S>, actions: A): StoreProvide;
-  from(state: unknown, actions: unknown): StoreProvide {
-    return new StoreProvide(this as StoreContract, state, actions);
-  }
-}
-/** ストアのアクションの形:欄ごとに、引数を受け取り何も返さない関数(状態はアクションが変える)。interface でも書ける */
+/** ストアのアクションの形。 */
 export type StoreActions<A = any> = { readonly [K in keyof A]: (...args: any[]) => void };
 
-export function createStore<S extends object, A extends StoreActions<A>>(name: string): StoreContract<S, A> {
-  if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`ストアの名前は英数字とハイフンにします(createStore("editor"))`);
-  return new StoreContract<S, A>(name);
-}
+/** ストアの実体。同じオブジェクトを参照するスタンザで状態を共有する。 */
+export type Store<S extends object, A extends StoreActions<A>> = StoreLive<S, A>;
 
 /**
  * 命令の契約。型と名前だけを持ち、ファイルに置いて送る側と受ける側が import する(ストアやチャネルと同じ)。
@@ -342,14 +317,6 @@ export type CommandHandle<A> = Live<CommandLive<A>> & {
   /** マークアップに書く送信:`onClick={bold.send}`、引数があれば `onClick={jump.send.with({ line: row.bind.line })}` */
   readonly send: ActionRef<TaskArgs<A>>;
 };
-
-/** フォリオの stores 欄に並べる、ストアの提供。 */
-export class StoreProvide {
-  readonly store: StoreContract;
-  readonly state: unknown;
-  readonly actions: unknown;
-  constructor(store: StoreContract, state: unknown, actions: unknown) { this.store = store; this.state = state; this.actions = actions; }
-}
 
 /** connect で use(store) すると受け取る実体。読むだけの状態と、呼べるアクション */
 export interface StoreLive<S, A> extends StateView<S> {
@@ -602,10 +569,10 @@ export interface StanzaTools {
    */
   defineTask<A = void, R = void>(fn: (arg: A, context: { signal: AbortSignal }) => Promise<R> | R, options?: TaskOptions<R>): TaskHandle<A>;
   /**
-   * フォリオが提供するストアを読む。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。
+   * 共有ストアを読む。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。
    * 間のスタンザは何も中継しない。ストアが変わると、defineStore したスタンザを描き直す
    */
-  defineStore<S extends object, A extends StoreActions<A>>(store: StoreContract<S, A>): StoreHandle<S, A>;
+  defineStore<S extends object, A extends StoreActions<A>>(store: Store<S, A>): StoreHandle<S, A>;
   /**
    * 命令(createCommand の契約)を送る・受ける欄を定義する。送るのはマークアップの `onClick={bold.send}` か
    * connect の `use(bold).send()`、受けるのは connect の `use(bold).handle(fn, { signal })`
@@ -667,30 +634,10 @@ export interface StanzaDefinition {
   style?: Style;
   /** ブラウザでの命令的な処理。インスタンスごとに、最初の描画の後に呼ばれる */
   connect?: (tools: ConnectTools) => void;
-  /**
-   * フォリオだけの欄。スタンザに書くと型エラーにする
-   * (返したオブジェクトの余分な欄は TypeScript が検査しないので、never で塞ぐ)
-   */
-  kind?: never;
+  /** 文書のチャネルは createRoot の設定にだけ書く。 */
   channels?: never;
   stores?: never;
-}
-
-/**
- * フォリオの定義関数が返すもの。view の根は既存の <html> か <body> で、
- * スタンザの欄に加えて、文書全体に効く欄を書ける。
- */
-export interface FolioDefinition extends Omit<StanzaDefinition, "kind" | "channels" | "stores" | "view"> {
-  kind: "folio";
-  /**
-   * 引き継ぐ根(<html> / <body>)と、そこに足す中身:`view: html(<body><Sidebar /></body>)`。createRoot(App, document.body) で起動する。
-   * 書かなければ、根を持たない「置き場所だけのフォリオ」になり、createRoot(App) で起動して handle.mount で置く
-   */
-  view?: View;
-  /** 状態を共有チャネルに写す:`channels: [layout.from(state, st => ({ … }))]`。<html> の data-* と CSS 変数になる */
-  channels?: readonly ChannelWrite[];
-  /** 状態とアクションをストアとして提供する:`stores: [editorStore.from(state, actions)]`。どの深さのスタンザも defineStore で読める */
-  stores?: readonly StoreProvide[];
+  kind?: never;
 }
 
 /** JSX や mount で置けるスタンザの定義関数。 */
@@ -713,21 +660,7 @@ export type StanzaPlacementProps<S extends StanzaComponent> = CommonProps<
   S extends StanzaComponent ? (props: PlacementProps<PropsOf<S>>) => void : never
 >;
 
-/** フォリオの定義関数。createRoot に渡す。 */
-export type FolioComponent = () => FolioDefinition;
-
-/** フォリオの根に書けるタグ。既存の要素を引き継ぎ、作らない */
-export const ROOT_TAGS = ["html", "body"] as const;
-export type RootTag = typeof ROOT_TAGS[number];
-
 // ---- 定義の中身(内部) ----
-
-export interface WriteEntry {
-  channel: ChannelValue<Shape>;
-  /** 写す元:フォリオの defineState の番号か、外の変わる値(LiveValue) */
-  source: { state: number } | { live: LiveValue<unknown> };
-  map: (state: any) => Record<string, unknown>;
-}
 
 /**
  * 外から渡す、変わる値:get でいまの値を読み、subscribe で変化を知らせる(StateView と同じ形)。
@@ -748,13 +681,10 @@ export type Source = number | "needs" | `s${number}`;
 export interface Def {
   /** 文書の中での ID。createRoot と mount で、出会った順に振る(collectDefs) */
   id: string;
-  /** 定義関数の評価結果で決まる。 */
-  kind: "stanza" | "folio";
   states: { initial: object }[];
   actions: { state: number; fns: Record<string, (state: any, ...args: any[]) => any> }[];
   refs: Record<string, string>;
   needs: boolean;
-  writes: WriteEntry[];
   eaches: { state: Source; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: Source; fn: (state: any) => object }[];
   tree?: JSX.Element;
@@ -767,11 +697,9 @@ export interface Def {
   tasks: { state: number; fn: (arg: any, context: { signal: AbortSignal }) => unknown; mode: TaskMode; done?: string; fail?: string }[];
   connects: ((tools: ConnectTools) => void)[];
   /** defineStore したストア(番号は束縛の場所 "s0" の番号) */
-  stores: StoreContract[];
+  stores: Store<object, any>[];
   /** defineCommand した命令(番号は操作の名前 $cmd<番号>) */
   commands: CommandContract<any>[];
-  /** フォリオが stores 欄で提供したストア。元は自分の defineState の番号か、外の変わる値と関数のアクション */
-  provides: { store: StoreContract; source: { state: number; actions: number } | { live: LiveValue<object>; actions: Readonly<Record<string, (...args: any[]) => void>> } }[];
 }
 
 /** 定義関数を、初めて使われるときに動かす(スタンザが自分自身を html に置けるように)。 */
@@ -811,26 +739,12 @@ export function collectDefs(start: Def, ids = new Map<string, Def>()): Map<strin
   return ids;
 }
 
-/** start と、そこから置き場所を辿って届く定義。 */
-export function reachableDefs(start: Def): Set<Def> {
-  const seen = new Set<Def>();
-  const visit = (def: Def) => {
-    if (seen.has(def)) return;
-    seen.add(def);
-    walkPlacements(ensureDefined(def).tree, visit);
-  };
-  visit(start);
-  return seen;
-}
-
 function walkPlacements(child: unknown, visit: (def: Def) => void): void {
   if (!child || typeof child !== "object") return;
   if (Array.isArray(child)) { for (const c of child) walkPlacements(c, visit); return; }
   const node = child as { kind?: string; children?: unknown; stanza?: unknown; row?: unknown; child?: unknown };
   if (node.kind === "place") {
-    const def = defOf(node.stanza);
-    if (def.kind !== "stanza") throw new Error("フォリオは JSX に置けません。createRoot に渡します");
-    visit(def);
+    visit(defOf(node.stanza, false));
     walkPlacements(node.children, visit);
   } else if (node.kind === "element") walkPlacements(node.children, visit);
   else if (node.kind === "each") walkPlacements(node.row, visit);
@@ -986,9 +900,9 @@ function createTools(def: Def) {
     return { kind: "task", bind, run: new ActionRef(def, `$task${index}`), [HANDLE]: { kind: "task", owner: def, index } };
   }
 
-  function defineStore(store: StoreContract) {
-    if (!(store instanceof StoreContract)) throw new TypeError(`${def.id}: defineStore には createStore(…) で作った契約を渡します`);
-    if (def.stores.includes(store)) throw new Error(`${def.id}: ストア ${store.name} を 2 回 defineStore しています`);
+  function defineStore(store: Store<object, any>) {
+    if (!isStore(store)) throw new TypeError(`${def.id}: defineStore には createStore(…) で作ったストアを渡します`);
+    if (def.stores.includes(store)) throw new Error(`${def.id}: 同じストアを 2 回 defineStore しています`);
     const index = def.stores.push(store) - 1;
     const bind = new Proxy({}, { get: (_, key) => typeof key === "string" ? new Binding(def, `s${index}`, key) : undefined });
     const actions = new Proxy({}, { get: (_, key) => typeof key === "string" ? new ActionRef(def, `${index}.${key}`, undefined, "store") : undefined });
@@ -1006,84 +920,29 @@ function createTools(def: Def) {
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
-const FOLIO_KEYS = [...STANZA_KEYS, "channels", "stores", "kind"];
 
 /** 定義関数が返したものを確かめて、定義に写す。 */
 function applyDefinition(def: Def, value: unknown): void {
   if (!value || typeof value !== "object") throw new TypeError(`${def.id}: 定義関数は { view, style, connect } を返します`);
-  const record = value as Partial<FolioDefinition>;
-  if (record.kind === "folio") {
-    if (def.needs) throw new TypeError("フォリオの定義関数は引数を受け取りません");
-    def.kind = "folio";
-    def.id = "folio";
-  }
-  const allowed = def.kind === "folio" ? FOLIO_KEYS : STANZA_KEYS;
+  const record = value as Partial<StanzaDefinition>;
   for (const key of Object.keys(record)) {
-    if (!allowed.includes(key)) {
-      const hint = def.kind === "stanza" && FOLIO_KEYS.includes(key) ? `。${key} はフォリオだけが書けます` : "";
-      throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${allowed.join("、")})${hint}`);
+    if (!STANZA_KEYS.includes(key)) {
+      const hint = key === "channels" ? "。channels は createRoot の設定に書きます" : "";
+      throw new TypeError(`${def.id}: 定義に ${key} は書けません(書けるのは ${STANZA_KEYS.join("、")})${hint}`);
     }
   }
-  const viewless = def.kind === "folio" && record.view === undefined;
-  if (!viewless && (!record.view || typeof record.view !== "object")) throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
-  if (record.style !== undefined && !styleParts(record.style).every(s => typeof s === "string" || s instanceof IslandSheet)) {
-    throw new TypeError(`${def.id}: style には css\`…\` か css.island\`…\`、またはその配列を渡します`);
+  if (!record.view || typeof record.view !== "object") throw new TypeError(`${def.id}: view にはマークアップを渡します(view: html(<div>…</div>))`);
+  const styles = record.style === undefined ? [] : Array.isArray(record.style) ? record.style : [record.style];
+  for (const style of styles) {
+    if (typeof style === "string") def.css.push(style);
+    else if (style instanceof IslandSheet) def.islandCss.push(style.text);
+    else throw new TypeError(`${def.id}: style には css\`…\` か css.island\`…\`、またはその配列を渡します`);
   }
-  if (record.connect !== undefined && typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
-  if (viewless) {
-    // 置き場所だけのフォリオ:根がないので、style の範囲もない
-    if (styleParts(record.style).length) throw new TypeError(`${def.id}: view のないフォリオには style を書けません(効かせる根がありません)。見た目は置くスタンザの style か、静的な CSS に書きます`);
-    applyFields(def, record);
-    return;
+  if (record.connect !== undefined) {
+    if (typeof record.connect !== "function") throw new TypeError(`${def.id}: connect には関数を渡します`);
+    def.connects.push(record.connect);
   }
-  const tree = record.view;
-  const nodes = (Array.isArray(tree) ? tree.flat(Infinity) : [tree]).filter(c => !(typeof c === "string" && c.trim() === ""));
-  const top = nodes.length === 1 ? nodes[0] as { kind?: unknown; tag?: unknown; props?: Record<string, unknown>; children?: unknown[] } : undefined;
-  const isRootTag = top?.kind === "element" && (ROOT_TAGS as readonly unknown[]).includes(top.tag);
-  if (def.kind === "stanza" && isRootTag) throw new Error(`${def.id}: 根が <${top!.tag}> のスタンザは kind: "folio" を返すフォリオにします(createRoot に渡す)`);
-  if (def.kind === "folio" && !isRootTag) throw new Error(`${def.id}: フォリオの view は、根を <html> か <body> 1 つにします(既存の要素を引き継ぐ)`);
-  if (def.kind === "folio") {
-    if (Object.keys(top!.props ?? {}).length) throw new Error(`${def.id}: フォリオの <${top!.tag}> には属性を書けません(既存の要素を引き継ぐだけで、書き換えない)`);
-  }
-  def.tree = tree as JSX.Element;
-  applyFields(def, record);
-}
-
-function styleParts(style: unknown): unknown[] {
-  return style === undefined ? [] : Array.isArray(style) ? style : [style];
-}
-
-/** view 以外の欄(style、connect、channels、stores)を定義に写す */
-function applyFields(def: Def, record: Partial<FolioDefinition>) {
-  for (const part of styleParts(record.style)) {
-    if (part instanceof IslandSheet) def.islandCss.push(part.text);
-    else def.css.push(part as StyleSheet);
-  }
-  if (record.connect) def.connects.push(record.connect);
-  for (const entry of record.channels ?? []) {
-    if (!(entry instanceof ChannelWrite)) throw new TypeError(`${def.id}: channels には channel.from(state, …) を並べます`);
-    if (def.writes.some(w => w.channel.name === entry.channel.name)) throw new Error(`${def.id}: チャネル ${entry.channel.name} を channels に 2 回書いています`);
-    // フォリオの defineState の状態か、外の変わる値(get / subscribe)。ハンドルは get を持たないので、先にハンドルかを見る
-    const isHandle = typeof entry.state === "object" && entry.state !== null && HANDLE in entry.state;
-    if (!isHandle && !isLive(entry.state)) throw new TypeError(`${def.id}: ${entry.channel.name}.from には、defineState の状態か、get と subscribe を持つ値を渡します`);
-    const source = isHandle ? { state: handleInfo(entry.state, "state", def).index } : { live: entry.state as LiveValue<unknown> };
-    def.writes.push({ channel: entry.channel, source, map: entry.map });
-  }
-  for (const entry of record.stores ?? []) {
-    if (!(entry instanceof StoreProvide)) throw new TypeError(`${def.id}: stores には store.from(state, actions) を並べます`);
-    if (def.provides.some(p => p.store === entry.store)) throw new Error(`${def.id}: ストア ${entry.store.name} を stores に 2 回書いています`);
-    // フォリオの defineState の状態か、外の変わる値(get / subscribe)。ハンドルは get を持たないので、先にハンドルかを見る
-    const isHandle = typeof entry.state === "object" && entry.state !== null && HANDLE in entry.state;
-    if (isHandle) {
-      def.provides.push({ store: entry.store, source: { state: handleInfo(entry.state, "state", def).index, actions: handleInfo(entry.actions, "actions", def).index } });
-      continue;
-    }
-    if (!isLive(entry.state)) throw new TypeError(`${def.id}: ${entry.store.name}.from には、defineState の状態か、get と subscribe を持つ値を渡します`);
-    const fns = entry.actions;
-    const plain = typeof fns === "object" && fns !== null && !(HANDLE in fns) && Object.values(fns).every(f => typeof f === "function");
-    if (!plain) throw new TypeError(`${def.id}: ${entry.store.name}.from に外の値を渡すときは、アクションを契約の名前ごとの関数で渡します({ save: () => … })`);
-    def.provides.push({ store: entry.store, source: { live: entry.state as LiveValue<object>, actions: Object.freeze({ ...(fns as Record<string, (...args: any[]) => void>) }) } });
-  }
+  def.tree = record.view;
 }
 
 export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: K, owner?: Def): Extract<HandleInfo, { kind: K }> {
@@ -1095,11 +954,11 @@ export function handleInfo<K extends HandleInfo["kind"]>(handle: unknown, kind: 
 
 /** 定義を関数ごとに 1 つ作り、初めて必要になったときに評価する。 */
 export function defOf(value: unknown, run = true): Def {
-  if (typeof value !== "function") throw new TypeError("スタンザかフォリオの定義関数を渡します");
+  if (typeof value !== "function") throw new TypeError("スタンザの定義関数を渡します");
   let def = definitions.get(value);
   if (!def) {
     const created: Def = {
-      id: "stanza", kind: "stanza", states: [], actions: [], refs: {}, needs: false, writes: [], eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], provides: [],
+      id: "stanza", states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
     };
     definitions.set(value, created);
     pending.set(created, () => {

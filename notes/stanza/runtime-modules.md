@@ -20,14 +20,14 @@
 | | `when.ts` | 条件:`present`(要素)と `&&`(子のスタンザ) |
 | | `values.ts` | 場所から値を引く。派生は 1 回の描き直しで 1 回 |
 | 境界 | `ownership.ts` | 持ち主の判定、mount の置き先の検査 |
-| | `events.ts` | `data-on` の委譲(フォリオの根と mount の置き場所に付ける)と、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
+| | `events.ts` | `data-on` の委譲(mount の置き場所に付ける)と、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
 | | `install.ts` | テンプレートと CSS の差し込み |
 | | `channel-write.ts` | チャネルを `<html>` に書く・外す |
 | 書き手の口 | `connect.ts` | connect の起動と `use(ハンドル)` |
 | | `handle.ts` | 島の生の要素と、要素の取っ手 |
 | | `rows-live.ts` | `use(rows)` |
 | | `operation.ts` / `deps.ts` | 操作の名前の解決 / 子に渡す依存と、子の描き直しの判定 |
-| | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `defineState` の実体 / ストアの提供の表 / `defineTask` / 外の購読の包み |
+| | `state.ts` / `store.ts` / `task.ts` / `live.ts` | `defineState` の実体 / 名前を持たない共有ストアの実体 / `defineTask` / 外の購読の包み |
 | | `command.ts` | 命令(`defineCommand`)の受け手の表と送信。送信は `start.ts` の操作 `$cmd番号`、受信は `connect.ts` の `use(command).handle` |
 | 開発時 | `watch.ts` | 見張り(違反と描き直しの数え上げ) |
 | 例外 | `error.ts` | 例外の境界(`guard` / `fail`)と `onError`(W5)。`update` / `start`(`startChild`)/ `state` / `connect` / `events` から呼ぶ |
@@ -35,12 +35,12 @@
 
 ## テストの対応
 
-規則:モジュール `X.ts` のテストは `X.test.ts`。ほかの旧ファイルから移した分は `X.<由来>.test.ts`(`cross` は旧 `runtime-integration`、`folio` は旧 `runtime-folio-mount`、`connect` / `state` / `root` は同名の旧ファイル)。同じファイルに寄せなかったのは、旧ファイルごとに補助関数の名前が同じで中身が違うため。専用のテストを持たないモジュールは `modules.test.ts` の表に、代わりに確かめるテストを書く(足し忘れはそのテストが落とす)。
+規則:モジュール `X.ts` のテストは `X.test.ts`。ほかの旧ファイルから移した分は `X.<由来>.test.ts`(`cross` は旧 `runtime-integration`、`root` はルートからの配置、`connect` / `state` は同名の旧ファイル)。同じファイルに寄せなかったのは、旧ファイルごとに補助関数の名前が同じで中身が違うため。専用のテストを持たないモジュールは `modules.test.ts` の表に、代わりに確かめるテストを書く(足し忘れはそのテストが落とす)。
 
 | モジュール | テスト(件数) |
 | --- | --- |
-| `root.ts` | `root.test.ts`(17)、`root.cross.test.ts`(10) |
-| `mount.ts` | `mount.test.ts`(52)、`mount.folio.test.ts`(11)、`mount.cross.test.ts`(1) |
+| `root.ts` | `root.test.ts`(4)、`root.cross.test.ts`(5) |
+| `mount.ts` | `mount.test.ts`(50)、`mount.root.test.ts`(2)、`mount.cross.test.ts`(1) |
 | `start.ts` | 専用なし(`connect.test.ts` の起動順、`store.test.ts`、`when.test.ts`・`each.test.ts` の子の起動) |
 | `update.ts` | `update.test.ts`(5)、`update.connect.test.ts`(4。renders)、`update.cross.test.ts`(1) |
 | `table.ts` | `table.bench.test.ts`(8。1000 件の計測と、行・条件の記録の当て直し) |
@@ -50,18 +50,18 @@
 | `values.ts` | `values.test.ts`(4。defineDerived)、`values.cross.test.ts`(1) |
 | `ownership.ts` | `ownership.test.ts`(8) |
 | `events.ts` | `events.test.ts`(46)、`events.cross.test.ts`(1) |
-| `install.ts` | `install.test.ts`(3)、`install.cross.test.ts`(1) |
-| `channel-write.ts` | `channel-write.test.ts`(22) |
+| `install.ts` | `install.test.ts`(4)、`install.cross.test.ts`(1) |
+| `channel-write.ts` | `channel-write.test.ts`(6) |
 | `connect.ts` | `connect.test.ts`(21) |
 | `handle.ts` | `handle.test.ts`(22) |
 | `rows-live.ts` | `rows-live.test.ts`(15)、`rows-live.cross.test.ts`(4) |
 | `operation.ts` | `operation.test.ts`(1) |
 | `deps.ts` | 専用なし(`mount.test.ts` の props、`each.test.ts` の行のスタンザ、`update.connect.test.ts` の「束縛が変わらない子は描き直さない」) |
 | `state.ts` | `state.test.ts`(17) |
-| `store.ts` | `store.test.ts`(35)、`store.cross.test.ts`(11) |
+| `store.ts` | `store.test.ts`(7)、`store.cross.test.ts`(2) |
 | `task.ts` | `task.test.ts`(36)、`task.cross.test.ts`(2) |
 | `command.ts` | `command.test.ts`(8) |
-| `live.ts` | `live.test.ts`(8) |
+| `live.ts` | `live.test.ts`(4) |
 | `watch.ts` | `watch.test.ts`(22)、`watch.state.test.ts`(2) |
 | `error.ts` | `error.test.ts`(旧 `runtime-error.test.ts`。W5 で main に入った分) |
 | `context.ts` | 専用なし(型と置き場だけ) |

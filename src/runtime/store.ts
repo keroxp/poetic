@@ -1,17 +1,28 @@
-// 文書に提供されたストア(契約 → 実体)の表。ストアごとに 1 つ。
+// 同じオブジェクトを使うスタンザで、状態とアクションを共有する。
 
-import type { StoreContract } from "../define.ts";
-import type { StoreEntry } from "./context.ts";
+import type { ActionsLive, Store } from "../define.ts";
+import { createState } from "./state.ts";
 
-/** 文書に提供されたストア(契約 → 実体)。ストアごとに 1 つ */
-export const provided = new Map<StoreContract, StoreEntry>();
+const stores = new WeakSet<object>();
 
-export function provide(store: StoreContract, entry: StoreEntry, signal: AbortSignal) {
-  const current = provided.get(store);
-  if (current) throw new Error(`ストア ${store.name} はもう提供されています(${current.by})。ストアは文書に 1 つです`);
-  provided.set(store, entry);
-  // 提供はフォリオの stop で終わる。読んでいるスタンザもフォリオに属するので、同じ stop で止まっている
-  signal.addEventListener("abort", () => {
-    if (provided.get(store) === entry) provided.delete(store);
-  }, { once: true });
+type StoreTransitions<S> = Record<string, (state: S, ...args: any[]) => S>;
+
+export function createStore<S extends object, F extends StoreTransitions<S>>(
+  options: { initial: S; actions: F },
+): Store<S, ActionsLive<F>> {
+  if (!options || typeof options !== "object") throw new TypeError("createStore には { initial, actions } を渡します");
+  const { initial, actions } = options;
+  if (!initial || typeof initial !== "object") throw new TypeError("ストアの initial にはオブジェクトを渡します");
+  if (!actions || typeof actions !== "object" || !Object.values(actions).every(fn => typeof fn === "function")) {
+    throw new TypeError("ストアの actions には状態を返す関数を渡します");
+  }
+  const state = createState("store", initial, () => state.notify());
+  const bound = Object.fromEntries(Object.entries(actions).map(([name, transition]) => [
+    name, (...args: unknown[]) => state.set(transition(state.get(), ...args)),
+  ])) as unknown as ActionsLive<F>;
+  const store = Object.freeze({ get: state.get, subscribe: state.subscribe, actions: Object.freeze(bound) });
+  stores.add(store);
+  return store;
 }
+
+export const isStore = (value: unknown): boolean => typeof value === "object" && value !== null && stores.has(value);

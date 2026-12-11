@@ -1,8 +1,8 @@
 // チャネル:状態を data-* 属性と CSS 変数に写すための契約。
 // 形(名前、値の範囲、既定値)だけを持ち、状態も DOM も知らない。
-// 書くのはページの定義の channels 欄:`channels: [layout.from(state, st => ({ … }))]`。
+// 書くのはcreateRoot の channels 設定:`channels: [layout.from(state, st => ({ … }))]`。
 
-import type { StateHandle, LiveValue } from "./define.ts";
+import type { LiveValue } from "./define.ts";
 import { allowedURL } from "./attr.ts";
 
 /** 属性に書く値の範囲(セレクタ `is()` で読む)。 */
@@ -210,14 +210,14 @@ export function image(options: { default: string | null }): VarDomain<string | n
   return domain;
 }
 
-/** チャネルへの書き込み:元(フォリオの状態か、外の LiveValue)と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */
+/** チャネルへの書き込み:元(LiveValue)と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */
 export class ChannelWrite {
   readonly channel: ChannelValue<Shape>;
-  readonly state: unknown;
+  readonly source: LiveValue<unknown>;
   readonly map: (state: any) => Record<string, unknown>;
-  constructor(channel: ChannelValue<Shape>, state: unknown, map: (state: any) => Record<string, unknown>) {
+  constructor(channel: ChannelValue<Shape>, source: LiveValue<unknown>, map: (state: any) => Record<string, unknown>) {
     this.channel = channel;
-    this.state = state;
+    this.source = source;
     this.map = map;
   }
 }
@@ -235,10 +235,9 @@ export interface ChannelValue<S extends Shape> {
   /** 既定値をフォールバックに持つ `var()`。 */
   var<K extends KeysOf<S, "var">>(key: K): string;
   /**
-   * 状態をこのチャネルに写す。フォリオの定義の channels 欄に並べる。map はチャネルのキーをすべて返す。
-   * 元はフォリオの defineState の状態か、外の変わる値(LiveValue:既存のコードが持つ状態)
+   * 状態をこのチャネルに写す。createRoot の channels に並べる。map はチャネルのキーをすべて返す。
+   * 元はストアや、変わる値(LiveValue)
    */
-  from<T extends object>(state: StateHandle<T>, map: (state: T) => Values<S>): ChannelWrite;
   from<T>(source: LiveValue<T>, map: (value: T) => Values<S>): ChannelWrite;
   /** 内部用:キーに対応する属性名か CSS 変数名。 */
   slot(key: keyof S & string): { target: "attr" | "var"; name: string };
@@ -258,8 +257,8 @@ export function createChannel<const S extends Shape>(name: string, shape: S): Ch
     name,
     shape,
     slot,
-    from(state: unknown, map: (state: any) => Values<S>) {
-      return new ChannelWrite(channel as unknown as ChannelValue<Shape>, state, map as (state: any) => Record<string, unknown>);
+    from(source: LiveValue<unknown>, map: (state: any) => Values<S>) {
+      return new ChannelWrite(channel as unknown as ChannelValue<Shape>, source, map as (state: any) => Record<string, unknown>);
     },
     is(key, value) {
       const domain = shape[key]!;

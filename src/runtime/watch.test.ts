@@ -3,8 +3,8 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, createChannel, type FolioDefinition, html, oneOf, type StanzaDefinition, defineState, defineRef, defineEach } from "../index.ts";
-import { createRoot, mount } from "../testing/mount.ts";
+import { Island, createChannel, html, oneOf, type StanzaDefinition, defineState, defineRef, defineEach } from "../index.ts";
+import { createRoot, mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -391,15 +391,15 @@ test("見張り:島の中に mount したスタンザの中は、島の中でも
   assert.match(String(errors.calls[0]![0]), /属性 data-inner/);
 });
 
-test("見張り(createRoot):根の直下に置いたスタンザの書き込みは数え、根が置いていない静的な部分への書き込みは数えない", async () => {
+test("見張り(mountApp):根の直下に置いたスタンザの書き込みは数え、根が置いていない静的な部分への書き込みは数えない", async () => {
   captureErrors();
   const untouched = host("main");   // index.html に手で書かれた、ルートが置いたのではない要素
   untouched.textContent = "静的";
   const Rogue = rogue(el => el.setAttribute("data-rogue", "1"));
-  const App = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("body", { children: [jsx("div", { id: "slot", children: jsx(Rogue, {}) })] })) };
+  const App = (): StanzaDefinition => {
+    return { view: html(jsx("div", { children: [jsx("div", { id: "slot", children: jsx(Rogue, {}) })] })) };
   };
-  track(createRoot(App, document.body));
+  track(mountApp(App, document.body));
   assertDev();
   await flush();
   const rogueId = document.querySelector("#slot [data-stanza]")!.getAttribute("data-stanza")!;
@@ -411,17 +411,10 @@ test("見張り(createRoot):根の直下に置いたスタンザの書き込み�
   assert.deepEqual(devStats().violations, { [rogueId]: 1 });
 });
 
-test("見張り(createRoot):<html> の属性への書き込みは、チャネルの属性だけを根の ID で数える", async () => {
+test("見張り: <html> に対するチャネルの属性への書き込みだけを数える", async () => {
   captureErrors();
-  const App = (): FolioDefinition => {
-    const [state] = defineState({ mode: "a" as "a" | "b" }, {});
-    return {
-      kind: "folio",
-      view: html(jsx("body", { children: jsx("p", { children: "x" }) })),
-      channels: [watchChannel.from(state, st => ({ mode: st.mode }))],
-    };
-  };
-  track(createRoot(App, document.body));
+  const source = { get: () => ({ mode: "a" as const }), subscribe() {} };
+  track(createRoot({ channels: [watchChannel.from(source, st => ({ mode: st.mode }))] }));
   assertDev();
   await flush();
   assert.deepEqual(devStats().violations, {});
@@ -430,6 +423,5 @@ test("見張り(createRoot):<html> の属性への書き込みは、チャネル
   assert.deepEqual(devStats().violations, {});
   document.documentElement.setAttribute("data-cwatch-mode", "b");
   await flush();
-  const rootId = document.body.getAttribute("data-stanza")!;
-  assert.deepEqual(devStats().violations, { [rootId]: 1 });
+  assert.deepEqual(devStats().violations, { root: 1 });
 });

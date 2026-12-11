@@ -1,40 +1,70 @@
-// チャネルの値を <html> に書く・外す。
+// ルートが指定したチャネルの値を <html> に書き、停止すると外す。
 
-import type { ChannelValue, Shape } from "../channel.ts";
-import type { WriteEntry } from "../define.ts";
-import type { Instance } from "./context.ts";
+import { ChannelWrite } from "../channel.ts";
+import { isLive } from "../define.ts";
+import { guard } from "./error.ts";
+import { adoptSubscribe } from "./live.ts";
+import { runtimeWrite } from "./watch.ts";
 
-/** チャネルが <html> に書く属性の名前(見張りは、これだけを持ち主の書き込みとして見る) */
+/** チャネルが書いている属性。開発時の見張りが使う。 */
 export const channelAttrs = new Set<string>();
-/** いまのフォリオが <html> に書いた属性と CSS 変数の名前。stop と起動失敗の巻き戻しで、これだけを外す */
-const written = { attrs: new Set<string>(), vars: new Set<string>(), styleAdded: false };
 
-function writeSlot(root: Element, channel: ChannelValue<Shape>, key: string, value: unknown) {
-  const slot = channel.slot(key);
-  if (slot.target === "attr") { channelAttrs.add(slot.name); written.attrs.add(slot.name); }
-  else {
-    if (!written.vars.size) written.styleAdded = !root.hasAttribute("style");
-    written.vars.add(slot.name);
+function readChannel(write: ChannelWrite) {
+  const { channel, source, map } = write;
+  const values = map(source.get());
+  return Object.keys(channel.shape).map(key => ({
+    ...channel.slot(key),
+    text: channel.shape[key]!.format(values[key]),
+  }));
+}
+
+export function startChannels(channels: readonly ChannelWrite[], signal: AbortSignal): () => void {
+  if (!Array.isArray(channels)) throw new TypeError("channels には配列を渡します");
+  const entries: readonly ChannelWrite[] = [...channels];
+  const names = new Set<string>();
+  for (const write of entries) {
+    if (!(write instanceof ChannelWrite) || !isLive(write.source)) {
+      throw new TypeError("channels には channel.from(store または LiveValue, …) を並べます");
+    }
+    if (names.has(write.channel.name)) throw new Error(`チャネル ${write.channel.name} を channels に 2 回書いています`);
+    names.add(write.channel.name);
   }
-  const text = channel.shape[key]!.format(value);
-  if (slot.target === "attr") root.setAttribute(slot.name, text);
-  else (root as HTMLElement).style.setProperty(slot.name, text);
-}
+  // 値の検査を終えてから書き始める。1 つでも無効なら、既存の HTML に手を加えない。
+  const initial = entries.map(readChannel);
+  const root = document.documentElement;
+  const vars = new Set<string>();
+  const hadStyle = root.hasAttribute("style");
 
-/** チャネル 1 つを、元(フォリオの状態か、外の LiveValue)のいまの値で <html> に書く(呼ぶ側が runtimeWrite で囲む) */
-export function writeChannel(inst: Instance, write: WriteEntry) {
-  const source = "live" in write.source ? write.source.live.get() : inst.states[write.source.state]!.get();
-  const values = write.map(source);
-  for (const key of Object.keys(write.channel.shape)) writeSlot(document.documentElement, write.channel, key, values[key]);
-}
+  const apply = (values: ReturnType<typeof readChannel>) => {
+    for (const { target, name, text } of values) {
+      if (signal.aborted) return;
+      if (target === "attr") {
+        channelAttrs.add(name);
+        root.setAttribute(name, text);
+      } else {
+        vars.add(name);
+        root.style.setProperty(name, text);
+      }
+    }
+  };
+  const clear = () => {
+    for (const name of channelAttrs) root.removeAttribute(name);
+    for (const name of vars) root.style.removeProperty(name);
+    if (vars.size && !hadStyle && root.getAttribute("style")?.trim() === "") root.removeAttribute("style");
+    channelAttrs.clear();
+    vars.clear();
+  };
 
-/** フォリオが書いたチャネルの値を外す。もとからあった属性と、ほかの style の宣言は残す(呼ぶ側が runtimeWrite で囲む)。 */
-export function clearSlots(root: Element) {
-  for (const name of written.attrs) root.removeAttribute(name);
-  for (const name of written.vars) (root as HTMLElement).style.removeProperty(name);
-  // style 属性ごとチャネルが作ったなら、空になった属性も外す
-  if (written.styleAdded && root.getAttribute("style")?.trim() === "") root.removeAttribute("style");
-  written.attrs.clear();
-  written.vars.clear();
-  written.styleAdded = false;
+  try {
+    runtimeWrite(() => initial.forEach(apply));
+    for (const write of entries) {
+      adoptSubscribe(write.source)(() => {
+        if (!signal.aborted) guard("root", "channel", () => runtimeWrite(() => apply(readChannel(write))));
+      }, { signal });
+    }
+  } catch (error) {
+    runtimeWrite(clear);
+    throw error;
+  }
+  return clear;
 }

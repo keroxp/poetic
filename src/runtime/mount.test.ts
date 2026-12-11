@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, type FolioDefinition, html, Island, type StanzaDefinition, type LiveValue, type Props, defineState, defineRef, defineDerived, defineEach, defineStore } from "../index.ts";
+import { html, Island, type StanzaDefinition, type LiveValue, type Props, defineState, defineRef, defineDerived, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -55,11 +55,10 @@ const Title = (props: Props<{ text: string; count: number }>): StanzaDefinition 
 
 // ---- 起動の失敗 ----
 
-const needStore = createStore<{ n: number }, { go(): void }>("mount-test-missing");
-const NeedsStore = (): StanzaDefinition => {
-  const s = defineStore(needStore);
-  return { view: html(jsx("output", { children: s.bind.n })) };
-};
+const FailsToConnect = (): StanzaDefinition => ({
+  view: html(jsx("p", {})),
+  connect: () => { throw new Error("起動失敗"); },
+});
 
 // ---- 島の中への mount (W8 の回帰) ----
 
@@ -326,15 +325,6 @@ test("props を受け取らないスタンザに空の props を渡すのは許�
   assert.equal(place.children.length, 1);
 });
 
-test("フォリオを mount に渡すと例外になり、何も足されない", () => {
-  const Page = (): FolioDefinition => {
-    return { kind: "folio", view: html(jsx("body", {})) };
-  };
-  const place = host();
-  assert.throws(() => mount(Page as never, place), /mount できるのはスタンザです/);
-  assert.equal(place.children.length, 0);
-});
-
 test("スタンザでないもの(ただの関数)を mount に渡すと例外になる", () => {
   assert.throws(() => mount((() => null) as never, host()), /定義関数は.*を返します/);
 });
@@ -467,12 +457,6 @@ test("stop すると connect に渡した signal が中断され、片付けを�
   assert.deepEqual(log, ["connect", "abort"]);
 });
 
-test("ストアが提供されていないスタンザを mount すると、例外が投げ直され、足した要素が外れる", () => {
-  const place = host();
-  assert.throws(() => mount(NeedsStore, place), /提供されていません/);
-  assert.equal(place.children.length, 0);
-});
-
 test("connect が例外を投げると、mount は投げ直し、要素が外れ、signal が中断される", () => {
   let aborted = false;
   const Bad = (): StanzaDefinition => {
@@ -497,7 +481,7 @@ test("起動に失敗した mount の LiveValue の購読は解除される", ()
 
 test("起動に失敗した後でも、同じ置き場所に別の mount ができる", () => {
   const place = host();
-  assert.throws(() => mount(NeedsStore, place), /提供されていません/);
+  assert.throws(() => mount(FailsToConnect, place), /起動失敗/);
   const m = track(mount(Counter, place));
   assert.equal(place.children.length, 1);
   assert.equal(text(m.element), "0");

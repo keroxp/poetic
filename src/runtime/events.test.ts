@@ -4,7 +4,7 @@
 import { click, fire, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
 import { Island, Slot, createStore, html, type StanzaDefinition, defineRef, type Props, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
-import { mount, provide } from "../testing/mount.ts";
+import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
@@ -262,7 +262,7 @@ test("props の関数に .with(props.bind.x) を書くと、イベントの時�
 });
 
 test("ストアのアクション(defineStore の actions)をイベントに書け、.with の引数も渡る", () => {
-  const store = createStore<{ n: number }, { bump(): void; set(v: number): void }>("events-store");
+  const store = createStore({ initial: { n: 0 }, actions: { bump: st => ({ n: st.n + 1 }), set: (_, n: number) => ({ n }) } });
   const S = (): StanzaDefinition => {
     const s = defineStore(store);
     // .with に渡す束縛を作るためだけの局所の状態(アクションは持たない)
@@ -273,11 +273,6 @@ test("ストアのアクション(defineStore の actions)をイベントに書�
       jsx("button", { "data-k": "set", onClick: s.actions.set.with(local.bind.v) }),
     ] })) };
   };
-  const state = live({ n: 0 });
-  track(provide(store, state, {
-    bump: () => state.set({ n: state.get().n + 1 }),
-    set: (v: number) => state.set({ n: v }),
-  }));
   const place = host();
   track(mount(S, place));
   click(place.querySelector("button[data-k=bump]")!);
@@ -491,8 +486,8 @@ test("1 つの要素に複数の種類を付けても、1 つのイベントが�
   assert.equal(out(place), "bab");
 });
 
-test("1 つの操作の中で状態を 2 回変えても、イベントから戻った時点で DOM は最後の状態に揃っている(同期)", () => {
-  const store = createStore<{ n: number }, { twice(): void }>("events-twice");
+test("ストアのアクションはイベントから戻る前に DOM に反映される", () => {
+  const store = createStore({ initial: { n: 0 }, actions: { twice: st => ({ n: st.n + 2 }) } });
   const S = (): StanzaDefinition => {
     const s = defineStore(store);
     return { view: html(jsx("div", { children: [
@@ -500,10 +495,6 @@ test("1 つの操作の中で状態を 2 回変えても、イベントから戻
       jsx("button", { onClick: s.actions.twice }),
     ] })) };
   };
-  const state = live({ n: 0 });
-  track(provide(store, state, {
-    twice: () => { state.set({ n: state.get().n + 1 }); state.set({ n: state.get().n + 1 }); },
-  }));
   const place = host();
   track(mount(S, place));
   place.querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));

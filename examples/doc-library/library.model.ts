@@ -1,4 +1,4 @@
-// 文書の一覧の状態と遷移。DOM を知らない純粋な関数だけ。状態はフォリオが持ち、ストア(library.store.ts)として提供する。
+// 文書の一覧の状態と遷移。DOM を知らない純粋な関数だけ。共有状態は library.store.ts で作る。
 
 export interface Doc {
   id: string;
