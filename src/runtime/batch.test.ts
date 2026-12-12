@@ -1,7 +1,7 @@
 import { click, devStats, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batch, createChannel, createRoot, createStore, defineDerived, defineRef, defineState, defineStore, html, num, type ErrorInfo, type LiveValue, type Props, type StanzaDefinition } from "../index.ts";
+import { batch, createChannel, createCommand, createRoot, createStore, defineCommand, defineDerived, defineEach, defineRef, defineState, defineStore, html, num, type ErrorInfo, type LiveValue, type Props, type StanzaDefinition } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 test("batch は状態をすぐに更新し、入れ子の処理が終わったところで一度だけ描画して通知する", () => {
@@ -90,19 +90,19 @@ test("ストアと親の props の両方を読む子は一度だけ描かれ、�
   assert.deepEqual(observed, ["2@82/2/2"]);
 });
 
-test("同じ委譲リスナーが配る複数の view アクションを自動でまとめる", () => {
-  const order: number[] = [];
+test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶたびに描き、通知する(W38)", () => {
+  const order: string[] = [];
   const App = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, {
-      inner: st => { order.push(st.n); return { n: st.n + 1 }; },
-      outer: st => { order.push(st.n); return { n: st.n + 1 }; },
+      inner: st => { order.push(`inner:${st.n}`); return { n: st.n + 1 }; },
+      outer: st => { order.push(`outer:${st.n}@${document.querySelector("output")?.textContent}`); return { n: st.n + 1 }; },
     });
     return {
       view: html(jsx("section", { onClick: actions.outer, children: [
         jsx("output", { children: state.bind.n }),
         jsx("button", { onClick: actions.inner.on({ bubble: true }), children: "+" }),
       ] })),
-      connect: ({ use }) => use(state).subscribe(st => order.push(st.n)),
+      connect: ({ use }) => use(state).subscribe(st => order.push(`notify:${st.n}`)),
     };
   };
   const root = track(createRoot());
@@ -111,8 +111,46 @@ test("同じ委譲リスナーが配る複数の view アクションを自動�
   const before = devStats().renders[id]!;
   click(element.querySelector("button")!);
   assert.equal(element.querySelector("output")?.textContent, "2");
-  assert.equal(devStats().renders[id], before + 1);
-  assert.deepEqual(order, [0, 1, 2]);
+  assert.equal(devStats().renders[id], before + 2);
+  // 内側の操作は描いて通知まで終えてから、外側の操作が動く(外側からは描き終えた DOM が見える)
+  assert.deepEqual(order, ["inner:0", "notify:1", "outer:1@1", "notify:2"]);
+});
+
+test("命令の受け手の中でも、アクションを呼んだ次の行から DOM は最新。自分で batch() で包めば、その内側では古い", () => {
+  const remove = createCommand<{ id: string; next: string }>("remove-row");
+  const seen: string[] = [];
+  const List = (): StanzaDefinition => {
+    const [state, actions] = defineState({ items: ["a", "b", "c"] }, { drop: (st, id: string) => ({ items: st.items.filter(i => i !== id) }) });
+    const rows = defineEach(state, st => st.items.map(id => ({ id })), item => item.id);
+    const field = defineRef("input");
+    const cmd = defineCommand(remove);
+    return {
+      view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: [
+        jsx("input", { ref: field }),
+        jsx("button", { onClick: cmd.send.with({ id: row.bind.id, next: row.bind.id }), children: "×" }),
+      ] })) })),
+      connect: ({ use, signal }) => {
+        const live = use(actions);
+        const list = use(rows);
+        use(cmd).handle(({ id }) => {
+          live.drop(id);
+          seen.push(`handler:${document.querySelectorAll("li").length}`);
+          batch(() => {
+            live.drop("c");
+            seen.push(`batch:${document.querySelectorAll("li").length}`);
+          });
+          seen.push(`after:${document.querySelectorAll("li").length}`);
+          list.ref("b", field)?.focus();
+        }, { signal });
+      },
+    };
+  };
+  const place = host();
+  const root = track(createRoot());
+  root.mount(List, place);
+  click(place.querySelector('[data-key="a"] button')!);
+  assert.deepEqual(seen, ["handler:2", "batch:2", "after:1"]);
+  assert.equal(document.activeElement, place.querySelector('[data-key="b"] input'));
 });
 
 test("mount の LiveValue として受け取ったストアも購読者の通知前に描く", () => {
