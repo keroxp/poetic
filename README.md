@@ -53,6 +53,7 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - **Vite 7 以前では動かない。**JSX を esbuild で変換し、ビルドは通るが、ブラウザで `React is not defined` になって画面が真っ白になる(先に止める仕組みはない。`peerDependencies` の `vite: ">=8"` が警告するだけ)。
 - 型検査では Poetic のソースも利用側の設定で検査される。`strict` を前提に書いてある。
 - `.tsx` は Node の `--test` では読めない(JSX を変換しない)。Node で動かすテストが import するのは `.ts`(`.model.ts` など)にし、スタンザの `.tsx` と分ける。
+- テンプレートの検査には `import { checkView } from "poetic/test"` を使う。`checkView(App)` は定義関数を評価し、`connect` を呼ばずに描画の制約を確かめる。[src/check.test.ts](src/check.test.ts) は Vite で例の TSX を読み込み、公開しているスタンザを検査する。
 - DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。ランタイムのモジュールとテストの対応は [notes/stanza/runtime-modules.md](notes/stanza/runtime-modules.md)。
 - テストで作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。

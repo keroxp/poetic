@@ -849,7 +849,7 @@ test("jsx:要素の children を平らな配列にし、present と children は
 test("jsxs と jsxDEV は jsx と同じ働き", () => {
   assert.deepEqual((jsxs as (...a: unknown[]) => any)("li", { title: "t", children: ["a", "b"] }).children, ["a", "b"]);
   assert.equal(jsxs, jsx);
-  assert.equal(jsxDEV, jsx);
+  assert.deepEqual(jsxDEV("p", {}), jsx("p", {}));
   assert.equal(DevFragment, Fragment);
 });
 

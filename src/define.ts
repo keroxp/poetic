@@ -445,10 +445,12 @@ export interface TextFieldHandle extends ElementHandle {
 }
 export interface InputHandle extends TextFieldHandle {
   /**
-   * 書けるのは、利用者が編集する値を持つ欄だけ。type が checkbox / radio / hidden / button / submit / reset / image / file のときは、
+   * 書けるのは、利用者が編集する値を持つ欄だけ。type が checkbox / radio / hidden / button / submit / reset / image のときは、
    * 書くと例外(value は JSX の属性に書き、変わる値は状態から束縛する)。type は型で区別できないので、実行時に確かめる
    */
   value: string;
+  /** type=file の選択。リセットは value = "" だけを許す。 */
+  readonly files: FileList | null;
   checked: boolean;
 }
 export interface SelectHandle extends ElementHandle {
@@ -724,7 +726,11 @@ export const isLive = (value: unknown): value is LiveValue<unknown> =>
 /** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props か、ストア("s" と番号)。 */
 export type Source = number | "needs" | `s${number}`;
 
+/** jsxDEV が開発時にだけ付ける JSX の位置。 */
+export const JSX_LOCATION = Symbol("poetic.jsx.location");
+
 export interface Def {
+  readonly name?: string;
   /** 文書の中での ID。createRoot と mount で、出会った順に振る(collectDefs) */
   id: string;
   states: { initial: object }[];
@@ -1019,7 +1025,7 @@ export function defOf(value: unknown, run = true): Def {
   let def = definitions.get(value);
   if (!def) {
     const created: Def = {
-      id: "stanza", states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
+      id: "stanza", name: value.name, states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
     };
     definitions.set(value, created);
     pending.set(created, () => {

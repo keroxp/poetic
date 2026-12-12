@@ -302,3 +302,24 @@ test("aria-* / data-* の真偽値が、実行時に true から false に戻る
   assert.equal(p.getAttribute("aria-expanded"), "false");
   assert.equal(p.getAttribute("data-open"), "false");
 });
+
+test("入れ子の束縛が null / undefined になると属性を外し、0 と空文字は残す", () => {
+  const S = (): StanzaDefinition => {
+    type Doc = { min?: number; title: string | null };
+    const [state, actions] = defineState({ doc: null as Doc | null }, {
+      toggle: s => ({ doc: s.doc ? { title: null } : { min: 0, title: "" } }),
+    });
+    return { view: html(jsx("div", { children: [
+      jsx("input", { min: state.bind.doc.bind.min, title: state.bind.doc.bind.title }),
+      jsx("button", { onClick: actions.toggle }),
+    ] })) };
+  };
+  const { element } = track(mount(S, host()));
+  const input = element.querySelector("input")!;
+  const attrs = () => [input.getAttribute("min"), input.getAttribute("title")];
+  assert.deepEqual(attrs(), [null, null]);
+  click(element.querySelector("button")!);
+  assert.deepEqual(attrs(), ["0", ""]);
+  click(element.querySelector("button")!);
+  assert.deepEqual(attrs(), [null, null]);
+});

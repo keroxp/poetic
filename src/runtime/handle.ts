@@ -27,7 +27,7 @@ export function rawOf(value: unknown): Node | null {
   return raw;
 }
 
-/** 取っ手で value を書けない <input> の type(value が content 属性に映る、または書けない)。値は JSX の属性と状態で書く */
+/** 取っ手で value の書き込みを制限する type。file は選択の解除だけを許す */
 const FIXED_VALUE_TYPES = new Set(["checkbox", "radio", "hidden", "button", "submit", "reset", "image", "file"]);
 
 /** 見た目を作らない操作だけを持つ取っ手。属性・テキスト・構造・スタイルには触れない。 */
@@ -50,17 +50,20 @@ export function handleOf(el: Element): ElementHandle {
     hasPointerCapture: (id: number) => el.hasPointerCapture(id),
     contains: (other: unknown) => other !== null && el.contains(rawOf(other)),
   };
-  const property = (name: string, writable: boolean, check?: () => void) => Object.defineProperty(handle, name, {
+  const property = (name: string, writable: boolean, check?: (value: unknown) => void) => Object.defineProperty(handle, name, {
     enumerable: true,
     get: () => (el as unknown as Record<string, unknown>)[name],
-    set: writable ? (value: unknown) => { check?.(); (el as unknown as Record<string, unknown>)[name] = value; } : undefined,
+    set: writable ? (value: unknown) => { check?.(value); (el as unknown as Record<string, unknown>)[name] = value; } : undefined,
   });
-  // 取っ手で value を書けるのは、利用者が編集する値を持つ欄だけ。ほかの type は、value が content 属性に映る(DOM を書くことになる)か、書けない
-  const editable = () => {
+  // 束縛で type が変わることがあるので、書くたびに調べる。
+  const editable = (value: unknown) => {
     const type = (el.getAttribute("type") ?? "").toLowerCase();
     if (!FIXED_VALUE_TYPES.has(type)) return;
+    if (type === "file") {
+      if (value === "") return;
+      throw new Error(`<input type="file"> の value は、取っ手では書けません。選択を外すときだけ value = "" を使えます`);
+    }
     const hint = type === "checkbox" || type === "radio" ? "チェックの状態は取っ手の checked で動かします"
-      : type === "file" ? "選んだファイルは利用者の操作だけが決めます"
       : "";
     throw new Error(`<input type="${type}"> の value は、取っ手では書けません(利用者が編集する値ではありません)。value は JSX の属性に書き、変わる値は状態から束縛します(value={state.bind.x})${hint && `。${hint}`}`);
   };
@@ -71,7 +74,10 @@ export function handleOf(el: Element): ElementHandle {
     handle.select = () => el.select();
     handle.setSelectionRange = (start: number | null, end: number | null, direction?: "forward" | "backward" | "none") => el.setSelectionRange(start, end, direction);
   }
-  if (el instanceof HTMLInputElement) property("checked", true);
+  if (el instanceof HTMLInputElement) {
+    property("checked", true);
+    property("files", false);
+  }
   if (el instanceof HTMLSelectElement) property("value", true);
   if (el instanceof HTMLDialogElement) {
     handle.showModal = () => el.showModal();

@@ -74,3 +74,13 @@ export const SAMPLES = [
   "春はあけぼの。やうやう白くなりゆく山ぎは。",
   "The quick brown fox jumps over the lazy dog.",
 ];
+
+const symbols = new Map([
+  ["ArrowLeft", "←"], ["ArrowRight", "→"], ["ArrowUp", "↑"], ["ArrowDown", "↓"],
+  ["Enter", "↵"], ["Backspace", "⌫"], ["Tab", "⇥"], [" ", "Space"],
+]);
+
+/** 修飾キーの直後だけで区切る。末尾の + はキーそのものになりうる。 */
+export function comboKeys(combo: string) {
+  return combo.split(/(?<=Mod|Alt|Shift)\+/).map(name => ({ name, label: symbols.get(name) ?? name }));
+}

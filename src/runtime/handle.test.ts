@@ -360,7 +360,7 @@ test("見張り:checkbox の value を connect で取っ手に書くと例外に
 });
 
 for (const type of ["checkbox", "radio", "hidden", "button", "submit", "reset", "image", "file"]) {
-  test(`input type=${type} の value は、取っ手で書くと例外になり、値も属性も変わらない(読むことはできる)`, async () => {
+  test(`input type=${type} の value は、取っ手で空でない文字列を書くと例外になり、値も属性も変わらない(読むことはできる)`, async () => {
     captureErrors();
     const { S, probe } = field(type, type === "file" ? {} : { value: "first" });
     const mounted = track(mount(S, host()));
@@ -461,6 +461,26 @@ test("textarea と select の value は、従来どおり取っ手で書ける(�
   probe.choice!.value = "b";
   assert.equal(mounted.element.querySelector("textarea")!.value, "本文");
   assert.equal(mounted.element.querySelector("select")!.value, "b");
+  await flush();
+  assert.equal(totalViolations(), 0);
+});
+
+test("file の取っ手で選択を読み、空文字でリセットできる", async () => {
+  captureErrors();
+  const { S, probe } = field("file");
+  const mounted = track(mount(S, host()));
+  const el = mounted.element.querySelector("input")!;
+  // happy-dom の FileList に利用者の選択を入れる
+  const file = new File(["abc"], "a.txt");
+  Array.prototype.push.call(el.files, file);
+  const handle = probe.handle!;
+  assert.equal(handle.files?.[0], file);
+  assert.equal(Reflect.set(handle, "files", null), false);
+  assert.throws(() => { handle.value = "a.txt"; }, /file/);
+  assert.equal(handle.files?.length, 1);
+  handle.value = "";
+  assert.equal(handle.files?.length, 0);
+  assert.equal(handle.value, "");
   await flush();
   assert.equal(totalViolations(), 0);
 });

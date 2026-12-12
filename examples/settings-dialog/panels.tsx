@@ -108,12 +108,15 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition =>
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
   });
+  const keys = defineEach(props, p => model.comboKeys(p.combo), key => key.name);
 
   return {
     view: html(
       <li class="shortcut" data-recording={state.bind.recording}>
         <span class="label">{props.bind.label}</span>
-        <kbd>{props.bind.combo}</kbd>
+        <span class="keys" role="group" aria-label={props.bind.combo}>
+          {keys.map(key => <kbd title={key.bind.name}>{key.bind.label}</kbd>)}
+        </span>
         <button type="button" onClick={actions.start}>変更</button>
         <span class="hint">キーを押してください(Esc で取り消し)</span>
       </li>
@@ -121,6 +124,7 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition =>
     style: css`
       :scope { display: flex; gap: 8px; align-items: center; }
       .label { flex: 1; }
+      .keys { display: inline-flex; gap: 4px; }
       kbd { font-family: ui-monospace, monospace; border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; }
       .hint { display: none; color: var(--accent); font-size: 12px; }
       :scope[data-recording="true"] .hint { display: inline; }

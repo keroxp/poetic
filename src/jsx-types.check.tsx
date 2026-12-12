@@ -198,3 +198,13 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
     ),
   };
 };
+
+export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } | null; title: string | null }>): StanzaDefinition => ({
+  view: html(
+    <div>
+      <input id={props.bind.doc.bind.id} min={props.bind.doc.bind.min} title={props.bind.title} />
+      {/* @ts-expect-error null を含んでもオブジェクト全体は属性に書けない */}
+      <input title={props.bind.doc} />
+    </div>
+  ),
+});

@@ -94,7 +94,7 @@ export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown
 export const jsxs = jsx;
 
 /** 属性に書ける値。実行時の値(関数、オブジェクト)は書けない。 */
-type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean>;
+type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean | null | undefined>;
 
 /** フォームの値の属性(INITIAL_ATTRS)に書ける値:定数か defineInitial の初期値。束縛は書けない */
 type InitialValue<K> = K extends "value" ? string | number | null | undefined | InitialMarker<string | number | null | undefined>

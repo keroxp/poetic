@@ -1,7 +1,7 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
 import { eventName, isInitialAttr, REACT_NAMES } from "./dom-names.ts";
-import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, InitialMarker, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
+import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -112,15 +112,20 @@ function visitDef(def: Def, ctx: Context) {
   if (!ctx.css.includes(def)) ctx.css.push(def);
 }
 
-function renderChildren(children: readonly Child[], owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
-  return children.flatMap(child => renderChild(child, owner, ctx, row));
+function where(def: Def, node: unknown): string {
+  const location = (node as { [JSX_LOCATION]?: string } | null)?.[JSX_LOCATION];
+  return `${def.id}${def.name ? " (" + def.name + ")" : ""}${location ? " " + location : ""}`;
 }
 
-function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
+function renderChildren(children: readonly Child[], owner: Def, ctx: Context, row: Row | undefined, parent: ElementNode | PlaceNode): OutNode[] {
+  return children.flatMap(child => renderChild(child, owner, ctx, row, parent));
+}
+
+function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefined, parent: ElementNode | PlaceNode): OutNode[] {
   if (child === null || child === undefined || typeof child === "boolean") return [];
   if (typeof child === "string" || typeof child === "number") return [textNode(String(child))];
-  if (Array.isArray(child)) return renderChildren(child, owner, ctx, row);
-  if (child instanceof Binding) throw new Error(`${owner.id}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
+  if (Array.isArray(child)) return renderChildren(child, owner, ctx, row, parent);
+  if (child instanceof Binding) throw new Error(`${where(owner, parent)}: テキストの束縛は、要素のただ 1 つの子にします(<span>{state.bind.x}</span>)`);
   if (child instanceof InitialMarker) throw new Error(`${owner.id}: defineInitial の初期値は、<textarea> のただ 1 つの子か、フォームの欄の value / checked / selected に書きます`);
   const node = child as ElementNode | PlaceNode | EachNode | WhenNode | SlotNode;
   if (node.kind === "slot") return [renderSlot(node, owner, ctx)];
@@ -129,7 +134,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
     return renderPlace(node, owner, ctx, row);
   }
   if (node.kind === "when") return renderWhen(node, owner, ctx, row);
-  if (node.kind === "each") throw new Error(`${owner.id}: rows.map(…) は、要素のただ 1 つの子にします(<ul>{rows.map(…)}</ul>)`);
+  if (node.kind === "each") throw new Error(`${where(owner, parent)}: rows.map(…) は、要素のただ 1 つの子にします(<ul>{rows.map(…)}</ul>)`);
   return [renderElement(node, owner, ctx, { row })];
 }
 
@@ -191,7 +196,7 @@ function stanzaRoot(def: Def): ElementNode {
   const tree = def.tree;
   const root = Array.isArray(tree) ? tree.filter(c => !(typeof c === "string" && c.trim() === "")) : [tree];
   if (root.length !== 1 || typeof root[0] !== "object" || root[0] === null || (root[0] as ElementNode).kind !== "element") {
-    throw new Error(`${def.id}: スタンザの view は根の要素を 1 つにします`);
+    throw new Error(`${where(def, tree)}: スタンザの view は根の要素を 1 つにします`);
   }
   return root[0] as ElementNode;
 }
@@ -277,7 +282,7 @@ function renderWhen(node: WhenNode, owner: Def, ctx: Context, row: Row | undefin
 }
 
 /** 差し込み口の中身(置いた側の children)。描いているスタンザごとに積む */
-const slotStack: { host: Def; owner: Def; children: readonly Child[]; row: Row | undefined }[] = [];
+const slotStack: { host: Def; owner: Def; node: PlaceNode; children: readonly Child[]; row: Row | undefined }[] = [];
 
 function containsSlot(child: Child): boolean {
   if (Array.isArray(child)) return child.some(containsSlot);
@@ -318,7 +323,7 @@ function renderSlot(node: SlotNode, host: Def, ctx: Context): OutNode {
     // 中身の中の差し込み口は、さらに外の置き場所のもの。いまの置き場所を外してから描く
     const at = slotStack.lastIndexOf(entry);
     const [taken] = slotStack.splice(at, 1);
-    try { inner = renderChildren(entry.children, entry.owner, ctx, entry.row); }
+    try { inner = renderChildren(entry.children, entry.owner, ctx, entry.row, entry.node); }
     finally { slotStack.splice(at, 0, taken!); }
   }
   return elementNode("div", attrs, inner);
@@ -373,7 +378,7 @@ function renderPlace(node: PlaceNode, owner: Def, ctx: Context, row: Row | undef
     if (slots > 1) throw new Error(`${def.id}: <Slot /> は 1 つだけ書けます`);
     if (containsSlot(children)) throw new Error(`${owner.id}: 置いたスタンザの子要素の中に Slot は書けません(差し込み口を先へ渡すことはできません)`);
     ctx.slotOwners.add(owner);
-    slotStack.push({ host: def, owner, children, row });
+    slotStack.push({ host: def, owner, node, children, row });
     try { return renderPlaceInner(node, def, owner, ctx, row); } finally { slotStack.pop(); }
   }
   return renderPlaceInner(node, def, owner, ctx, row);
@@ -458,7 +463,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   } else if (typeof only === "object" && only !== null && !Array.isArray(only) && (only as EachNode).kind === "each") {
     inner = renderEach(only as EachNode, owner, ctx, row);
   } else {
-    inner = renderChildren(node.children, owner, ctx, row);
+    inner = renderChildren(node.children, owner, ctx, row, node);
   }
 
   const attrs = new Map<string, string>();

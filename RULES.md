@@ -163,12 +163,15 @@ view: html(
 
 ## 5. マークアップ(`view`)
 
+`import { checkView } from "poetic/test"` で取り込んだ `checkView(App)` は、DOM を作らずにテンプレートを描き、違反があれば例外を投げる。`view` の根は要素 1 つ、テキストの束縛と `rows.map(…)` はそれぞれ親要素のただ 1 つの子にする。この 3 件の例外には定義関数の名前と、開発用 JSX 変換から位置を取得できれば根または親のファイル名・行・列が付く。
+
 - JSX は**正しい TSX**で書く。属性名は HTML のまま(`class`、`for`、`tabindex`、`readonly`、`aria-*`)。
 - **書ける属性は、要素ごとの許可の一覧で決まる**([src/dom-names.ts](src/dom-names.ts))。どの要素にも書ける属性(`id`、`class`、`title`、`hidden`、`tabindex`、`role` など)と、要素ごとの属性(`<a>` の `href`、`<input>` の `type` / `value`)だけが型を通る。書き間違い(`clas`)、要素に合わない属性(`<div href>`)、React の名前(`className`、`htmlFor`、`readOnly`、`tabIndex`)は型エラー。React の名前は実行時も例外。
   - `data-*` と `aria-*`(ハイフンを含む名前)は、TypeScript の JSX が照合しないので、どれでも書ける。
   - SVG と MathML、カスタム要素(`<x-foo>`)は要素ごとの一覧がないので、属性の名前は照合しない(React の名前と `style` は書けない)。
   - 一覧にない正しい HTML の属性を見つけたら、`dom-names.ts` に足す。
-- 属性に書けるのは**直列化できる値だけ**:文字列、数値、真偽値、`state.bind.xxx`(状態の束縛)。関数やオブジェクトは書けない。
+- 通常の属性には文字列・数値・真偽値とその束縛を書ける。定数でも束縛でも `null` / `undefined` なら属性を外す。`<input min={props.bind.doc.bind.min} />` で `doc` や `min` がなければ属性は付かず、0 なら `min="0"` になる。空文字は属性を残す。フォームの初期値は 8 章を参照。
+  - オブジェクトは子に `<Editor doc={state.bind.doc} />` と渡す。子の `props.bind.doc` はオブジェクト全体への束縛で、属性には書けない。欄を読むたびに `.bind` を挟む(`props.bind.doc.bind.id`)。`props.bind.doc.id` とは書けない。
 - `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
@@ -208,6 +211,8 @@ view: html(<div>
   - 行はキーで使い回される。並べ替えても同じ要素が動くので、フォーカスや入力中の値が残る(`moveBefore` のない環境でも、行の中にあったフォーカスと文書の選択範囲は動かした後に戻す)。新しいキーの行だけテンプレートを複製する。
   - 項目には、行に写す値をすべて入れる(選択中か、星付きかなど)。行の見た目は `data-*` に束縛して CSS で決める。行ごとに要素を出し入れしない(名前の変更中の入力欄も、最初から置いて CSS で出し分ける)。
   - 行の根にはスタンザを置ける(`rows.map(() => <X />)`。8 章の attach)。同じスタンザの中で一覧を入れ子にはできない。入れ子にするときは行をスタンザにし、その中で一覧を作る。
+  - 列挙値によって文字や属性だけを変えるときは、`defineDerived` か `defineEach` の項目を作る関数で値を引く。[ショートカットの例](examples/settings-dialog/panels.tsx)では、外側の一覧の行を `ShortcutRow` にし、行ごとに `defineEach(props, p => model.comboKeys(p.combo), key => key.name)` でキーを並べる。`ArrowLeft` なら `←` といった表示を表から引き、キーごとに 1 つの `<kbd>` に束縛する。
+  - SVG の記号なら、文書内に `<symbol id="left">…</symbol>` などを用意し、`<svg><use href={key.bind.icon} /></svg>` に `"#left"` などを渡せる。候補ごとの `present` は要らない。
   - **再帰**。行のスタンザは、自分の一覧の行に自分自身を置ける(ファイルツリーの `TreeNode`)。
   - 行の中にも `ref={rename}` を書ける。行ごとにあるので、`use(rename)` ではなく `use(rows).ref(key, rename)` で引く(`use(rename)` は例外になる)。
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
@@ -398,7 +403,8 @@ style: css`
   - **入力中の値から計算した表示**(文字数、頻出語)は、`input` のリスナーで `value` を読んで計算し、**結果だけ**を操作で状態に入れてよい。値そのものは状態に入れない。
   - 数の決まった入力欄(エディタ A と B)は、`defineRef("textarea")` を欄の数だけ書く。初めの値が定数なら、マークアップにそのまま書いてよい(`<textarea>{model.texts.a}</textarea>`)。
   - 一覧の行の入力欄の初めの値は、`defineInitial(rows, item => item.text)` を行の中に書く(`<input value={text} />`)。行を足したときに入れ、並べ替えや項目の変化では書き直さない(利用者が書いた値が残る)。
-  - **取っ手で `value` を書けるのは、利用者が編集する値を持つ欄だけ**(テキストの類の `input`、`range`、`color`、日付の類、`textarea`、`select`)。`input` の `type` が `checkbox` / `radio` / `hidden` / `button` / `submit` / `reset` / `image` / `file` のとき、取っ手に `value` を書くと例外になる(読むことはできる)。これらの `value` は属性に映るか、書けない。JSX の属性に書き、変わる値は状態から束縛する(`<input type="checkbox" value={state.bind.id} />`)。チェックの状態は `checked` で動かす。
+  - **取っ手で `value` を書けるのは、利用者が編集する値を持つ欄だけ**(テキストの類の `input`、`range`、`color`、日付の類、`textarea`、`select`)。`input` の `type` が `checkbox` / `radio` / `hidden` / `button` / `submit` / `reset` / `image` のとき、取っ手に `value` を書くと例外になる(読むことはできる)。これらの `value` は属性に映るか、書けない。JSX の属性に書き、変わる値は状態から束縛する(`<input type="checkbox" value={state.bind.id} />`)。チェックの状態は `checked` で動かす。
+  - `<input type="file">` は `connect` で `const input = use(fileRef)` とし、変更時に `input.files?.[0]` で選択を読む。`files` は読み取り専用。選択を外すには `input.value = ""` とする。空でない値を書くと例外になる。
 - `event.target` は生の要素なので、書けてしまう。書かない。行や ref を知りたいときは `keyOf` を使う。
 - 生の要素がどうしても要るとき(`MutationObserver` で観察する)は `unsafeElement(handle)` で取り出す。読むだけに使う。書けば開発中に知らせが出る。島(`IslandElement`)を渡すと、外のライブラリに渡すための `HTMLElement` になる(下の「島」)。
 - **開発時の見張り**:描き直し以外で DOM が変わると、スタンザの ID を付けて `console.error` に出し、`window.__stanza.violations` にスタンザごとの数を数える。`<dialog>` / `<details>` の `open` はブラウザが書くので数えない。本番の束には入らない。
@@ -623,6 +629,8 @@ const root = createRoot();
 root.mount(App, document.body);
 root.mount(Outline, document.querySelector("#outline")!);
 ```
+
+`mount` は置き先の末尾に `view` の根を直接追加する。間に要素は作らない。たとえば `view` の根が `<div class="toolbar">` なら、置き先はツールバーの親にする。既存の `.toolbar` に置くと、その中にもう一つ `.toolbar` ができる。`display: contents` で箱を消しても、DOM の親子関係と直下セレクタの対象は変わらない。
 
 `root.stop()` は配置したスタンザとルートのチャネル購読を止める。止めた後は新しいルートを作れる。
 
