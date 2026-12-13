@@ -7,7 +7,6 @@ import {
   ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, createStore, defOf, dig, html, Island, parsePath, Slot,
   type Def, type PropsHandle, type StanzaDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore
 } from "./define.ts";
-import { createChannel, oneOf } from "./channel.ts";
 import { jsx } from "./jsx-runtime.ts";
 
 const p = () => html(jsx("p", {}));

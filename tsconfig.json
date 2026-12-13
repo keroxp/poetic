@@ -18,6 +18,7 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "noUnusedLocals": true,
     "jsx": "react-jsx",
     "jsxImportSource": "poetic",
     "paths": {

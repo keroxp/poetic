@@ -2,7 +2,7 @@
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
 import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, type INITIAL_ATTRS } from "./dom-names.ts";
-import { Binding, Island, Slot, type ActionRef, type HandlerRef, type Def, type FormValue, type InitialMarker, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type HandlerRef, type Def, type InitialMarker, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 

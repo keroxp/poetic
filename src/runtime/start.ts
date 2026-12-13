@@ -42,7 +42,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
 }
 
 function boot(inst: Instance) {
-  const { def, root } = inst;
+  const { root } = inst;
   for (const store of inst.stores) {
     observeLive(store, () => update(inst), { signal: inst.signal });
   }

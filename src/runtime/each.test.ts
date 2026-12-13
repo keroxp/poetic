@@ -678,7 +678,7 @@ test("木から行がなくなると、深い子孫の connect も中断され�
   const aborted: string[] = [];
   const control = { set: (_tree: Node[]) => {} };
   const TreeNode = (props: Props<{ item: Node }>): StanzaDefinition => {
-    const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
+    const [state] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
     const children = defineEach(props, p => p.item.children, c => c.path);
     return {
       view: html(jsx("li", {
