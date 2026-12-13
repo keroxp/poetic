@@ -251,7 +251,9 @@ function moveRow(container: Element, el: Element, before: Node | null) {
   const now = doc.activeElement;
   const host = editingHost(range[0], el);
   if (host) {
-    if (now && now !== doc.body && host.contains(now)) restoreSelection(selection, range);
+    // 編集中(フォーカスが編集領域の編集できる部分にある)ならすぐ戻す。編集領域の中でも、編集できない部品(ウィジェットの input など)に
+    // フォーカスがあれば、戻すとフォーカスが編集領域へ移るので、外にある場合と同じく後で戻す
+    if (now instanceof HTMLElement && now !== doc.body && host.contains(now) && now.isContentEditable) restoreSelection(selection, range);
     else restoreOnFocus(host, selection, range);
     return;
   }
@@ -292,7 +294,7 @@ function focusableAbove(node: Node, row: Element): Element | null {
 const pendingSelections = new WeakMap<Element, () => void>();
 
 /**
- * host が次にフォーカスを受けたとき、一度だけ range の選択に戻す。ただし、その間に選択が host の中の別の位置に
+ * host の編集できる部分が次にフォーカスを受けたとき、一度だけ range の選択に戻す。ただし、その間に選択が host の中の別の位置に
  * 置かれた(クリックや、持ち主のライブラリが置いた)か、host の中の DOM が変わった(フォーカスのない間の編集)なら、
  * 古い位置は当てにならないので戻さない。
  */
@@ -308,7 +310,10 @@ function restoreOnFocus(host: HTMLElement, selection: Selection, range: Selectio
   };
   pendingSelections.set(host, cancel);
   observer.observe(host, { childList: true, characterData: true, subtree: true });
-  host.addEventListener("focusin", () => {
+  host.addEventListener("focusin", event => {
+    // 編集領域の中の、編集できない部品(contenteditable=false のウィジェットの input など)が受けたフォーカスでは戻さない。
+    // 戻すとそのフォーカスを編集領域へ奪う。登録は残し、編集できる部分が受けたときに戻す
+    if (!(event.target instanceof HTMLElement && event.target.isContentEditable)) return;
     if (observer.takeRecords().length > 0) { cancel(); return; }
     cancel();
     const moved = selection.anchorNode !== null && host.contains(selection.anchorNode)

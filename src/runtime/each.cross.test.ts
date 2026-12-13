@@ -206,7 +206,10 @@ test("フォーカスを持つ行を前へ出す並べ替えでも、その行�
 
 // ---- 動かした行の選択を戻しても、フォーカスを奪わない(W45) ----
 
-/** 行に contenteditable の段落、編集できない文字、入力欄を持つ一覧。a の入力欄にフォーカスし、b の選択を残して [b, a] に並べ替える */
+/**
+ * 行に編集領域(段落と、contenteditable=false の部品の入力欄を持つ)、編集できない文字、入力欄、リンクを持つ一覧。
+ * a の入力欄にフォーカスし、b の選択を残して [b, a] に並べ替える(フォーカスのある a が固定され、b が動く)
+ */
 const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [Node, number]) => {
   const proto = (window as unknown as { Element: { prototype: Record<string, unknown> } }).Element.prototype;
   let set!: (ids: string[]) => void;
@@ -215,9 +218,13 @@ const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: [
-        jsx("p", { contenteditable: "true", children: row.bind.id }),
-        jsx("span", { children: "plain" }),
-        jsx("input", {}),
+        jsx("div", { class: "editor", contenteditable: "true", children: [
+          jsx("p", { children: row.bind.id }),
+          jsx("span", { contenteditable: "false", children: jsx("input", { class: "widget" }) }),
+        ] }),
+        jsx("span", { class: "plain", children: "plain" }),
+        jsx("input", { class: "field" }),
+        jsx("a", { href: "#", children: "link" }),
       ] })) })),
       connect: ({ use }) => { const a = use(actions); set = ids => a.set(ids); },
     };
@@ -225,67 +232,109 @@ const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [
   const place = host();
   track(mount(S, place));
   const [a, b] = [...place.querySelectorAll("li")];
-  const input = a!.querySelector("input")!;
-  input.focus();
+  const field = a!.querySelector("input.field") as HTMLInputElement;
+  field.focus();
   const [node, offset] = select(b!);
   document.getSelection()!.setBaseAndExtent(node, offset, node, offset);
   // Chromium の moveBefore と同じく、動かした行の中にあった選択を親の位置に寄せる。insertBefore でも同じように崩れる場合を真似る
   const original = Element.prototype.insertBefore;
   const displace = (parent: Element, node: Node) => { if (node.contains(document.getSelection()!.anchorNode)) document.getSelection()!.collapse(parent, 0); };
-  if (via === "moveBefore") {
-    proto.moveBefore = function (this: Element, node: Node, child: Node | null) { original.call(this, node, child); displace(this, node); };
-  } else {
-    Element.prototype.insertBefore = function <T extends Node>(this: Element, node: T, child: Node | null): T {
-      const r = original.call(this, node, child) as T; displace(this, node); return r;
-    };
-  }
-  try {
-    set(["b", "a"]);
-  } finally {
-    delete proto.moveBefore;
-    Element.prototype.insertBefore = original;
-  }
+  const moveTo = (ids: string[]) => {
+    if (via === "moveBefore") {
+      proto.moveBefore = function (this: Element, node: Node, child: Node | null) { original.call(this, node, child); displace(this, node); };
+    } else {
+      Element.prototype.insertBefore = function <T extends Node>(this: Element, node: T, child: Node | null): T {
+        const r = original.call(this, node, child) as T; displace(this, node); return r;
+      };
+    }
+    try {
+      set(ids);
+    } finally {
+      delete proto.moveBefore;
+      Element.prototype.insertBefore = original;
+    }
+  };
+  moveTo(["b", "a"]);
   assert.equal(place.querySelector("li"), b, "選択のある行が動いていない");
-  return { a: a!, b: b!, input, node, offset, paragraph: b!.querySelector("p") as HTMLElement };
+  return { a: a!, b: b!, field, node, offset, moveTo, editor: b!.querySelector(".editor") as HTMLElement, widget: b!.querySelector("input.widget") as HTMLInputElement };
 };
+
+const paragraphText = (b: Element): [Node, number] => [b.querySelector("p")!.firstChild!, 1];
 
 for (const via of ["moveBefore", "insertBefore"] as const) {
   test(`${via}:編集領域の選択は、フォーカスが別の行にあればすぐには戻さず、フォーカスを奪わない`, () => {
-    const { input, node } = splitRows(via, b => [b.querySelector("p")!.firstChild!, 1]);
-    assert.equal(document.activeElement, input);
+    const { field, node } = splitRows(via, paragraphText);
+    assert.equal(document.activeElement, field);
     assert.notEqual(document.getSelection()!.anchorNode, node);
   });
 
   test(`${via}:その編集領域に後でフォーカスが戻ると、動かす前の選択に一度だけ戻す`, () => {
-    const { paragraph, node, offset, input } = splitRows(via, b => [b.querySelector("p")!.firstChild!, 1]);
-    paragraph.focus();
+    const { editor, node, offset, field } = splitRows(via, paragraphText);
+    editor.focus();
     assert.equal(document.getSelection()!.anchorNode, node);
     assert.equal(document.getSelection()!.anchorOffset, offset);
     // 一度戻したら終わり。もう一度出入りしても、そのときの選択を上書きしない
-    input.focus();
+    field.focus();
     document.getSelection()!.setBaseAndExtent(node, 0, node, 0);
-    paragraph.focus();
+    editor.focus();
     assert.equal(document.getSelection()!.anchorOffset, 0);
   });
 
   test(`${via}:フォーカスが戻る前に編集領域の中の別の位置が選ばれていたら(クリック)、それを残す`, () => {
-    const { paragraph, node } = splitRows(via, b => [b.querySelector("p")!.firstChild!, 1]);
+    const { editor, node } = splitRows(via, paragraphText);
     document.getSelection()!.setBaseAndExtent(node, 0, node, 0);
-    paragraph.focus();
+    editor.focus();
     assert.equal(document.getSelection()!.anchorOffset, 0);
   });
 
   test(`${via}:フォーカスが戻る前に編集領域の中身が変わっていたら、古い選択に戻さない`, () => {
-    const { paragraph, node } = splitRows(via, b => [b.querySelector("p")!.firstChild!, 1]);
+    const { editor, node } = splitRows(via, paragraphText);
     (node as Text).appendData("!");
-    paragraph.focus();
+    editor.focus();
     assert.notEqual(document.getSelection()!.anchorNode, node);
   });
 
-  test(`${via}:編集できない文字の選択は、フォーカスを受けられる要素の外ならすぐ戻し、フォーカスは別の行に残る`, () => {
-    const { input, node, offset } = splitRows(via, b => [b.querySelector("span")!.firstChild!, 2]);
-    assert.equal(document.activeElement, input);
+  test(`${via}:編集領域の中の編集できない部品(ウィジェットの input)がフォーカスを受けても戻さず、編集できる部分が受けたときに戻す`, () => {
+    const { editor, widget, node, offset } = splitRows(via, paragraphText);
+    widget.focus();
+    assert.equal(document.activeElement, widget);
+    assert.notEqual(document.getSelection()!.anchorNode, node, "部品のフォーカスで選択を戻した(戻すとフォーカスが編集領域へ移る)");
+    editor.focus();
     assert.equal(document.getSelection()!.anchorNode, node);
     assert.equal(document.getSelection()!.anchorOffset, offset);
+  });
+
+  test(`${via}:同じ編集領域で控え直したら、前の控えは取り消し、新しい選択に一度だけ戻す`, () => {
+    const { editor, node, moveTo } = splitRows(via, paragraphText);
+    // 動いた後、編集領域の中の別の位置を選び直し、もう一度動かす(a のフォーカスが固定されるので b が動く)
+    document.getSelection()!.setBaseAndExtent(node, 0, node, 0);
+    moveTo(["a", "b"]);
+    const calls: number[] = [];
+    const selection = document.getSelection()!;
+    const original = selection.setBaseAndExtent;
+    selection.setBaseAndExtent = (...args: Parameters<Selection["setBaseAndExtent"]>) => {
+      calls.push(args[1]);
+      return original.apply(selection, args);
+    };
+    try {
+      editor.focus();
+    } finally {
+      delete (selection as unknown as Record<string, unknown>).setBaseAndExtent;
+    }
+    assert.deepEqual(calls, [0]);
+    assert.equal(document.getSelection()!.anchorOffset, 0);
+  });
+
+  test(`${via}:編集できない文字の選択は、フォーカスを受けられる要素の外ならすぐ戻し、フォーカスは別の行に残る`, () => {
+    const { field, node, offset } = splitRows(via, b => [b.querySelector(".plain")!.firstChild!, 2]);
+    assert.equal(document.activeElement, field);
+    assert.equal(document.getSelection()!.anchorNode, node);
+    assert.equal(document.getSelection()!.anchorOffset, offset);
+  });
+
+  test(`${via}:フォーカスを受けられる要素(リンク)の中の文字の選択は、そこにフォーカスがなければ戻さない`, () => {
+    const { field, node } = splitRows(via, b => [b.querySelector("a")!.firstChild!, 2]);
+    assert.equal(document.activeElement, field);
+    assert.notEqual(document.getSelection()!.anchorNode, node);
   });
 }
