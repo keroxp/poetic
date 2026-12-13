@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { createRoot, html, css, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand } from "./index.ts";
+import { createRoot, html, css, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
 
 export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -208,3 +208,30 @@ export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } |
     </div>
   ),
 });
+
+export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): StanzaDefinition => {
+  const open = defineHandler<MouseEvent>(({ use }, event) => use(props).open(event.detail >= 2));
+  const key = defineHandler((_, event: KeyboardEvent) => event.isComposing);
+  const drag = defineHandler<DragEvent>((_, event) => event.dataTransfer?.getData("text/plain"));
+  const input = defineHandler<InputEvent>((_, event) => event.inputType);
+  const anyEvent = defineHandler((_, event) => event.preventDefault());
+  return {
+    view: html(
+      <div onDragOver={anyEvent} onDrop={drag} onKeyDown={key}>
+        <button onClick={open} onContextMenu={open.on({ prevent: true })} />
+        <svg onClick={open} />
+        <input onInput={input} />
+        {/* @ts-expect-error KeyboardEvent は click を受けられない */}
+        <button onClick={key} />
+        {/* @ts-expect-error .on を付けてもイベントの型は変わらない */}
+        <button onKeyDown={open.on({ bubble: true })} />
+        {/* @ts-expect-error SVG でもイベントの種類を照合する */}
+        <svg onClick={drag} />
+        {/* @ts-expect-error ハンドラは通常の属性に書けない */}
+        <p title={open} />
+        {/* @ts-expect-error 無名関数を直接 JSX に置かない */}
+        <button onClick={() => {}} />
+      </div>
+    ),
+  };
+};

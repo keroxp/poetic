@@ -1,6 +1,6 @@
 // connect の起動と、connect の use(ハンドル)の解決。
 
-import { HANDLE, type HandleInfo } from "../define.ts";
+import { HANDLE, type HandleInfo, type HandlerTools } from "../define.ts";
 import { initialValue } from "./initial.ts";
 import type { Instance } from "./context.ts";
 import { handleOf, islandOf, rawOf } from "./handle.ts";
@@ -15,6 +15,10 @@ import { handleCommand } from "./command.ts";
 import { subscribeTo } from "./state.ts";
 import type { StoreEntry } from "./context.ts";
 
+export function handlerTools(inst: Instance): HandlerTools {
+  return { signal: inst.signal, use: handle => useIn(inst, handle) };
+}
+
 /** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
 export function connectInstance(inst: Instance) {
   const { signal } = inst;
@@ -22,8 +26,7 @@ export function connectInstance(inst: Instance) {
   userCode(() => {
     for (const connect of inst.def.connects) {
       connect({
-        signal,
-        use: handle => useIn(inst, handle),
+        ...handlerTools(inst),
         unsafeElement: handle => rawOf(handle) as HTMLElement,
       });
     }

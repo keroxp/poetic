@@ -2,7 +2,7 @@
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
 import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, type INITIAL_ATTRS } from "./dom-names.ts";
-import { Binding, Island, Slot, type ActionRef, type Def, type FormValue, type InitialMarker, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
+import { Binding, Island, Slot, type ActionRef, type HandlerRef, type Def, type FormValue, type InitialMarker, type RefMarker, type StanzaComponent, type StanzaPlacementProps } from "./define.ts";
 
 export const Fragment = Symbol("poetic.fragment");
 
@@ -113,8 +113,10 @@ type PoeticProps<T extends string> = {
   children?: string extends T ? JSX.Element | InitialMarker : T extends "textarea" ? TextareaChildren : JSX.Element;
 };
 
-/** イベント:onClick、onKeyDown、onDblClick(dom-names.ts の EVENTS)。値は Actions のハンドル */
-type EventProps = { [K in keyof typeof EVENTS as `on${K}`]?: ActionRef<[]> };
+/** onX は引数なしの操作か、対応する DOM イベントを受け取れるハンドラ。 */
+type EventProps = {
+  [K in keyof typeof EVENTS as `on${K}`]?: ActionRef<[]> | HandlerRef<HTMLElementEventMap[(typeof EVENTS)[K]]>
+};
 
 /** HTML 要素 T に書ける属性の名前(dom-names.ts の許可の一覧) */
 type AttrName<T extends string> = (typeof GLOBAL_ATTRS)[number] | (T extends keyof typeof ELEMENT_ATTRS ? (typeof ELEMENT_ATTRS)[T][number] : never);
@@ -129,7 +131,7 @@ type HtmlAttributes<T extends string> = {
 
 /** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる) */
 type OtherAttributes = {
-  [name: string]: AttrValue | InitialMarker | ActionRef<[]> | RefMarker | JSX.Element;
+  [name: string]: AttrValue | InitialMarker | EventProps[keyof EventProps] | RefMarker | JSX.Element;
 } & EventProps & {
   /** onclick="…" のような小文字のイベント属性は書けない。onClick={actions.x} と書く */
   [event: `on${Lowercase<string>}`]: never;

@@ -4,7 +4,9 @@ import { app, instances } from "./context.ts";
 import { operation } from "./operation.ts";
 import { ownerElement } from "./ownership.ts";
 import { argValue } from "./values.ts";
-import { guard } from "./error.ts";
+import { guardEvent } from "./error.ts";
+import { handlerTools } from "./connect.ts";
+import { userCode } from "./watch.ts";
 
 /**
  * 委譲するイベントの種類。テンプレートや置く中身の data-on から集め、どの根にも同じ種類を付ける
@@ -26,7 +28,7 @@ interface Delivery {
   target: EventTarget | null;
   /** いちばん内側の宣言が配り終えた(bubble でない)。外側の根は配らない */
   done: boolean;
-  /** 宣言の .on({ prevent }) が止めた */
+  /** 宣言の .on({ prevent }) またはハンドラが止めた */
   ours: boolean;
   /** ランタイムの外(島の中のライブラリなど)が止めた */
   others: boolean;
@@ -121,19 +123,22 @@ function deliver(root: Element, type: string, event: Event, capture: boolean) {
     const spec = entry.slice(colon + 1);
     const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
     const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
-    if (flags.includes("prevent")) {
-      if (event.defaultPrevented && !state.ours) state.others = true;
-      event.preventDefault();
-      state.ours = true;
-    }
-    // 操作(アクションの関数、依存の関数、ストアのアクション)が投げても、ブラウザのイベントの配送には返さない
-    guard(inst.def.id, "event", () => {
+    const stopped = event.cancelBubble;
+    const prevented = event.defaultPrevented;
+    if (flags.includes("prevent")) event.preventDefault();
+    // ハンドラも操作も、宣言したスタンザの例外として知らせる。
+    guardEvent(inst.def.id, () => {
+      if (name.startsWith("$handler")) {
+        const handler = inst.def.handlers[Number(name.slice("$handler".length))]!;
+        return userCode(() => handler(handlerTools(inst), event));
+      }
       const action = operation(inst, name);
       if (arg) action(argValue(inst, el, arg));
       else action();
     });
+    if (!prevented && event.defaultPrevented) state.ours = true;
     // 既定では、いちばん内側の宣言だけが動く。.on({ bubble: true }) なら外側の宣言にも配る
-    if (!flags.includes("bubble")) { state.done = true; return; }
+    if ((!stopped && event.cancelBubble) || !flags.includes("bubble")) { state.done = true; return; }
   }
 }
 

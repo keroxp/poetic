@@ -137,11 +137,7 @@ export function parsePath(path: string): ParsedPath {
   return { source: rest.slice(0, dot), key: rest.slice(dot + 1), test };
 }
 
-/**
- * 操作への参照。via が "action" なら自分の defineState のアクション、"need" なら置き場所で受け取った props の関数、
- * "store" なら defineStore したストアのアクション(name は "番号.名前")。
- */
-/** 宣言したイベントの扱い(ActionRef.on)。どちらも既定は false */
+/** 宣言したイベントの扱い(.on)。どちらも既定は false */
 export interface EventOptions {
   /** 操作の前に event.preventDefault() する(<form onSubmit> の遷移、リンクの移動を止める) */
   prevent?: boolean;
@@ -149,6 +145,43 @@ export interface EventOptions {
   bubble?: boolean;
 }
 
+function checkOptions(owner: Def, name: string, previous: Readonly<EventOptions> | undefined, options: EventOptions) {
+  if (previous) throw new Error(`${owner.id}: 操作 ${name} にはもう .on でイベントの扱いを付けています`);
+  if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`${owner.id}: ${name}.on には { prevent, bubble } を渡します`);
+  for (const [key, value] of Object.entries(options)) {
+    if (key !== "prevent" && key !== "bubble") throw new TypeError(`${owner.id}: ${name}.on に書けるのは prevent と bubble です(${key} は書けません)`);
+    if (typeof value !== "boolean") throw new TypeError(`${owner.id}: ${name}.on の ${key} には真偽値を渡します`);
+  }
+  return Object.freeze({ ...options });
+}
+
+/** イベントを受けたスタンザの use と、スタンザが止まると中断される signal。 */
+export interface HandlerTools {
+  use: Use;
+  signal: AbortSignal;
+}
+type Handler<E extends Event> = (tools: HandlerTools, event: E) => unknown;
+
+/** JSX のイベント専用。引数の型はそのイベントを受け取れる方向で照合する。 */
+export class HandlerRef<E extends Event> {
+  declare private readonly accepts: (event: E) => void;
+  readonly owner: Def;
+  readonly target: string;
+  readonly options: Readonly<EventOptions> | undefined;
+  constructor(owner: Def, target: string, options?: Readonly<EventOptions>) {
+    this.owner = owner;
+    this.target = target;
+    this.options = options;
+  }
+  on(options: EventOptions): HandlerRef<E> {
+    return new HandlerRef(this.owner, this.target, checkOptions(this.owner, this.target, this.options, options));
+  }
+}
+
+/**
+ * 操作への参照。via が "action" なら自分の defineState のアクション、"need" なら置き場所で受け取った props の関数、
+ * "store" なら defineStore したストアのアクション(name は "番号.名前")。
+ */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
@@ -165,13 +198,8 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
    * 扱いはイベントを宣言した要素で効く。子に props で渡すことはできない(子の側で .on する)
    */
   on(options: EventOptions): ActionRef<Args> {
-    if (this.options) throw new Error(`${this.owner.id}: 操作 ${this.name} にはもう .on でイベントの扱いを付けています`);
-    if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`${this.owner.id}: ${this.name}.on には { prevent, bubble } を渡します`);
-    for (const [key, value] of Object.entries(options)) {
-      if (key !== "prevent" && key !== "bubble") throw new TypeError(`${this.owner.id}: ${this.name}.on に書けるのは prevent と bubble です(${key} は書けません)`);
-      if (typeof value !== "boolean") throw new TypeError(`${this.owner.id}: ${this.name}.on の ${key} には真偽値を渡します`);
-    }
-    return new ActionRef(this.owner, this.name, this.arg, this.via, Object.freeze({ ...options }));
+    const checked = checkOptions(this.owner, this.name, this.options, options);
+    return new ActionRef(this.owner, this.name, this.arg, this.via, checked);
   }
   /**
    * 引数を 1 つ取る操作に、値を渡す。値はイベントのときに引く。
@@ -547,9 +575,7 @@ export interface Use {
   <L>(handle: Live<L>): L;
 }
 
-export interface ConnectTools {
-  use: Use;
-  signal: AbortSignal;
+export interface ConnectTools extends HandlerTools {
   /**
    * 取っ手から生の要素を取り出す出口。読むだけに使う(MutationObserver で観察する、など)。
    * 書くと、開発中はランタイムが「描き直し以外で DOM が変わった」と知らせる
@@ -570,6 +596,8 @@ export interface ConnectTools {
 
 /** 定義関数の中で呼ぶ道具の型。`import { defineState, defineRef } from "poetic"` */
 export interface StanzaTools {
+  /** DOM イベントをその場で受け、use で発火時の props や状態を引く。 */
+  defineHandler<E extends Event = Event>(fn: Handler<E>): HandlerRef<E>;
   /**
    * 状態と、それを変えるアクションを組で宣言する。アクションは (state, ...args) => 新しい state の純粋な関数。
    * 状態を変えられるのはアクションだけ(use(state) は読むだけ)。
@@ -754,6 +782,8 @@ export interface Def {
   stores: Store<object, any>[];
   /** defineCommand した命令(番号は操作の名前 $cmd<番号>) */
   commands: CommandContract<any>[];
+  /** data-on の $handler番号から引く。実体はイベントを受けたときに解決する。 */
+  handlers: Handler<Event>[];
 }
 
 /** 定義関数を、初めて使われるときに動かす(スタンザが自分自身を html に置けるように)。 */
@@ -858,6 +888,7 @@ export const defineInitial = ((source: never, fn: never) => toolsFor("defineInit
 export const defineName: StanzaTools["defineName"] = label => toolsFor("defineName").defineName(label);
 export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
 export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
+export const defineHandler: StanzaTools["defineHandler"] = fn => toolsFor("defineHandler").defineHandler(fn);
 export const defineCommand: StanzaTools["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
 
 /** defineName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
@@ -976,6 +1007,12 @@ function createTools(def: Def) {
     return { kind: "store", bind, actions, [HANDLE]: { kind: "store", owner: def, index } };
   }
 
+  function defineHandler<E extends Event>(fn: Handler<E>) {
+    if (typeof fn !== "function") throw new TypeError(`${def.id}: defineHandler には DOM イベントを受け取る関数を渡します`);
+    const index = def.handlers.push(fn as Handler<Event>) - 1;
+    return new HandlerRef<E>(def, `$handler${index}`);
+  }
+
   function defineCommand(command: CommandContract) {
     if (!(command instanceof CommandContract)) throw new TypeError(`${def.id}: defineCommand には createCommand(…) で作った契約を渡します`);
     if (def.commands.includes(command)) throw new Error(`${def.id}: 命令 ${command.name} を 2 回 defineCommand しています`);
@@ -983,7 +1020,7 @@ function createTools(def: Def) {
     return { kind: "command", send: new ActionRef(def, `$cmd${index}`), [HANDLE]: { kind: "command", owner: def, index } };
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand } as unknown as StanzaTools;
+  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand, defineHandler } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -1025,7 +1062,7 @@ export function defOf(value: unknown, run = true): Def {
   let def = definitions.get(value);
   if (!def) {
     const created: Def = {
-      id: "stanza", name: value.name, states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [],
+      id: "stanza", name: value.name, states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], handlers: [],
     };
     definitions.set(value, created);
     pending.set(created, () => {

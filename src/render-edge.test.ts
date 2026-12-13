@@ -128,7 +128,7 @@ test("style 属性は、要素にも島にも書けない", () => {
   assert.throws(() => place(plain(jsx("p", { style: 1 }))), /style 属性は書けません/);
 });
 
-test("イベント属性:Actions のハンドル以外、別のスタンザの操作は描画エラー", () => {
+test("イベント属性:文字列・生の関数・null、別のスタンザの操作は描画エラー", () => {
   assert.throws(() => place(plain(jsx("button", { onClick: "alert(1)" }))), /onClick には Actions のハンドル/);
   assert.throws(() => place(plain(jsx("button", { onClick: () => {} }))), /onClick には Actions のハンドル/);
   assert.throws(() => place(plain(jsx("button", { onClick: null }))), /onClick には Actions のハンドル/);
@@ -931,7 +931,7 @@ test("jsx:Island は子を書けず、div の島になる。present は真偽値
 
 // ---------------------------------------------------------------- 仕様と実装の食い違いの疑い
 
-test("小文字の onclick のようなイベント属性は書けない(イベントは Actions のハンドルだけ)", () => {
+test("小文字の onclick のようなイベント属性は書けない(イベントは宣言したハンドルだけ)", () => {
   assert.throws(() => place(plain(jsx("button", { onclick: "alert(1)" }))), /./);
 });
 

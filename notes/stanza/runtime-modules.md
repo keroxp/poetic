@@ -22,7 +22,7 @@
 | | `values.ts` | 場所から値を引く。派生は 1 回の描き直しで 1 回 |
 | | `initial.ts` | `defineInitial` の初期値を、要素を置いたときに 1 回だけフォームの欄に入れる(W18) |
 | 境界 | `ownership.ts` | 持ち主の判定、mount の置き先の検査 |
-| | `events.ts` | `data-on` の委譲(mount の置き場所に付ける)と、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
+| | `events.ts` | `data-on` の委譲(mount の置き場所に付ける)、`defineHandler` への DOM イベントの配達、イベントの扱い(`.on` の prevent・bubble、島の中で処理済みのイベント) |
 | | `install.ts` | テンプレートと CSS の差し込み |
 | | `channel-write.ts` | チャネルを `<html>` に書く・外す |
 | 書き手の口 | `connect.ts` | connect の起動と `use(ハンドル)` |

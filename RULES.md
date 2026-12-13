@@ -11,7 +11,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 1. **JS は DOM の構造を作らない。**構造はすべて `view` に書き、ランタイムが定義ごとに 1 回だけテンプレートにする。`createElement`、`innerHTML`、`append` で要素を作ってはいけない。
 2. **表示は状態だけで決まる。**状態はスタンザの中(`defineState`)にあり、DOM は書き込むだけの写しである。DOM から状態を読み戻さない。
 3. **見た目は CSS が決める。**JS は `style` を直接書かない。状態はチャネル(data-* と CSS 変数)を通して CSS に渡す。
-4. **DOM を書くのはランタイムだけ。**属性・テキスト・構造・スタイルは、状態からランタイムが描く。`connect` が要素に対してしてよいのは、聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、`<dialog>` の開閉、ポインタの捕捉)を動かすことだけ。`use(refs)` が生の要素ではなく取っ手を返すのはこのため(8 章)。開発中は、描き直し以外の DOM の変化をランタイムが見つけて知らせる。
+4. **DOM を書くのはランタイムだけ。**属性・テキスト・構造・スタイルは、状態からランタイムが描く。`connect` と `defineHandler` の関数が要素に対してしてよいのは、聞く(イベント)・測る(位置や大きさを読む)・ブラウザが持つ状態(フォーカス、選択、フォームの値、`<dialog>` の開閉、ポインタの捕捉)を動かすことだけ。`use(refs)` が生の要素ではなく取っ手を返すのはこのため(8 章)。開発中は、描き直し以外の DOM の変化をランタイムが見つけて知らせる。
 
 ---
 
@@ -62,12 +62,12 @@ export const ThemeSwitch = (props: Props<{
 };
 ```
 
-- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかは定義関数の引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(受け取らない定義になる)。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ほかの欄を返すと例外になる。文書のチャネルの書き込み元は `createRoot({ channels })` で指定する。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
 - スタンザの ID は、`createRoot` と `mount` で出会った順にランタイムが振る。ID を自分で書かない。ID を localStorage のキーなどに使わない。
-- **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `view` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言だけを行い、DOM には触らない。インスタンスごとの処理は `connect` の中に書く。
+- **定義関数は、初めて使われるときに 1 回だけ動く**(モジュールを読み終えた後。そのため `view` の中で、後ろで定義したスタンザや自分自身を置ける)。React の関数コンポーネントのように描画のたびに動くのではない。定義関数の中では宣言だけを行い、DOM には触らない。インスタンスごとの初期化は `connect` に書く。DOM イベントを受ける関数は `defineHandler` で宣言できる。
 - 定義関数は同期関数にし、道具は定義関数の中で return する前に呼ぶ。定義関数の外(モジュールの最上位、`connect` の中、return した後)で呼ぶと例外。道具は、いま動いている定義関数に宣言する(React のフックと同じく、呼び出しの文脈で持ち主が決まる)。そのため、定義関数の中で別の定義が動いている間(`defOf` など)に、その定義の中で作った関数を呼ぶと、例外にならずに外側の定義に宣言される。道具は定義関数の本体で直接呼ぶ。
 
 ---
@@ -76,8 +76,8 @@ export const ThemeSwitch = (props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`。`defineName` 以外は後から参照する値(ハンドル)を宣言し、`connect` の中で `use(xx)` すると実体になる(`defineName` は名前の文字列を返す)。
-  - **`define*` は、定義に欄を 1 つ設けて、その名前(ハンドル)を返す。**値ではない。定義ごとに 1 回だけ動き(インスタンスごとではない)、値はインスタンスごとに `connect` の中の `use(x)` で引く。定義して(define)、使う(use)。`defineStore` はストアを作るのではなく(作るのは `createStore`)、提供されたストアを読む欄を定義する。
+- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineHandler`。`defineName` は名前の文字列を返す。`defineHandler` は JSX のイベント専用のハンドルを返す。
+  - **`define*` は、定義に欄を 1 つ設けて、その名前(ハンドル)を返す。**値ではない。定義ごとに 1 回だけ動き(インスタンスごとではない)、値はインスタンスごとに `connect` やイベントハンドラの `use(x)` で引く。定義して(define)、使う(use)。`defineStore` はストアを作るのではなく(作るのは `createStore`)、提供されたストアを読む欄を定義する。
   - **`create*` との違い。**`create*`(`createStore`、`createChannel`、`createRoot`)は呼んだ時点で値を作る。`define*` は定義に欄を設けるだけ。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。定義関数の外(`connect` の中など)で呼ぶと例外になる。
   - 道具を組み合わせた自分の関数を作ってよい(定義関数の中から同期的に呼ぶ)。名前は道具と同じく `define*` にする(`defineDraft()`)。
@@ -97,6 +97,7 @@ export const ThemeSwitch = (props: Props<{
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 | `defineInitial` | `const title = defineInitial(props, p => p.title)` | フォームの欄の初期値を宣言する。`<input value={title} />`、`checked={…}`、`<option selected={…}>`、`<textarea>{title}</textarea>` にそのまま書く。要素を置いたときに 1 回だけ入れ、後は追わない(8 章「フォームの値」)。元は状態・props・ストアか、`defineEach` の一覧(行ごとの初期値。その `rows.map(…)` の中にだけ書ける) |
 | `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onClick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
+| `defineHandler` | `const open = defineHandler<MouseEvent>(({ use }, event) => …)` | DOM イベントを受け取る。宣言したスタンザの `onClick={open}` などに書く(5 章) |
 | `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
 返す欄:
@@ -111,7 +112,7 @@ export const ThemeSwitch = (props: Props<{
 - **単数か複数か**:アクションは 1 つの状態に対する遷移の集まりなので、まとめて宣言する。ref は要素ごとに型が違うので、1 つずつ宣言する。
 - **モデルのファイルは、遷移を `actions` としてまとめて export する**(`export const actions = { toggle, resize, … }`)。スタンザは `defineState(model.initial, model.actions)` と書く。モデルを作るほどでない小さいスタンザは、その場で遷移を書く(`defineState({ recording: false }, { start: () => ({ recording: true }) })`)。
 
-書く順序:ハンドル(`defineStore` → `defineCommand` → `defineState` → `defineTask` → `defineDerived` → `defineInitial` → `defineRef` → `defineEach` → `defineName`)→ `return { view, style, connect }`。
+書く順序:ハンドル(`defineStore` → `defineCommand` → `defineState` → `defineTask` → `defineDerived` → `defineInitial` → `defineRef` → `defineEach` → `defineName` → `defineHandler`)→ `return { view, style, connect }`。
 
 ### 4.3 非同期の操作:`defineTask`
 
@@ -157,7 +158,7 @@ view: html(
 | `bold`(`defineCommand`) | `bold.send`、`bold.send.with(…)`(`onClick` などに書く) | `send(arg)`、`handle(fn, { signal })` |
 | `props` | `props.bind.title`(値の束縛)、`props.select`(受け取った操作) | 親から渡された値 |
 
-`use` は `connect` の引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
+`use` は `connect` と `defineHandler` のコールバックの第 1 引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
 
 ---
 
@@ -175,8 +176,29 @@ view: html(
 - `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
-- **イベント**:`onClick={actions.toggle}` のように、`defineState` で宣言したアクションだけを書ける。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。それ以外(入力の値、現在時刻、乱数)は `connect` から呼ぶ。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
-- **イベントの扱いは、定義関数の中で `.on(…)` で変種を作って書く。**操作はイベントを受け取らないので、止める・泡立たせるは宣言で決める。
+- **イベント**:`onClick={actions.toggle}` のように引数なしの操作、または `defineHandler` で宣言したハンドラを書く。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。入力の値、現在時刻、乱数などは `defineHandler` や `connect` の中で読み、操作に渡す。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **DOM イベントの情報が要るときは `defineHandler` を使う。** 行のスタンザでクリック回数を読み、親にその行の ID と固定するかどうかを渡す例。
+
+```tsx
+import { defineHandler, html, type Props, type StanzaDefinition } from "poetic";
+
+export const NoteRow = (props: Props<{
+  note: { id: string; title: string };
+  open(id: string, pinned: boolean): void;
+}>): StanzaDefinition => {
+  const open = defineHandler<MouseEvent>(({ use }, event) => {
+    const p = use(props);
+    p.open(p.note.id, event.detail >= 2);
+  });
+  return { view: html(<button onClick={open}>{props.bind.note.bind.title}</button>) };
+};
+```
+
+  - 関数はイベントの配達時に呼ばれる。`use` はそのインスタンスの現在の props、状態、ストア、取っ手を引く。`signal` はスタンザが止まると中断される。定義関数の変数は全インスタンスで共有されるため、行ごとの状態は `defineState` などに置く。
+  - `onKeyDown` なら `KeyboardEvent`、`onDrop` なら `DragEvent` を指定できる。型を省略すると既定は `Event`。JSX は対応する DOM イベントを受け取れるか検査する。[サイドバーの例](examples/sidebar/sidebar.tsx)では左右キーだけ `preventDefault()` して幅を変える。
+  - 第 2 引数は元の DOM イベント。`currentTarget` は委譲先のマウント要素。宣言した要素は `use(ref)`、一覧のキーは `use(rows).keyOf(event)` で引ける。`preventDefault()` と `stopPropagation()` は `await` より前に呼ぶ。`stopPropagation()` は外側の宣言への配達も止める。委譲先に届く前に実行済みのリスナーには効かない。
+  - ハンドラは自分の JSX のイベントにだけ書く。関数を JSX に直接書いたり、ハンドラを子に渡したり、`.with(…)` や `use(open)` で呼んだりはできない。単純な通知には `props.toggle` や `actions.select.with(row.bind.id)`、別のスタンザへの命令には `defineCommand`、文書全体の購読や後片付けには `connect` を使う。
+- **イベントの扱いを固定するには、操作かハンドラに `.on(…)` を付ける。**
 
 ```tsx
 const [state, actions] = defineState(…);
@@ -188,7 +210,7 @@ view: html(<div>
 </div>)
 ```
 
-  - `prevent` と `bubble` だけを書ける(真偽値)。`.with(…)` と順を問わず組める。同じ操作に 2 回 `.on` は書けない。
+  - `prevent` と `bubble` だけを書ける(真偽値)。操作では `.with(…)` と順を問わず組める。同じ操作に 2 回 `.on` は書けない。
   - **同じ種類のイベントを入れ子で宣言したら、既定ではいちばん内側の宣言だけが動く**(行の `onClick` と、その中のボタンの `onClick` なら、ボタンを押すとボタンだけ)。内側に `bubble: true` を付けると、外側の宣言にも配る。DOM の泡立ちそのもの(`connect` で付けたリスナー)は止めない。
   - 扱いは宣言した要素で効く。`.on` を付けた操作は子の props に渡せない(描画エラー。子の側で `.on` する)。
 - **委譲は `mount` の置き場所に付く。**置き場所の外の祖先が `stopPropagation` しても、宣言したイベントは動く。Shadow DOM の中に `mount` しても動く。`connect` で要素に付けたリスナーは、委譲より先に動く。
@@ -217,7 +239,7 @@ view: html(<div>
   - 行の中にも `ref={rename}` を書ける。行ごとにあるので、`use(rename)` ではなく `use(rows).ref(key, rename)` で引く(`use(rename)` は例外になる)。
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
 - **要素ごとの数値(位置や大きさ)は `data-*` に束縛し、CSS の型付きの `attr()` で読む**:`data-x={row.bind.x}` と `left: calc(attr(data-x type(<number>), 0) * 100%)`。`style` は書けない。型付きの `attr()` は Chrome 133 以降のみ(他のブラウザは未確認)。
-- **状態の初期値に、現在時刻や乱数を使わない。**初期値は定義の時点で 1 回だけ評価され、テンプレートにも、すべてのインスタンスにも同じ値が入る。時刻や乱数は `connect` で決めて操作の引数に渡す。
+- **状態の初期値に、現在時刻や乱数を使わない。**初期値は定義の時点で 1 回だけ評価され、テンプレートにも、すべてのインスタンスにも同じ値が入る。時刻や乱数は `connect` や `defineHandler` で決めて操作の引数に渡す。
 - **スタンザの `view` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。
 - **派生した値**:状態から計算した値(条件、表示用の文字列)は `defineDerived` で宣言し、`view.bind.x` で束縛する。テキスト、属性、`.with(…)` の引数、条件に使える。`connect` で `textContent` を書かない。
 - **子のスタンザは `<Child />` と置くだけで動く。**同じスタンザを何か所に置いてもよい。子に渡す値と操作は `props` に書く。子要素は、子が `<Slot />` を持つときに渡せる(8 章)。
@@ -234,7 +256,7 @@ live.add(Date.now());
 lines.ref(id, main)?.focus();   // 新しい行はもうある
 ```
 
-- フォーカスの移動は `connect` で要素の `focus()` を呼ぶ。描画される要素が状態で決まる場合は、`subscribe` の中で描画後の要素を参照できる。
+- フォーカスの移動は `connect` や `defineHandler` で要素の `focus()` を呼ぶ。描画される要素が状態で決まる場合は、`subscribe` の中で描画後の要素を参照できる。
 - 描き直しの最中に状態が変わったら、終わってからもう一度描く。描き直しと `subscribe` の中で状態を変え続けると例外になる。
 - **どこから呼んでも同じ。**`view` に書いたイベントから動くコード(命令の受け手 `use(cmd).handle(fn)`、props で受け取った関数)も、`connect` のリスナーも、アクションを呼んだ次の行から DOM は最新。受け手の中でアクションを呼んでから `focus()` してよい。
 - 自動ではまとめない。1 つのイベントで操作が 2 つ以上動く(受け手がアクションを 2 つ呼ぶ、命令の受け手が複数ある、`.on({ bubble: true })`)と、その間の状態も 1 回ずつ描く。途中の状態を描きたくない(派生が途中の状態を想定していない)ときは、`batch(fn)` で包む。
@@ -645,7 +667,7 @@ createRoot({ onError: (error, { stanza, phase }) => report(error, { stanza, phas
 - **閉じ込める所(`phase`)。**
   - `render`:状態・ストア・props・外の値が変わったあとの描き直し(派生や一覧の関数、重複したキーなど)。そのスタンザの描き直しは例外の所で止まり、DOM は描きかけのまま残る。状態は進んでいる。止まった束縛は、次に描き直すときにやり直す。同じストアを読むほかのスタンザと、状態の `subscribe` の関数には、そのまま知らせる。
   - `subscribe`:`subscribe` の関数。投げても残りの関数は呼ばれる。`use(store).subscribe` の関数の例外は、読んだスタンザのものとして知らせる。
-  - `event`:宣言したイベント(`onClick` など)の操作。アクションの関数が投げたら、状態は変わらない。
+  - `event`:宣言したイベント(`onClick` など)の操作と、`defineHandler` の関数が投げた例外や返した Promise の拒否。途中でルートが交代しても、イベントを受けた時点のルートの `onError` に知らせる。アクションの関数が投げたら、状態は変わらない。
   - `channel`:ルートのチャネルを更新する関数。
   - `start`:一覧の行、条件(`present`)、差し込み口の中身として後から置いたスタンザの起動(`connect` を含む)。その子の要素は置いたまま動かさず、親の描き直しでは起動し直さない。行や条件が外して置き直すと、起動し直す。
   - `command`:命令(`defineCommand`)を受けた関数。投げても残りの受け手は呼ばれる。受けたスタンザの例外として知らせる。

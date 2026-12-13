@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineRef } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineHandler, defineRef } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {
@@ -13,6 +13,11 @@ interface SidebarProps {
 export const Sidebar = (props: Props<SidebarProps>): StanzaDefinition => {
   const sidebar = defineRef("aside");
   const resizer = defineRef("div");
+  const nudge = defineHandler<KeyboardEvent>(({ use }, event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    use(props).nudge(event.key === "ArrowLeft" ? -16 : 16);
+  });
 
   return {
     view: html(
@@ -32,6 +37,7 @@ export const Sidebar = (props: Props<SidebarProps>): StanzaDefinition => {
           tabindex={0}
           title="ドラッグで幅を変更(ダブルクリックで元に戻す、←→キーでも変更)"
           ref={resizer}
+          onKeyDown={nudge}
           onDblClick={props.resetWidth}
         />
       </aside>
@@ -70,14 +76,6 @@ export const Sidebar = (props: Props<SidebarProps>): StanzaDefinition => {
       handle.addEventListener("pointerup", finishResize, { signal });
       handle.addEventListener("pointercancel", finishResize, { signal });
       handle.addEventListener("lostpointercapture", finishResize, { signal });
-
-      handle.addEventListener("keydown", event => {
-        const step = ({ ArrowLeft: -16, ArrowRight: 16 } as Record<string, number>)[event.key];
-        if (!step) return;
-        event.preventDefault();
-        live.nudge(step);
-      }, { signal });
-
     },
   };
 };

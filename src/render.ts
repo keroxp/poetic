@@ -1,7 +1,7 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
 import { eventName, isInitialAttr, REACT_NAMES } from "./dom-names.ts";
-import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
+import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, HandlerRef, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText } from "./attr.ts";
 
@@ -488,12 +488,13 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
     if (/^on[A-Z]/.test(name)) {
       const type = eventName(name.slice(2));
       if (!type) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名を語の切れ目で大文字にします(onClick、onKeyDown、onDblClick)`);
-      if (!(value instanceof ActionRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルを渡します`);
+      if (!(value instanceof ActionRef || value instanceof HandlerRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルか defineHandler の戻り値を渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
-      if (value.arg) for (const b of argBindings(value.arg)) valueOf(b, owner, row);   // 束縛を使える場所かを確かめる
+      const arg = value instanceof ActionRef ? value.arg : undefined;
+      if (arg) for (const b of argBindings(arg)) valueOf(b, owner, row);
       // 扱いは種類の後ろに ! で付ける(click!prevent!bubble:save)
       const flags = (value.options?.prevent ? "!prevent" : "") + (value.options?.bubble ? "!bubble" : "");
-      events.push(`${type}${flags}:${value.target}${value.arg ? `=${argPath(value.arg)}` : ""}`);
+      events.push(`${type}${flags}:${value.target}${arg ? `=${argPath(arg)}` : ""}`);
       continue;
     }
     if (value instanceof InitialMarker) {
