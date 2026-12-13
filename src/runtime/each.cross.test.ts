@@ -220,7 +220,7 @@ const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: [
         jsx("div", { class: "editor", contenteditable: "true", children: [
           jsx("p", { children: row.bind.id }),
-          jsx("span", { contenteditable: "false", children: jsx("input", { class: "widget" }) }),
+          jsx("span", { contenteditable: "false", children: [jsx("input", { class: "widget" }), jsx("div", { class: "nested", contenteditable: "true" })] }),
         ] }),
         jsx("span", { class: "plain", children: "plain" }),
         jsx("input", { class: "field" }),
@@ -256,7 +256,7 @@ const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [
   };
   moveTo(["b", "a"]);
   assert.equal(place.querySelector("li"), b, "選択のある行が動いていない");
-  return { a: a!, b: b!, field, node, offset, moveTo, editor: b!.querySelector(".editor") as HTMLElement, widget: b!.querySelector("input.widget") as HTMLInputElement };
+  return { a: a!, b: b!, field, node, offset, moveTo, editor: b!.querySelector(".editor") as HTMLElement, widget: b!.querySelector("input.widget") as HTMLInputElement, nested: b!.querySelector(".nested") as HTMLElement };
 };
 
 const paragraphText = (b: Element): [Node, number] => [b.querySelector("p")!.firstChild!, 1];
@@ -299,6 +299,16 @@ for (const via of ["moveBefore", "insertBefore"] as const) {
     widget.focus();
     assert.equal(document.activeElement, widget);
     assert.notEqual(document.getSelection()!.anchorNode, node, "部品のフォーカスで選択を戻した(戻すとフォーカスが編集領域へ移る)");
+    editor.focus();
+    assert.equal(document.getSelection()!.anchorNode, node);
+    assert.equal(document.getSelection()!.anchorOffset, offset);
+  });
+
+  test(`${via}:編集領域の中の、編集できない部品の中にある入れ子の編集領域がフォーカスを受けても、外側の選択には戻さない`, () => {
+    const { editor, nested, node, offset } = splitRows(via, paragraphText);
+    nested.focus();
+    assert.equal(document.activeElement, nested);
+    assert.notEqual(document.getSelection()!.anchorNode, node, "入れ子の編集領域のフォーカスで外側の選択を戻した");
     editor.focus();
     assert.equal(document.getSelection()!.anchorNode, node);
     assert.equal(document.getSelection()!.anchorOffset, offset);

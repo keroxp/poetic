@@ -251,9 +251,9 @@ function moveRow(container: Element, el: Element, before: Node | null) {
   const now = doc.activeElement;
   const host = editingHost(range[0], el);
   if (host) {
-    // 編集中(フォーカスが編集領域の編集できる部分にある)ならすぐ戻す。編集領域の中でも、編集できない部品(ウィジェットの input など)に
-    // フォーカスがあれば、戻すとフォーカスが編集領域へ移るので、外にある場合と同じく後で戻す
-    if (now instanceof HTMLElement && now !== doc.body && host.contains(now) && now.isContentEditable) restoreSelection(selection, range);
+    // 編集中(フォーカスが編集領域そのものの編集できる部分にある)ならすぐ戻す。編集領域の中でも、編集できない部品(ウィジェットの input)や、
+    // その中の入れ子の編集領域にフォーカスがあれば、戻すとフォーカスが外側の編集領域へ移るので、外にある場合と同じく後で戻す
+    if (now && host.contains(now) && editingHost(now, host) === host) restoreSelection(selection, range);
     else restoreOnFocus(host, selection, range);
     return;
   }
@@ -272,12 +272,12 @@ function restoreSelection(selection: Selection, range: SelectionPoints) {
   try { selection.setBaseAndExtent(...range); } catch { /* 選択の場所が動かした後に無効になった */ }
 }
 
-/** node を含む、いちばん外側の編集領域(行 row の中に限る)。なければ null。 */
+/** node(文字なら親の要素)から途切れずに編集できる祖先のうち、いちばん外側のもの(row の中に限る。row 自身を含む)。node が編集できなければ null。 */
 function editingHost(node: Node, row: Element): HTMLElement | null {
   let host: HTMLElement | null = null;
   for (let e = node instanceof Element ? node : node.parentElement; e && row.contains(e); e = e.parentElement) {
-    if (e instanceof HTMLElement && e.isContentEditable) host = e;
-    else if (host) break;
+    if (!(e instanceof HTMLElement && e.isContentEditable)) break;   // 編集できない要素で途切れたら、その外の編集領域には属さない
+    host = e;
   }
   return host;
 }
@@ -311,9 +311,10 @@ function restoreOnFocus(host: HTMLElement, selection: Selection, range: Selectio
   pendingSelections.set(host, cancel);
   observer.observe(host, { childList: true, characterData: true, subtree: true });
   host.addEventListener("focusin", event => {
-    // 編集領域の中の、編集できない部品(contenteditable=false のウィジェットの input など)が受けたフォーカスでは戻さない。
+    // 編集領域の中の、編集できない部品(contenteditable=false のウィジェットの input など)や、その中の入れ子の編集領域が受けた
+    // フォーカスでは戻さない。
     // 戻すとそのフォーカスを編集領域へ奪う。登録は残し、編集できる部分が受けたときに戻す
-    if (!(event.target instanceof HTMLElement && event.target.isContentEditable)) return;
+    if (!(event.target instanceof Node && editingHost(event.target, host) === host)) return;
     if (observer.takeRecords().length > 0) { cancel(); return; }
     cancel();
     const moved = selection.anchorNode !== null && host.contains(selection.anchorNode)
