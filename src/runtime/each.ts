@@ -310,7 +310,7 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
         // 行のスタンザの中は子のもの(子要素は渡せないので、置いた側の束縛はない)。単位だけ作る
         if (rowStanza === null) registerRow(inst, el, { site, key, row: el });
         else ensureUnit(inst, el);
-      } else if (!stable.has(i) && cursor.nextElementSibling !== el) {
+      } else if (stable !== "all" && !stable.has(i) && cursor.nextElementSibling !== el) {
         // 動かさない行との間に残っている行は、どれも後で自分の位置へ動く
         moveRow(container, el, cursor.nextSibling);
       }
@@ -336,12 +336,22 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
 }
 
 /**
- * 動かさない行を、新しい並び keys の添字で返す。テンプレートより後ろにある既存の行の、いまの DOM の順を
+ * 動かさない行を、新しい並び keys の添字で返す(どれも動かさないなら "all")。テンプレートより後ろにある既存の行の、いまの DOM の順を
  * 新しい並びに当てはめ、その最長増加部分列を選ぶ。フォーカスか選択を持つ行があれば、その行を含む列にする。
  */
-function stableRows(template: Element, container: Element, existing: Map<string, Element>, keys: readonly string[]): Set<number> {
+function stableRows(template: Element, container: Element, existing: Map<string, Element>, keys: readonly string[]): Set<number> | "all" {
   const stable = new Set<number>();
   if (existing.size === 0) return stable;
+  // よくある場合:既存の行が、新しい並びと同じ順で、テンプレートのすぐ後ろから続いている(足す、外す、項目だけ変わる)。どれも動かさない
+  let node = template.nextElementSibling;
+  let inPlace = true;
+  for (const key of keys) {
+    const el = existing.get(key);
+    if (!el) continue;
+    if (el !== node) { inPlace = false; break; }
+    node = node.nextElementSibling;
+  }
+  if (inPlace) return "all";
   // 既存の行の、いまの位置(テンプレートより前や、外にある行は位置なし。必ず動かす)
   const position = new Map<Element, number>();
   let at = 0;
