@@ -3,6 +3,7 @@
 import { type Source, applyTest, dig, parsePath } from "../define.ts";
 import type { Instance } from "./context.ts";
 import type { Rec } from "./table.ts";
+import { rowItem, rowsOf } from "./each.ts";
 
 export function shallowEqual(a: object, b: object): boolean {
   const ka = Object.keys(a), kb = Object.keys(b);
@@ -29,7 +30,7 @@ export function deriveAt(inst: Instance, index: number): object {
 /** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */
 export function valueAt(inst: Instance, el: Element, path: string, rec?: Rec): unknown {
   const parsed = rec?.parsed ?? parsePath(path);
-  const raw = rawValueAt(inst, el, parsed.source, parsed.key, path);
+  const raw = rawValueAt(inst, el, parsed.source, parsed.key, path, rec);
   if (parsed.test?.bind === undefined) return applyTest(parsed, raw);
   const other = parsePath(parsed.test.bind);
   if (rec?.eq) moveBucket(rec, raw);
@@ -57,7 +58,7 @@ export function argValue(inst: Instance, el: Element, text: string): unknown {
   return value;
 }
 
-export function rawValueAt(inst: Instance, el: Element, source: string, key: string | undefined, path: string): unknown {
+export function rawValueAt(inst: Instance, el: Element, source: string, key: string | undefined, path: string, rec?: Rec): unknown {
   if (source === "n" && key !== undefined) {
     const dot = key.indexOf(".");
     const value = inst.deps?.[dot < 0 ? key : key.slice(0, dot)];
@@ -66,8 +67,8 @@ export function rawValueAt(inst: Instance, el: Element, source: string, key: str
   if (source.startsWith("s")) return dig(inst.stores[Number(source.slice(1))]!.get(), key);
   if (source.startsWith("d")) return dig(deriveAt(inst, Number(source.slice(1))), key);
   if (source.startsWith("r")) {
-    const row = el.closest("[data-key]");
-    const item = row && inst.rows[Number(source.slice(1))]?.get(row.getAttribute("data-key")!);
+    const at = rec?.at;
+    const item = at && at.site.index === Number(source.slice(1)) ? rowsOf(inst, at.site)?.get(at.key) : rowItem(inst, el, Number(source.slice(1)));
     if (!item) throw new Error(`${inst.def.id}: 行の項目が見つかりません(${path})`);
     return dig(item, key);
   }

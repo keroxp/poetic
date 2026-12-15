@@ -1,16 +1,35 @@
 // data-bind の記録を DOM に書く(テキストと属性)。
 
 import { attrText } from "../attr.ts";
+import { applyTest, dig } from "../define.ts";
+import { rowsOf } from "./each.ts";
 import type { Instance } from "./context.ts";
 import { updateIfChanged } from "./deps.ts";
-import { type Rec, rememberRow } from "./table.ts";
+import { type Rec, UNWRITTEN, rememberRow } from "./table.ts";
 import { valueAt } from "./values.ts";
 
 /** bind の記録を当て直す:束縛の値を DOM に書く。 */
 function evalBind(inst: Instance, rec: Rec) {
-  const { el, name } = rec;
-  const value = valueAt(inst, el, rec.path, rec);
+  if (rec.group) { evalGroup(inst, rec); return; }
+  const value = valueAt(inst, rec.el, rec.path, rec);
   rememberRow(inst, rec);
+  write(rec.el, rec.name, value);
+}
+
+/** 行の記録を当て直す:行の項目から束縛を順に読み、前に書いた値と違うものだけを書く。 */
+function evalGroup(inst: Instance, rec: Rec) {
+  const at = rec.at!;
+  const item = rowsOf(inst, at.site)?.get(at.key);
+  if (!item) throw new Error(`${inst.def.id}: 行の項目が見つかりません(${rec.path})`);
+  for (const bind of rec.group!) {
+    const value = applyTest(bind.parsed, dig(item, bind.parsed.key));
+    if (bind.last !== UNWRITTEN && Object.is(value, bind.last)) continue;
+    write(bind.el, bind.name, value);
+    bind.last = value;
+  }
+}
+
+function write(el: Element, name: string, value: unknown) {
   if (name === "#text") {
     const text = value === undefined || value === null ? "" : String(value);
     if (el.textContent !== text) el.textContent = text;

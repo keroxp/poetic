@@ -63,6 +63,14 @@ function buildNode(node: OutNode, parentNamespace: string | null): Node {
 interface Row {
   index: number;
   item: object | null;
+  /** 行の中の一覧なら、外側の行 */
+  parent?: Row;
+}
+
+/** 行の連なりから、一覧 index の行を探す(内側の行から外側の行の束縛も読める)。 */
+function rowAt(row: Row | undefined, index: number): Row | undefined {
+  for (let r = row; r; r = r.parent) if (r.index === index) return r;
+  return undefined;
 }
 
 interface Context {
@@ -180,8 +188,9 @@ function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value
   }
   if (source.startsWith("s")) return null;   // ストアの値は実行時に決まる(最初の描画で書く)
   if (source.startsWith("r")) {
-    if (!row || row.index !== Number(source.slice(1))) throw new Error(`${owner.id}: 行の束縛(row.value / row.bind)は、その rows.map(…) の中でだけ使えます`);
-    return row.item ? { value: dig(row.item, key) } : null;
+    const at = rowAt(row, Number(source.slice(1)));
+    if (!at) throw new Error(`${owner.id}: 行の束縛(row.value / row.bind)は、その rows.map(…) の中でだけ使えます`);
+    return at.item ? { value: dig(at.item, key) } : null;
   }
   if (source.startsWith("d")) {
     const derive = owner.derives[Number(source.slice(1))]!;
@@ -206,10 +215,13 @@ function stanzaRoot(def: Def): ElementNode {
  * ブラウザでは、キー(data-key)で行を使い回し、新しい項目だけテンプレートを複製する。
  */
 function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefined): OutNode[] {
-  if (row) throw new Error(`${owner.id}: 同じスタンザの中で一覧を入れ子にはできません。行をスタンザにして、その中で一覧を作ります`);
   if (node.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの一覧です`);
   if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は置けません`);
   const each = owner.eaches[node.index]!;
+  // 行の中の一覧は、外側の行の中に描く。外の一覧(defineEach)は行の中に描けない(どの行にも同じ一覧が並び、行を引けない)
+  const outer = each.parent === undefined ? undefined : rowAt(row, each.parent);
+  if (each.parent !== undefined && !outer) throw new Error(`${owner.id}: row.each(…) の一覧は、その行の中に描きます`);
+  if (each.parent === undefined && row) throw new Error(`${owner.id}: defineEach の一覧は、別の一覧の行の中に描けません。行の中の一覧は row.each(…) で宣言します`);
   const roots = (Array.isArray(node.row) ? node.row : [node.row]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const root = roots[0] as ElementNode | PlaceNode | undefined;
   if (roots.length !== 1 || typeof root !== "object" || root === null || (root.kind !== "element" && root.kind !== "place")) {
@@ -224,8 +236,8 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
     stanzaTemplate(def!, ctx);
   }
   const renderRow = (item: object, key: string) => {
-    if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item }, key });
-    const needs = needsAttr(root, owner, def!, { index: node.index, item });
+    if (root.kind === "element") return renderElement(root, owner, ctx, { row: { index: node.index, item, parent: row }, key });
+    const needs = needsAttr(root, owner, def!, { index: node.index, item, parent: row });
     const extra = needs?.attrs ?? new Map<string, string>();
     return withNeeds(def!, needs?.values ?? null, () =>
       renderElement(stanzaRoot(def!), def!, ctx, { stanza: def!.id, key, extra }));
@@ -234,14 +246,14 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   let template: OutNode;
   if (root.kind === "element") {
     ctx.templating++;
-    template = elementNode("template", [["data-each", String(node.index)]], [renderElement(root, owner, ctx, { row: { index: node.index, item: null } })]);
+    template = elementNode("template", [["data-each", String(node.index)]], [renderElement(root, owner, ctx, { row: { index: node.index, item: null, parent: row } })]);
     ctx.templating--;
   } else {
-    const needs = needsAttr(root, owner, def!, { index: node.index, item: null })?.attrs.get("data-stanza-needs");
+    const needs = needsAttr(root, owner, def!, { index: node.index, item: null, parent: row })?.attrs.get("data-stanza-needs");
     template = elementNode("template", [["data-each", String(node.index)], ["data-row-stanza", def!.id], ...(needs ? [["data-stanza-needs", needs] as const] : [])]);
   }
   if (ctx.templating) return [template];
-  const source = sourceValue(owner, each.state);
+  const source = outer ? outer.item : sourceValue(owner, each.state);
   if (!source) return [template];   // 項目のない行のテンプレート
   const items = each.items(source);
   const keys = new Set<string>();
@@ -532,7 +544,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
 /** 初期値を書いてよい場所か:自分の defineInitial で、行ごとの初期値なら、その defineEach の rows.map(…) の中。 */
 function checkInitial(marker: InitialMarker, owner: Def, row: Row | undefined) {
   if (marker.owner !== owner) throw new Error(`${owner.id}: 別のスタンザ(${marker.owner.id})の defineInitial です`);
-  if (marker.row !== undefined && row?.index !== marker.row) {
+  if (marker.row !== undefined && !rowAt(row, marker.row)) {
     throw new Error(`${owner.id}: 行ごとの defineInitial(一覧の行の項目から計算する初期値)は、その defineEach の rows.map(…) の中でだけ書けます`);
   }
 }
