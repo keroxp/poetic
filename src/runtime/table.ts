@@ -4,8 +4,9 @@
 // 記録は、構造が変わるとき(行の複製・取り外し、条件で置く・外す)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
 
 import { type Def, type ParsedPath, parsePath } from "../define.ts";
-import type { Instance, NeedSpec } from "./context.ts";
-import { islandInside, ownerElement, placementOwner } from "./ownership.ts";
+import type { Instance } from "./context.ts";
+import { needsOf } from "./deps.ts";
+import { islandInside, ownedStanzas, ownerElement, placementOwner } from "./ownership.ts";
 import { rawValueAt } from "./values.ts";
 import { applyInitials } from "./initial.ts";
 import { type RowAt, findRow, rowsOf } from "./each.ts";
@@ -229,9 +230,7 @@ function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst,
 
 /** 子の根の data-stanza-needs にある、束縛(props)の場所。 */
 function childPaths(el: Element): string[] {
-  const text = el.getAttribute("data-stanza-needs");
-  if (text === null) return [];
-  return Object.values(JSON.parse(text) as Record<string, NeedSpec>).flatMap(need => need.bind !== undefined ? [need.bind] : []);
+  return needsOf(el)?.paths ?? [];
 }
 
 const TABLE_SELECTOR = "[data-bind],[data-init],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
@@ -327,6 +326,99 @@ function linkRow(inst: Instance, rec: Rec, at: RowAt) {
 
 /** 行の記録の束縛の、まだ書いていない印(last の初期値) */
 export const UNWRITTEN = NONE;
+
+// ---- 起動の段取り ----
+// スタンザの根も、起動するときはどれもテンプレートの複製なので、自分の束縛・条件・子のスタンザの位置は定義ごとに変わらない。
+// 最初の起動で registerSubtree と同じように探して書き留め、2 回目からは位置をたどる。差し込み口の中身(置いた側のもの)は
+// 置き場所ごとに違うが、自分のものではないので段取りに入らず、自分の要素の位置も変えない。
+// 念のため、たどった要素の印(data-bind、data-stanza、条件の場所)が書き留めたものと違えば、探す方に戻す。
+
+interface RootEntry {
+  steps: number[];
+  /** 子のスタンザの根(置いた側の単位にする)なら、その ID */
+  child: string | undefined;
+  /** data-bind の文字列(たどった先が同じ要素か確かめる) */
+  bindText: string | null;
+  binds: PlanBind[];
+  init: boolean;
+  when: string | undefined;
+  stanzaWhen: string | undefined;
+}
+const rootPlans = new WeakMap<Def, RootEntry[] | null>();
+
+/**
+ * 起動するスタンザの根の、束縛・条件・初期値・子の単位を表に足し、自分が置いた子のスタンザの根を返す。
+ * 段取りがあれば位置をたどり、なければ探して段取りを作る。段取りが合わなければ探す(registerSubtree と ownedStanzas)。
+ */
+export function registerRoot(inst: Instance): Element[] {
+  const root = inst.root;
+  let plan = rootPlans.get(inst.def);
+  if (plan === undefined) rootPlans.set(inst.def, plan = rootPlanOf(inst));
+  const els = plan && followPlan(root, plan);
+  if (!plan || !els) {
+    registerSubtree(inst, root);
+    return ownedStanzas(root);
+  }
+  const children: Element[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const entry = plan[i]!, el = els[i]!;
+    if (entry.child !== undefined) { ensureUnit(inst, el); children.push(el); continue; }
+    if (entry.when !== undefined) addRec(inst, newRec("when", el, "", entry.when), true);
+    if (entry.stanzaWhen !== undefined) addRec(inst, newRec("stanza-when", el, "", entry.stanzaWhen), true);
+    if (entry.init) applyInitials(inst, el);
+    for (const b of entry.binds) addRec(inst, newRec("bind", el, b.name, b.path), true);
+  }
+  return children;
+}
+
+/** 段取りの位置をたどる。印が合わなければ undefined */
+function followPlan(root: Element, plan: RootEntry[]): Element[] | undefined {
+  const els: Element[] = [];
+  for (const entry of plan) {
+    let el: Element | undefined = root;
+    for (const step of entry.steps) { el = el.children[step]; if (!el) return undefined; }
+    if (entry.child !== undefined ? el.getAttribute("data-stanza") !== entry.child
+      : el.getAttribute("data-bind") !== entry.bindText
+        || (entry.when !== undefined && el.getAttribute("data-when") !== entry.when)
+        || (entry.stanzaWhen !== undefined && el.getAttribute("data-stanza-when") !== entry.stanzaWhen)) return undefined;
+    els.push(el);
+  }
+  return els;
+}
+
+/** 起動したばかりの根(テンプレートの複製)を探して、段取りを作る。行や条件で置いた要素があれば null(複製のままではない) */
+function rootPlanOf(inst: Instance): RootEntry[] | null {
+  const root = inst.root;
+  const entries: RootEntry[] = [];
+  const all = [...(root.matches(TABLE_SELECTOR) ? [root] : []), ...root.querySelectorAll(TABLE_SELECTOR)];
+  for (const el of all) {
+    if (el !== root && (el.hasAttribute("data-key") || el.hasAttribute("data-when-shown"))) return null;
+    const steps: number[] = [];
+    for (let e = el; e !== root; e = e.parentElement!) steps.unshift(Array.prototype.indexOf.call(e.parentElement!.children, e));
+    if (el !== root && el.hasAttribute("data-stanza") && placementOwner(el) === root) {
+      entries.push({ steps, child: el.getAttribute("data-stanza")!, bindText: null, binds: [], init: false, when: undefined, stanzaWhen: undefined });
+      continue;
+    }
+    if (ownerElement(el) !== root || islandInside(root, el)) continue;
+    if (el.localName === "template") {
+      const when = el.getAttribute("data-when") ?? undefined, stanzaWhen = el.getAttribute("data-stanza-when") ?? undefined;
+      if (when !== undefined || stanzaWhen !== undefined) entries.push({ steps, child: undefined, bindText: el.getAttribute("data-bind"), binds: [], init: false, when, stanzaWhen });
+      continue;
+    }
+    const bindText = el.getAttribute("data-bind");
+    const binds: PlanBind[] = [];
+    for (const entry of bindText?.split(" ") ?? []) {
+      const separator = entry.indexOf(":");
+      if (separator < 0) continue;
+      const path = entry.slice(separator + 1);
+      const parsed = parsePath(path);
+      binds.push({ name: decodeURIComponent(entry.slice(0, separator)), path, parsed, other: parsed.test?.bind === undefined ? undefined : parsePath(parsed.test.bind) });
+    }
+    const init = el.hasAttribute("data-init");
+    if (binds.length || init) entries.push({ steps, child: undefined, bindText, binds, init, when: undefined, stanzaWhen: undefined });
+  }
+  return entries;
+}
 
 /** 行 row(DOM に置いたもの)を探して、段取りを作る。段取りにできなければ null。 */
 function planOf(inst: Instance, row: Element): PlanEntry[] | null {
