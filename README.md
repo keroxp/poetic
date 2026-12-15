@@ -15,7 +15,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 | [RULES.md](RULES.md) | スタンザを書く人のための規則 |
 | `src/` | ランタイム(`import … from "poetic"`)と JSX のランタイム(`poetic/jsx-runtime`) |
 | `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄、枠と中身、アニメーションの名前、非同期の操作、既存のコードに足す) |
-| `notes/` | 決まった設計 [notes/design.md](notes/design.md) と、開いた課題 [notes/todo.md](notes/todo.md) |
+| `notes/` | 決まった設計 [notes/design.md](notes/design.md) 、実害のあるバグと性能の問題 [notes/bugs.md](notes/bugs.md)、懸念と疑問 [notes/concerns.md](notes/concerns.md) |
 
 ## 使い方
 
