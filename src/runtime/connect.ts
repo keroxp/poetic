@@ -1,7 +1,7 @@
 // connect の起動と、connect の use(ハンドル)の解決。
 
 import { HANDLE, type HandleInfo, type HandlerTools } from "../define.ts";
-import { initialValue } from "./initial.ts";
+import { initialValue, rowInitialValue } from "./initial.ts";
 import type { Instance } from "./context.ts";
 import { handleOf, islandOf, rawOf } from "./handle.ts";
 import { observeLive, registerLiveObserver } from "./live.ts";
@@ -87,7 +87,7 @@ function useIn(inst: Instance, handle: unknown): never {
       const index = info.index;
       const row = inst.def.initials[index]!.row !== undefined;
       return Object.freeze(row
-        ? { get: (key: string) => (inst.rows[inst.def.initials[index]!.row!]?.has(key) ? initialValue(inst, index, key) : undefined) }
+        ? { get: (key: string | readonly string[]) => rowInitialValue(inst, index, key) }
         : { get: () => initialValue(inst, index) }) as never;
     }
     case "each": return rowsLive(inst, info.index) as never;

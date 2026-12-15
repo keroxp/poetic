@@ -4,27 +4,33 @@
 import type { FormValue } from "../define.ts";
 import type { Instance } from "./context.ts";
 import { sourceAt } from "./values.ts";
+import { type RowAt, itemByKey, rowItem, rowsOf } from "./each.ts";
 import { runtimeWrite } from "./watch.ts";
 
-/** 初期値を、いまの元から計算する。行ごとの初期値は、その行のいまの項目から。 */
-export function initialValue(inst: Instance, index: number, key?: string): FormValue {
+/** 初期値を、いまの元から計算する。行ごとの初期値は、要素 el のある行のいまの項目から(at はその行が分かっていれば)。 */
+export function initialValue(inst: Instance, index: number, el?: Element, at?: RowAt): FormValue {
   const initial = inst.def.initials[index]!;
   if (initial.row === undefined) return initial.fn(sourceAt(inst, initial.state!));
-  const item = key === undefined ? undefined : inst.rows[initial.row]?.get(key);
-  if (item === undefined) throw new Error(`${inst.def.id}: 行の項目が見つかりません(defineInitial、キー ${key})`);
+  const item = at?.site.index === initial.row ? rowsOf(inst, at.site)?.get(at.key) : el && rowItem(inst, el, initial.row);
+  if (item === undefined) throw new Error(`${inst.def.id}: 行の項目が見つかりません(defineInitial)`);
   return initial.fn(item);
 }
 
+/** use(init).get(key):キー(行の中の一覧は外側からのキーの列)の項目から計算した初期値。項目がなければ undefined */
+export function rowInitialValue(inst: Instance, index: number, key: string | readonly string[]): FormValue | undefined {
+  const initial = inst.def.initials[index]!;
+  const item = itemByKey(inst, initial.row!, key);
+  return item === undefined ? undefined : initial.fn(item);
+}
+
 /** data-init の初期値を入れる。registerSubtree が、要素を表に足すときに呼ぶ。 */
-export function applyInitials(inst: Instance, el: Element) {
+export function applyInitials(inst: Instance, el: Element, at?: RowAt) {
   const text = el.getAttribute("data-init");
   if (text === null) return;
   const entries = text.split(" ").map(entry => {
     const separator = entry.indexOf(":");
     const index = Number(entry.slice(separator + 1));
-    const row = inst.def.initials[index]?.row;
-    const key = row === undefined ? undefined : el.closest("[data-key]")?.getAttribute("data-key") ?? undefined;
-    return { name: entry.slice(0, separator), value: initialValue(inst, index, key) };
+    return { name: entry.slice(0, separator), value: initialValue(inst, index, el, at) };
   });
   runtimeWrite(() => { for (const { name, value } of entries) write(el, name, value); });
 }

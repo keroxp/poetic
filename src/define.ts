@@ -525,35 +525,46 @@ export interface InitialLive<T> {
   get(): T;
 }
 /** 一覧の行ごとの初期値。use(init).get(key) は、その行のいまの項目から計算した値 */
-export interface RowInitialLive<T> {
-  get(key: string): T | undefined;
+export interface RowInitialLive<T, K extends RowKey = string> {
+  get(key: K): T | undefined;
 }
 /** defineInitial の戻り値。`<input value={init} />` のように、フォームの値にそのまま書く */
 export type InitialHandle<T extends FormValue> = InitialMarker<T, false> & Live<InitialLive<T>>;
 /** 一覧の行ごとの defineInitial の戻り値。その defineEach の rows.map(…) の中にだけ書ける */
-export type RowInitialHandle<T extends FormValue> = InitialMarker<T, true> & Live<RowInitialLive<T>>;
+export type RowInitialHandle<T extends FormValue, K extends RowKey = string> = InitialMarker<T, true> & Live<RowInitialLive<T, K>>;
 
 /** 一覧の行。`row.value` は項目全体、`row.bind.x` は項目の欄への束縛。 */
-export interface RowHandle<I> {
+export interface RowHandle<I, K extends RowKey = string> {
   readonly value: Binding<I>;
   readonly bind: { readonly [K in keyof I]-?: Binding<I[K]> };
+  /**
+   * 行の中の一覧:`g.each(g => g.items, i => i.id).map(i => <li>…</li>)`。この行の map の中でだけ書ける。
+   * 内側の行からも、外側の行(g.bind.x)と状態を束縛できる。キーは外側の行の中で一意ならよい。
+   * connect では、外側から内側までのキーの列で行を引く(use(items).element(["g1", "i3"]))
+   */
+  each<J extends object>(items: (item: I) => readonly J[], key: (item: J) => string): EachHandle<J, InnerKey<K>>;
 }
+/** 行の中の一覧のキー:外側の行のキーの列に、内側のキーを足したもの */
+type InnerKey<K> = K extends readonly string[] ? readonly [...K, string] : readonly [string, string];
+
+/** 行のキー。外側の一覧は文字列、行の中の一覧は外側から内側までのキーの列 */
+export type RowKey = string | readonly string[];
 
 /** connect で一覧の行を引く。行の要素は data-key で、行の中の ref は ref(key, refs.x) で。 */
-export interface RowsLive {
+export interface RowsLive<K extends RowKey = string> {
   /** 行の根の要素 */
-  element(key: string): ElementHandle | undefined;
+  element(key: K): ElementHandle | undefined;
   /** 行の中の ref の要素 */
   /** 行の中の島:生の要素 */
-  ref(key: string, ref: IslandRef): IslandElement | undefined;
-  ref<T extends string>(key: string, ref: RefMarker<T>): HandleOf<ElementOf<T>> | undefined;
+  ref(key: K, ref: IslandRef): IslandElement | undefined;
+  ref<T extends string>(key: K, ref: RefMarker<T>): HandleOf<ElementOf<T>> | undefined;
   /** イベントが起きた行のキー。ref を渡すと、その ref の中で起きたときだけ */
-  keyOf(event: Event, ref?: RefMarker): string | undefined;
+  keyOf(event: Event, ref?: RefMarker): K | undefined;
 }
 
 /** 一覧の宣言。`rows.map(row => <li>…</li>)` で行のマークアップを書く。 */
-export type EachHandle<I> = Live<RowsLive> & {
-  map(row: (row: RowHandle<I>) => JSX.Element): JSX.Element;
+export type EachHandle<I, K extends RowKey = string> = Live<RowsLive<K>> & {
+  map(row: (row: RowHandle<I, K>) => JSX.Element): JSX.Element;
 };
 
 /**
@@ -624,7 +635,7 @@ export interface StanzaTools {
   /** ストアの値から初期値を計算する */
   defineInitial<S extends object, T extends FormValue>(store: StoreHandle<S, any>, fn: (state: S) => T): InitialHandle<T>;
   /** 一覧の行の項目から、行ごとの初期値を計算する。その defineEach の rows.map(…) の中にだけ書ける */
-  defineInitial<I extends object, T extends FormValue>(rows: EachHandle<I>, fn: (item: I) => T): RowInitialHandle<T>;
+  defineInitial<I extends object, T extends FormValue, K extends RowKey>(rows: EachHandle<I, K>, fn: (item: I) => T): RowInitialHandle<T, K>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が使い回される。 */
   defineEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** 置き場所で受け取った値から一覧を作る */
@@ -765,7 +776,8 @@ export interface Def {
   actions: { state: number; fns: Record<string, (state: any, ...args: any[]) => any> }[];
   refs: Record<string, string>;
   needs: boolean;
-  eaches: { state: Source; items: (state: any) => readonly object[]; key: (item: any) => string }[];
+  /** 一覧の宣言。parent があれば行の中の一覧で、items は外側の行の項目から作る(state は使わない) */
+  eaches: { state: Source; parent?: number; items: (state: any) => readonly object[]; key: (item: any) => string }[];
   derives: { state: Source; fn: (state: any) => object }[];
   /** defineInitial の宣言。row があれば一覧の行の項目から、なければ state から計算する */
   initials: { state: Source | undefined; row: number | undefined; fn: (input: any) => FormValue }[];
@@ -936,17 +948,30 @@ function createTools(def: Def) {
   }
 
   function defineEach(source: StateHandle<object>, items: (s: any) => readonly object[], key: (item: any) => string) {
-    const from = sourceOf(source, "defineEach");
-    const index = def.eaches.push({ state: from, items, key }) - 1;
+    if (typeof items !== "function" || typeof key !== "function") throw new TypeError(`${def.id}: defineEach には元と、項目の配列を返す関数と、キーを返す関数を渡します`);
+    return eachHandle(def.eaches.push({ state: sourceOf(source, "defineEach"), items, key }) - 1);
+  }
+
+  /** 一覧のハンドル。map の中でだけ、行の中の一覧(row.each)を宣言できる */
+  function eachHandle(index: number) {
     const value = new Binding<object>(def, `r${index}`);
     const bind = value.bind;
     let mapped = false;
+    let mapping = false;
+    const each = (inner: (item: any) => readonly object[], key: (item: any) => string) => {
+      if (!mapping) throw new Error(`${def.id}: row.each(…) は、その行の map(…) の中でだけ書けます`);
+      if (typeof inner !== "function" || typeof key !== "function") throw new TypeError(`${def.id}: row.each には、行の項目から配列を返す関数と、キーを返す関数を渡します(g.each(g => g.items, i => i.id))`);
+      const outer = def.eaches[index]!;
+      return eachHandle(def.eaches.push({ state: outer.state, parent: index, items: inner, key }) - 1);
+    };
     return {
       map(row: (row: RowHandle<object>) => unknown) {
         // 1 つの defineEach は 1 か所に描く。2 か所に描くと、行の要素(element / ref)がどちらの行か決まらない
         if (mapped) throw new Error(`${def.id}: 1 つの defineEach の map は 1 か所にだけ書きます。同じ一覧を 2 か所に描くときは defineEach を 2 つ宣言します`);
         mapped = true;
-        return { kind: "each", owner: def, index, row: row({ value, bind }) };
+        mapping = true;
+        try { return { kind: "each", owner: def, index, row: row({ value, bind, each } as never) }; }
+        finally { mapping = false; }
       },
       [HANDLE]: { kind: "each", owner: def, index },
     } as never;

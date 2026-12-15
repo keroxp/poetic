@@ -259,14 +259,40 @@ test("一覧:空の一覧は行のテンプレートだけ、項目があれば�
   assert.match(two, />乙<\/li>/);
 });
 
-test("一覧:同じスタンザの中で入れ子にできない。別のスタンザの一覧は置けない", () => {
+test("一覧:行の中の一覧は row.each で宣言する。defineEach の一覧は行の中に描けない。別のスタンザの一覧は置けない", () => {
   const nested = (): StanzaDefinition => {
     const [state] = defineState({ items: [{ id: "a" }], subs: [{ id: "x" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     const subs = defineEach(state, st => st.subs, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx("li", { children: jsx("ol", { children: subs.map(() => jsx("li", {})) }) })) })) };
   };
-  assert.throws(() => place(nested), /一覧を入れ子にはできません/);
+  assert.throws(() => place(nested), /defineEach の一覧は、別の一覧の行の中に描けません/);
+
+  // row.each は、その行の map の外では書けない。その行の外にも描けない
+  const outside = (): StanzaDefinition => {
+    const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }] }] }, {});
+    const rows = defineEach(state, st => st.items, i => i.id);
+    let saved: any;
+    const list = rows.map(g => { saved = g; return jsx("li", {}); });
+    saved.each((g: any) => g.subs, (i: any) => i.id);
+    return { view: html(jsx("ul", { children: list })) };
+  };
+  assert.throws(() => place(outside), /row\.each\(…\) は、その行の map\(…\) の中でだけ書けます/);
+  const escaped = (): StanzaDefinition => {
+    const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }] }] }, {});
+    const rows = defineEach(state, st => st.items, i => i.id);
+    let inner: any;
+    const list = rows.map(g => { inner = g.each(g => g.subs, i => i.id); return jsx("li", {}); });
+    return { view: html(jsx("div", { children: [jsx("ul", { children: list }), jsx("ol", { children: inner.map(() => jsx("li", {})) })] })) };
+  };
+  assert.throws(() => place(escaped), /row\.each\(…\) の一覧は、その行の中/);
+  // 外側の行の row.each を、さらに内側の一覧の行の中に描くと、外側の行 1 つに置き場所がいくつもできるので例外
+  const deeper = (): StanzaDefinition => {
+    const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }], tags: [{ id: "t" }] }] }, {});
+    const rows = defineEach(state, st => st.items, i => i.id);
+    return { view: html(jsx("ul", { children: rows.map(g => jsx("li", { children: jsx("ol", { children: g.each(g => g.subs, i => i.id).map(() => jsx("li", { children: jsx("p", { children: g.each(g => g.tags, t => t.id).map(() => jsx("b", {})) }) })) }) })) })) };
+  };
+  assert.throws(() => place(deeper), /さらに内側の一覧の行の外/);
 
   let foreign: any;
   defOf((): StanzaDefinition => {

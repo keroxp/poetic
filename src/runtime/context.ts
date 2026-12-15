@@ -19,8 +19,12 @@ export interface Instance {
   children: Map<Element, Instance>;
   /** 一覧ごとの、いまの項目(キー → 項目)。描画のたびに作り直す */
   rows: Map<string, object>[];
-  /** 一覧ごとの索引(テンプレート・コンテナ・キー → 行の要素)。querySelector で探さずに引く */
+  /** 外側の一覧ごとの索引(テンプレート・コンテナ・キー → 行の要素)。querySelector で探さずに引く */
   eachSites: (EachSite | undefined)[];
+  /** 行の要素の親 → 一覧の置き場所(行の中の一覧は、外側の行ごとに置き場所がある) */
+  sites: WeakMap<Element, EachSite>;
+  /** 置き場所に振る番号(行の記録の索引のキーに使う) */
+  siteSerial: number;
   /** 置かれていなかった一覧を探した時の table.version(構造が変わるまで探し直さない) */
   eachAbsent: number[];
   /** 一覧ごとの、前に作った項目の表の元(出どころ・項目の配列・キーの並び) */
@@ -49,6 +53,10 @@ export interface Instance {
 
 /** 一覧 1 つぶんの索引。テンプレートが DOM から外れたら(present で外された)作り直す。 */
 export interface EachSite {
+  /** インスタンスの中で一意の番号 */
+  id: number;
+  /** 一覧の番号(def.eaches) */
+  index: number;
   template: HTMLTemplateElement;
   container: Element;
   /** data-key → 行の要素。reconcile が行を足し引きするときに保つ */
@@ -57,6 +65,12 @@ export interface EachSite {
   applied: string[] | undefined;
   /** まだインスタンスを作っていない、スタンザの行 */
   unstarted: Element[];
+  /** 行の中の一覧の、キー → 項目(外側の一覧は inst.rows) */
+  rows: Map<string, object> | undefined;
+  /** 行の中の一覧の項目を作った元(外側の行の項目)と、作った項目の配列とキーの並び */
+  from: object | undefined;
+  items: readonly object[] | undefined;
+  keys: string[] | undefined;
 }
 
 export const instances = new WeakMap<Element, Instance>();

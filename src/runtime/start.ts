@@ -19,7 +19,7 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     def, root, deps, parent,
     signal: AbortSignal.any([parentSignal, own.signal]),
     mounted: false,
-    states: [], actions: [], children: new Map(), rows: [], eachSites: [], eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
+    states: [], actions: [], children: new Map(), rows: [], eachSites: [], sites: new WeakMap(), siteSerial: 0, eachAbsent: [], eachState: [], table: createTable(root), deriveRound: undefined, attached: new Map(),
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stores: def.stores,

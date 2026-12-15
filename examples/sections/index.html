@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>セクション付きの一覧 — Poetic</title>
+  <link rel="stylesheet" href="/examples/shared.css">
+  <style>
+    main { max-width: 720px; padding: 12px 16px; }
+    .log { margin-top: 12px; color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="sample-header">
+    <h1>セクション付きの一覧:一覧の入れ子</h1>
+    <p>1 つのスタンザの中で、セクション → 作業 → タグの 3 段に一覧を入れ子にする。<a href="/index.html">一覧へ</a></p>
+  </header>
+  <main>
+    <div id="board"></div>
+    <p class="log">
+      操作: 見出しで開閉、追加で作業を足す、✓ で済み、→ で次のセクションへ送る。作業を選んで ↑↓ で移動、Alt+↑↓ でセクションの中で並べ替え。<br>
+      並べ替えでは同じ要素が動くのでフォーカスが残ります。別のセクションへ送った作業は、送った先で作り直されます(内側のキーは外側の行の中でだけ一意)。
+    </p>
+  </main>
+  <script type="module">
+    import { createRoot } from "poetic";
+    import { SectionList } from "./section-list.tsx";
+    createRoot().mount(SectionList, document.querySelector("#board"));
+  </script>
+</body>
+</html>

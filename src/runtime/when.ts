@@ -2,7 +2,7 @@
 
 import { parsePath } from "../define.ts";
 import { type Instance, instances } from "./context.ts";
-import { stopInside } from "./each.ts";
+import { findRow, rowsOf, stopInside } from "./each.ts";
 import { placementOwner } from "./ownership.ts";
 import { type Rec, dropUnit, ensureUnit, registerSubtree, trackChild } from "./table.ts";
 import { valueAt } from "./values.ts";
@@ -67,8 +67,8 @@ function evalWhen(inst: Instance, rec: Rec) {
 function inGoneRow(inst: Instance, el: Element, path: string): boolean {
   const source = parsePath(path).source;
   if (!source.startsWith("r")) return false;
-  const key = el.closest("[data-key]")?.getAttribute("data-key");
-  return key != null && !inst.rows[Number(source.slice(1))]?.has(key);
+  const at = findRow(inst, el, Number(source.slice(1)));
+  return at !== undefined && !rowsOf(inst, at.site)?.has(at.key);
 }
 
 /**

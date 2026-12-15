@@ -3,11 +3,12 @@
 // 記録は、場所(出どころと欄)から引ける索引に載る。状態が変わったら、変わった欄の記録だけを当て直す。
 // 記録は、構造が変わるとき(行の複製・取り外し、条件で置く・外す)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
 
-import { type ParsedPath, parsePath } from "../define.ts";
+import { type Def, type ParsedPath, parsePath } from "../define.ts";
 import type { Instance, NeedSpec } from "./context.ts";
 import { islandInside, ownerElement, placementOwner } from "./ownership.ts";
 import { rawValueAt } from "./values.ts";
 import { applyInitials } from "./initial.ts";
+import { type RowAt, findRow, rowsOf } from "./each.ts";
 
 type RecKind = "bind" | "when" | "stanza-when" | "child";
 const NONE = Symbol("none");
@@ -56,14 +57,24 @@ export interface Rec {
   row: { top: string | undefined; last: unknown } | undefined;
   /** 「行の値と比べる」束縛の、こちら側の値と、載せた群 */
   eq: { group: EqGroup; value: unknown } | undefined;
+  /** 行の項目を読む記録の、その行(行は記録より長く生きるので、引くたびに DOM をたどらない) */
+  at: RowAt | undefined;
+  /**
+   * 行の記録:その行の項目だけを読む束縛を、行ごとに 1 つの記録にまとめたもの(el は行の根)。
+   * 項目が変わったら束縛を順に読み、前に書いた値と違うものだけを書く
+   */
+  group: GroupBind[] | undefined;
 }
+
+/** 行の記録の束縛 1 つ。last は前に書いた値 */
+export interface GroupBind { el: Element; name: string; parsed: ParsedPath; last: unknown }
 
 export interface Table {
   root: UnitNode;
   units: Map<Element, UnitNode>;
   pending: Record<RecKind, Set<Rec>>;
   watch: Map<string, Watch>;
-  /** "一覧の番号:行のキー" → その行の項目を読む記録 */
+  /** "一覧の置き場所の番号:行のキー" → その行の項目を読む記録 */
   rowRecs: Map<string, Set<Rec>>;
   /** 単位を足し引きした数(置かれていない一覧を、構造が変わるまで探し直さないために数える) */
   version: number;
@@ -140,17 +151,15 @@ function topOf(key: string): string {
   return dot < 0 ? key : key.slice(0, dot);
 }
 
-/** 記録が読む場所を、索引に載せる。 */
-function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean) {
+/** 記録が読む場所を、索引に載せる。at は、行の項目を読むときの行(分かっていれば) */
+function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean, known?: RowAt) {
   const { source, key } = parsed;
   if (source.startsWith("r")) {
-    const rowKey = rec.el.closest("[data-key]")?.getAttribute("data-key");
-    if (rowKey == null) return;
-    const id = `${source.slice(1)}:${rowKey}`;
-    let set = inst.table.rowRecs.get(id);
-    if (!set) inst.table.rowRecs.set(id, set = new Set());
-    set.add(rec);
-    rec.unlinks.push(() => { set.delete(rec); if (!set.size) inst.table.rowRecs.delete(id); });
+    const index = Number(source.slice(1));
+    const at = known?.site.index === index ? known : findRow(inst, rec.el, index);
+    if (!at) return;
+    if (single) rec.at = at;
+    linkRow(inst, rec, at);
     if (single && !rec.row) rec.row = { top: key === undefined ? undefined : topOf(key), last: NONE };
     return;
   }
@@ -172,8 +181,8 @@ function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean)
 }
 
 /** 「行の値と比べる」束縛の相手の側を、値で引ける群に載せる。相手が行の項目なら、ふつうの場所として載せる。 */
-function linkEq(inst: Instance, rec: Rec, other: ParsedPath) {
-  if (other.source.startsWith("r")) { linkPath(inst, rec, other, false); return; }
+function linkEq(inst: Instance, rec: Rec, other: ParsedPath, known?: RowAt) {
+  if (other.source.startsWith("r")) { linkPath(inst, rec, other, false, known); return; }
   const watch = watchOf(inst, other.source);
   const id = other.key ?? "";
   let group = watch.eq.get(id);
@@ -189,8 +198,17 @@ function linkEq(inst: Instance, rec: Rec, other: ParsedPath) {
   });
 }
 
-function addRec(inst: Instance, rec: Rec, pending: boolean) {
-  const unit = unitFor(inst, rec.el);
+function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst, rec.el), known?: { parsed: ParsedPath; other: ParsedPath | undefined; at: RowAt }) {
+  if (known) {
+    // 行の段取り(rowPlan)から:場所は解いてあり、行も分かっている
+    rec.unit = unit;
+    unit.recs.add(rec);
+    rec.parsed = known.parsed;
+    linkPath(inst, rec, known.parsed, true, known.at);
+    if (known.other) { linkEq(inst, rec, known.other, known.at); rec.row = undefined; }
+    if (pending) inst.table.pending[rec.kind].add(rec);
+    return;
+  }
   rec.unit = unit;
   unit.recs.add(rec);
   const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
@@ -245,7 +263,96 @@ export function registerSubtree(inst: Instance, scope: Element) {
 }
 
 function newRec(kind: RecKind, el: Element, name: string, path: string): Rec {
-  return { kind, el, name, path, parsed: undefined, unit: undefined, dead: false, unlinks: [], row: undefined, eq: undefined };
+  return { kind, el, name, path, parsed: undefined, unit: undefined, dead: false, unlinks: [], row: undefined, eq: undefined, at: undefined, group: undefined };
+}
+
+// ---- 行の段取り ----
+// 要素の行は、どれも同じテンプレートの複製なので、束縛のある要素の位置(根からの子の番号)と、解いた場所は行ごとに変わらない。
+// 最初の行で registerSubtree と同じように探して段取りに書き留め、2 行目からは位置をたどるだけで記録を作る
+// (querySelectorAll、持ち主の判定、data-bind の分解、parsePath を行ごとにしない)。
+
+interface PlanBind { name: string; path: string; parsed: ParsedPath; other: ParsedPath | undefined }
+interface PlanEntry {
+  /** 行の根から、子の要素の番号をたどる道 */
+  steps: number[];
+  init: boolean;
+  binds: PlanBind[];
+  when: string | undefined;
+}
+/** 定義 → 一覧の番号 → 行の段取り。null は段取りにできない行(行の中に子のスタンザや置いた要素がある) */
+const plans = new WeakMap<Def, (PlanEntry[] | null | undefined)[]>();
+
+/**
+ * 新しく複製した要素の行の、束縛・条件・初期値を表に足す。at はその行。最初の行で段取りを作り、
+ * 2 行目からは段取りに従う。段取りにできない行は registerSubtree に任せる。
+ */
+export function registerRow(inst: Instance, row: Element, at: RowAt) {
+  let byIndex = plans.get(inst.def);
+  if (!byIndex) plans.set(inst.def, byIndex = []);
+  let plan = byIndex[at.site.index];
+  if (plan === undefined) plan = byIndex[at.site.index] = planOf(inst, row);
+  if (plan === null) { registerSubtree(inst, row); return; }
+  const unit = ensureUnit(inst, row);
+  // この行の項目だけを読む束縛は、行の記録 1 つにまとめる。外の値(状態、外側の行)を読む束縛は、それぞれ記録にする
+  const own = `r${at.site.index}`;
+  const group: GroupBind[] = [];
+  for (const entry of plan) {
+    let el = row;
+    for (const step of entry.steps) el = el.children[step]!;
+    if (entry.init) applyInitials(inst, el, at);
+    for (const b of entry.binds) {
+      if (b.parsed.source === own && b.other === undefined) group.push({ el, name: b.name, parsed: b.parsed, last: NONE });
+      else addRec(inst, newRec("bind", el, b.name, b.path), true, unit, { parsed: b.parsed, other: b.other, at });
+    }
+    if (entry.when !== undefined) addRec(inst, newRec("when", el, "", entry.when), true, unit);
+  }
+  if (!group.length) return;
+  const rec = newRec("bind", row, "", own);
+  rec.group = group;
+  rec.at = at;
+  rec.unit = unit;
+  unit.recs.add(rec);
+  linkRow(inst, rec, at);
+  inst.table.pending.bind.add(rec);
+}
+
+/** 行の記録を、行の項目の索引に載せる。 */
+function linkRow(inst: Instance, rec: Rec, at: RowAt) {
+  const id = `${at.site.id}:${at.key}`;
+  let set = inst.table.rowRecs.get(id);
+  if (!set) inst.table.rowRecs.set(id, set = new Set());
+  set.add(rec);
+  rec.unlinks.push(() => { set.delete(rec); if (!set.size) inst.table.rowRecs.delete(id); });
+}
+
+/** 行の記録の束縛の、まだ書いていない印(last の初期値) */
+export const UNWRITTEN = NONE;
+
+/** 行 row(DOM に置いたもの)を探して、段取りを作る。段取りにできなければ null。 */
+function planOf(inst: Instance, row: Element): PlanEntry[] | null {
+  const entries: PlanEntry[] = [];
+  const all = [...(row.matches(TABLE_SELECTOR) ? [row] : []), ...row.querySelectorAll(TABLE_SELECTOR)];
+  for (const el of all) {
+    if (el.hasAttribute("data-stanza") || el.hasAttribute("data-when-shown") || el.hasAttribute("data-stanza-when")) return null;
+    if (el !== row && el.hasAttribute("data-key")) return null;
+    if (ownerElement(el) !== inst.root || islandInside(inst.root, el)) continue;
+    const steps: number[] = [];
+    for (let e = el; e !== row; e = e.parentElement!) steps.unshift(Array.prototype.indexOf.call(e.parentElement!.children, e));
+    if (el.localName === "template") {
+      if (el.hasAttribute("data-when")) entries.push({ steps, init: false, binds: [], when: el.getAttribute("data-when")! });
+      continue;
+    }
+    const binds: PlanBind[] = [];
+    for (const entry of el.getAttribute("data-bind")?.split(" ") ?? []) {
+      const separator = entry.indexOf(":");
+      if (separator < 0) continue;
+      const path = entry.slice(separator + 1);
+      const parsed = parsePath(path);
+      binds.push({ name: decodeURIComponent(entry.slice(0, separator)), path, parsed, other: parsed.test?.bind === undefined ? undefined : parsePath(parsed.test.bind) });
+    }
+    entries.push({ steps, init: el.hasAttribute("data-init"), binds, when: undefined });
+  }
+  return entries;
 }
 
 /** inst が置いた子のインスタンスを、表に足す(止める単位と、束縛を受け取る子の記録)。 */
@@ -282,9 +389,9 @@ export function detectChanges(inst: Instance) {
   }
 }
 
-/** 項目の変わった行の、項目を読む記録を、当て直す対象に積む。 */
-export function markRow(inst: Instance, index: number, key: string, item: object) {
-  const recs = inst.table.rowRecs.get(`${index}:${key}`);
+/** 項目の変わった行の、項目を読む記録を、当て直す対象に積む。site は一覧の置き場所の番号。 */
+export function markRow(inst: Instance, site: number, key: string, item: object) {
+  const recs = inst.table.rowRecs.get(`${site}:${key}`);
   if (!recs) return;
   for (const rec of recs) {
     if (rec.row) {
@@ -297,8 +404,7 @@ export function markRow(inst: Instance, index: number, key: string, item: object
 
 /** 記録の行の項目の、いまの値(行の項目だけを読む記録が、当て直したあとに覚える)。 */
 export function rememberRow(inst: Instance, rec: Rec) {
-  if (!rec.row || !rec.parsed) return;
-  const row = rec.el.closest("[data-key]");
-  const item = row && inst.rows[Number(rec.parsed.source.slice(1))]?.get(row.getAttribute("data-key")!);
+  if (!rec.row || !rec.at) return;
+  const item = rowsOf(inst, rec.at.site)?.get(rec.at.key);
   rec.row.last = item === undefined ? NONE : rec.row.top === undefined ? item : (item as Record<string, unknown>)[rec.row.top];
 }
