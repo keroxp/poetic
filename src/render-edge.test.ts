@@ -285,7 +285,14 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
     const list = rows.map(g => { inner = g.each(g => g.subs, i => i.id); return jsx("li", {}); });
     return { view: html(jsx("div", { children: [jsx("ul", { children: list }), jsx("ol", { children: inner.map(() => jsx("li", {})) })] })) };
   };
-  assert.throws(() => place(escaped), /row\.each\(…\) の一覧は、その行の中に描きます/);
+  assert.throws(() => place(escaped), /row\.each\(…\) の一覧は、その行の中/);
+  // 外側の行の row.each を、さらに内側の一覧の行の中に描くと、外側の行 1 つに置き場所がいくつもできるので例外
+  const deeper = (): StanzaDefinition => {
+    const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }], tags: [{ id: "t" }] }] }, {});
+    const rows = defineEach(state, st => st.items, i => i.id);
+    return { view: html(jsx("ul", { children: rows.map(g => jsx("li", { children: jsx("ol", { children: g.each(g => g.subs, i => i.id).map(() => jsx("li", { children: jsx("p", { children: g.each(g => g.tags, t => t.id).map(() => jsx("b", {})) }) })) }) })) })) };
+  };
+  assert.throws(() => place(deeper), /さらに内側の一覧の行の外/);
 
   let foreign: any;
   defOf((): StanzaDefinition => {

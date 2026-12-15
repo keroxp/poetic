@@ -4,7 +4,7 @@
 
 import { click, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState, defineEach, defineInitial } from "../index.ts";
+import { html, type Props, type StanzaDefinition, defineState, defineEach, defineInitial, defineRef } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { RowsLive } from "../define.ts";
@@ -307,4 +307,135 @@ test("外側の行の中で内側のキーが重複すると、onError に知ら
   assert.deepEqual(labels(m.element), [["A", "X2"]]);
   control.select("x");
   assert.equal(m.element.querySelector("li")!.getAttribute("data-active"), "true");
+});
+
+test("内側の行の項目で開く present の中にある、さらに内側の一覧は、開いたその描き直しで描かれる", () => {
+  interface L { id: string; name: string }
+  interface M { id: string; open: boolean; leaves: L[] }
+  interface T { id: string; mids: M[] }
+  const control = { set(_t: T[]) {} };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ tops: [{ id: "t", mids: [{ id: "m", open: false, leaves: [{ id: "a", name: "A" }] }] }] as T[] }, { set: (_s, tops: T[]) => ({ tops }) });
+    const tops = defineEach(state, s => s.tops, t => t.id);
+    return {
+      view: html(jsx("div", { children: tops.map(t => jsx("section", {
+        children: jsx("div", { children: t.each(x => x.mids, m => m.id).map(mid => jsx("article", {
+          children: jsx("ol", { present: mid.bind.open, children: mid.each(x => x.leaves, l => l.id).map(l => jsx("li", { children: l.bind.name })) }),
+        })) }),
+      })) })),
+      connect: ({ use }) => { const live = use(actions); control.set = v => live.set(v); },
+    };
+  };
+  const m = track(mount(S, host()));
+  assert.equal(m.element.querySelectorAll("li").length, 0);
+  control.set([{ id: "t", mids: [{ id: "m", open: true, leaves: [{ id: "a", name: "A" }, { id: "b", name: "B" }] }] }]);
+  assert.deepEqual([...m.element.querySelectorAll("li")].map(l => l.textContent), ["A", "B"]);
+});
+
+test("内側のキーの重複は、直すまで描き直しのたびに知らされる", async () => {
+  const errors = collectErrors();
+  const { Sections, control } = sections([group("a", [leaf("x")])]);
+  track(mount(Sections, host()));
+  control.set([group("a", [leaf("x"), leaf("x")])]);
+  await flush();
+  control.select("x");
+  await flush();
+  assert.equal(errors.filter(e => /一覧のキー x が重複しています/.test(String(e.error))).length, 2);
+});
+
+test("行ごとの初期値の get は、一覧が present で外れていても項目から計算する(外側も内側も)", () => {
+  const control = { toggle() {}, outer: undefined as any, inner: undefined as any };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ show: true, groups: [group("a", [leaf("x", "X")])] }, { toggle: s => ({ ...s, show: !s.show }) });
+    const groups = defineEach(state, s => s.groups, g => g.id);
+    const title = defineInitial(groups, g => g.title);
+    let label: any;
+    return {
+      view: html(jsx("div", { children: jsx("ul", { present: state.bind.show, children: groups.map(g => {
+        const items = g.each(x => x.items, i => i.id);
+        label = defineInitial(items, i => i.label);
+        return jsx("li", { children: [jsx("input", { value: title }), jsx("ol", { children: items.map(() => jsx("li", { children: jsx("input", { value: label }) })) })] });
+      }) }) })),
+      connect: ({ use }) => { const a = use(actions); control.toggle = () => a.toggle(); control.outer = use(title); control.inner = use(label); },
+    };
+  };
+  track(mount(S, host()));
+  assert.equal(control.outer.get("a"), "A");
+  assert.equal(control.inner.get(["a", "x"]), "X");
+  control.toggle();
+  assert.equal(control.outer.get("a"), "A");
+  assert.equal(control.inner.get(["a", "x"]), "X");
+  assert.equal(control.inner.get(["a", "q"]), undefined);
+});
+
+test("内側の行をスタンザにすると、外側の行と内側の行の値を props で受け、追従する", () => {
+  const Row = (props: Props<{ title: string; label: string }>): StanzaDefinition => ({
+    view: html(jsx("li", { children: [jsx("b", { children: props.bind.title }), jsx("i", { children: props.bind.label })] })),
+  });
+  const control = { set(_g: Group[]) {} };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ groups: [group("g", [leaf("1", "one"), leaf("2", "two")], "T")] }, { set: (_s, groups: Group[]) => ({ groups }) });
+    const groups = defineEach(state, s => s.groups, g => g.id);
+    return {
+      view: html(jsx("div", { children: groups.map(g => jsx("ul", { children: g.each(x => x.items, i => i.id).map(i => jsx(Row, { title: g.bind.title, label: i.bind.label })) })) })),
+      connect: ({ use }) => { const live = use(actions); control.set = v => live.set(v); },
+    };
+  };
+  const m = track(mount(S, host()));
+  const text = () => [...m.element.querySelectorAll("li")].map(l => l.textContent);
+  assert.deepEqual(text(), ["Tone", "Ttwo"]);
+  const two = m.element.querySelectorAll("li")[1];
+  control.set([group("g", [leaf("2", "two"), leaf("1", "uno"), leaf("3", "tres")], "U")]);
+  assert.deepEqual(text(), ["Utwo", "Uuno", "Utres"]);
+  assert.equal(m.element.querySelectorAll("li")[0], two);
+});
+
+test("外側の一覧から、内側の行の中の ref は引けない(例外で内側の一覧から引くよう知らせる)", () => {
+  const control = { outer: undefined as any, inner: undefined as any };
+  const S = (): StanzaDefinition => {
+    const [state] = defineState({ groups: [group("a", [leaf("x"), leaf("y")])] }, {});
+    const groups = defineEach(state, s => s.groups, g => g.id);
+    const head = defineRef("h2");
+    const pick = defineRef("button");
+    let items: any;
+    return {
+      view: html(jsx("div", { children: groups.map(g => {
+        items = g.each(x => x.items, i => i.id);
+        return jsx("section", { children: [jsx("h2", { ref: head, children: g.bind.title }), jsx("ul", { children: items.map((i: any) => jsx("li", { children: jsx("button", { ref: pick, children: i.bind.label }) })) })] });
+      }) })),
+      connect: ({ use }) => { control.outer = { rows: use(groups), head, pick }; control.inner = use(items); },
+    };
+  };
+  const m = track(mount(S, host()));
+  const { rows, head, pick } = control.outer;
+  assert.ok(rows.ref("a", head).contains(m.element.querySelector("h2")));
+  assert.throws(() => rows.ref("a", pick), /行の中の一覧の行にあります/);
+  assert.ok(control.inner.ref(["a", "y"], pick).contains(m.element.querySelectorAll("button")[1]));
+});
+
+test("段取りで置く行:初期値・present・状態との比較が混ざっても、2 行目以降も 1 行目と同じに描かれる", () => {
+  const control = { set(_g: Group[]) {}, select(_id: string) {} };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ groups: [] as Group[], current: "" }, { set: (s, groups: Group[]) => ({ ...s, groups }), select: (s, current: string) => ({ ...s, current }) });
+    const groups = defineEach(state, s => s.groups, g => g.id);
+    return {
+      view: html(jsx("div", { children: groups.map(g => {
+        const items = g.each(x => x.items, i => i.id);
+        const done = defineInitial(items, i => Boolean(i.done));
+        return jsx("ul", { children: items.map(i => jsx("li", { "data-active": i.bind.id.is(state.bind.current), children: [
+          jsx("input", { type: "checkbox", checked: done }),
+          jsx("span", { children: i.bind.label }),
+          jsx("em", { present: i.bind.done, children: g.bind.title }),
+        ] })) });
+      }) })),
+      connect: ({ use }) => { const live = use(actions); control.set = v => live.set(v); control.select = id => live.select(id); },
+    };
+  };
+  const m = track(mount(S, host()));
+  control.set([group("a", [leaf("x", "X", true), leaf("y", "Y"), leaf("z", "Z", true)]), group("b", [leaf("w", "W", true)])]);
+  control.select("z");
+  const rows = [...m.element.querySelectorAll("li")].map(li => [
+    (li.querySelector("input") as HTMLInputElement).checked, li.querySelector("span")!.textContent, li.querySelector("em")?.textContent ?? "", li.getAttribute("data-active"),
+  ]);
+  assert.deepEqual(rows, [[true, "X", "A", "false"], [false, "Y", "", "false"], [true, "Z", "A", "true"], [true, "W", "B", "false"]]);
 });

@@ -163,6 +163,23 @@ export function rowByKey(inst: Instance, index: number, key: string | readonly s
   return row;
 }
 
+/**
+ * キー(行の中の一覧は外側からのキーの列)の行の、いまの項目。DOM ではなく項目からたどる
+ * (一覧が present で外れていても引ける)。なければ undefined。
+ */
+export function itemByKey(inst: Instance, index: number, key: string | readonly string[]): object | undefined {
+  const keys = typeof key === "string" ? [key] : key;
+  const chain: number[] = [];
+  for (let i: number | undefined = index; i !== undefined; i = inst.def.eaches[i]!.parent) chain.unshift(i);
+  if (keys.length !== chain.length) throw new Error(`${inst.def.id}: 一覧 ${index} の行は、${chain.length} 個のキーで引きます(外側の行から順に)`);
+  let item = inst.rows[chain[0]!]?.get(keys[0]!);
+  for (let depth = 1; depth < chain.length && item; depth++) {
+    const each = inst.def.eaches[chain[depth]!]!;
+    item = each.items(item).find(it => each.key(it) === keys[depth]);
+  }
+  return item;
+}
+
 /** 行の要素から、外側からのキーの列(外側の一覧なら文字列)。 */
 export function keyPath(inst: Instance, index: number, row: Element): string | string[] {
   const keys = [row.getAttribute("data-key")!];
@@ -190,8 +207,11 @@ export function rowRef(inst: Instance, row: Element, name: string): Element | un
   const cached = refs.get(name);
   if (cached && row.contains(cached)) return cached;
   // 行の中に後から置かれた要素(行の中の present)があるので、見つからなかったときも毎回探し直す
-  const el = [row, ...row.querySelectorAll(`[data-ref="${name}"]`)]
-    .find(e => e.getAttribute("data-ref") === name && ownerElement(e) === inst.root);
+  const all = [row, ...row.querySelectorAll(`[data-ref="${name}"]`)]
+    .filter(e => e.getAttribute("data-ref") === name && ownerElement(e) === inst.root);
+  // 行の中の一覧の行にある ref は、この行のものではない(どの内側の行か決まらない)
+  const el = all.find(e => e.closest("[data-key]") === row);
+  if (!el && all.length) throw new Error(`${inst.def.id}: ref ${name} は行の中の一覧の行にあります。その一覧(row.each の戻り値)から、キーの列で引きます`);
   if (el) refs.set(name, el); else refs.delete(name);
   return el;
 }
@@ -226,6 +246,8 @@ export function reconcile(inst: Instance) {
         reconcileSite(inst, site, site.rows!, site.keys!);
       }
     });
+    // 内側の項目が変わった行の条件は、ここで初めて積まれる。さらに内側の一覧が、その条件で置く要素の中にあるかもしれないので、先に当てる
+    runWhens(inst);
   }
 }
 
@@ -234,10 +256,11 @@ function collectInner(inst: Instance, site: EachSite, from: object) {
   if (site.from === from) return;
   const each = inst.def.eaches[site.index]!;
   const items = each.items(from);
-  site.from = from;
-  if (site.items === items) return;
+  if (site.items === items) { site.from = from; return; }
+  // キーが重複していたら、ここで投げる(元を覚えないので、次の描き直しでも知らせる)
   const rows = rowTable(inst, items, each.key);
   const before = site.rows;
+  site.from = from;
   site.rows = rows;
   site.items = items;
   site.keys = sameKeys(site.keys, rows);

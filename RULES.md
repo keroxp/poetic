@@ -235,7 +235,8 @@ view: html(<div>
   - 行の根にはスタンザを置ける(`rows.map(() => <X />)`。8 章の attach)。
   - **行の中の一覧は `row.each(項目を作る関数, キー)` で宣言し、その行の `map` の中に描く**:`groups.map(g => <section><h2>{g.bind.title}</h2><ul>{g.each(g => g.items, i => i.id).map(i => <li>{i.bind.label}<small>{g.bind.title}</small></li>)}</ul></section>)`。項目を作る関数は外側の行の項目を受け取る。内側の行からも、外側の行(`g.bind.x`)と状態を束縛でき、操作の引数にも渡せる。何段でも入れ子にできる。
     - 内側のキーは、外側の行の中で一意ならよい。項目を別の外側の行へ移すと、移した先で作り直される(フォーカスや入力中の値は残らない)。
-    - `connect` では、外側から内側までのキーの列で行を引く:`use(items).element(["g1", "i3"])`、`use(items).keyOf(event)` は `["g1", "i3"]` を返す。行ごとの `defineInitial(items, …)` も `get(["g1", "i3"])`。
+    - `connect` では、外側から内側までのキーの列で行を引く:`use(items).element(["g1", "i3"])`、`use(items).keyOf(event)` は `["g1", "i3"]` を返す。行ごとの `defineInitial(items, …)` も `get(["g1", "i3"])`。内側の行の中の `ref` は、内側の一覧から引く(外側の一覧の `ref(key, …)` で引くと例外)。
+    - `row.each` の一覧は、その行のすぐ中に描く。さらに内側の一覧の行の中には描けない(例外)。
     - `defineEach` の一覧は、別の一覧の行の中に描けない(例外)。行の中の一覧は必ず `row.each` で宣言する。行ごとに状態や `connect` が要るときだけ、行をスタンザにする。
   - 列挙値によって文字や属性だけを変えるときは、`defineDerived` か `defineEach` の項目を作る関数で値を引く。[ショートカットの例](examples/settings-dialog/panels.tsx)では、外側の一覧の行を `ShortcutRow` にし、行ごとに `defineEach(props, p => model.comboKeys(p.combo), key => key.name)` でキーを並べる。`ArrowLeft` なら `←` といった表示を表から引き、キーごとに 1 つの `<kbd>` に束縛する。
   - SVG の記号なら、文書内に `<symbol id="left">…</symbol>` などを用意し、`<svg><use href={key.bind.icon} /></svg>` に `"#left"` などを渡せる。候補ごとの `present` は要らない。

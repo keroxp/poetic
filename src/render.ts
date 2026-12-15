@@ -219,8 +219,9 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は置けません`);
   const each = owner.eaches[node.index]!;
   // 行の中の一覧は、外側の行の中に描く。外の一覧(defineEach)は行の中に描けない(どの行にも同じ一覧が並び、行を引けない)
-  const outer = each.parent === undefined ? undefined : rowAt(row, each.parent);
-  if (each.parent !== undefined && !outer) throw new Error(`${owner.id}: row.each(…) の一覧は、その行の中に描きます`);
+  // 行の中の一覧は、その行のすぐ中に描く(さらに内側の行の中に描くと、外側の行 1 つに置き場所がいくつもでき、行を引けない)
+  const outer = each.parent !== undefined && row?.index === each.parent ? row : undefined;
+  if (each.parent !== undefined && !outer) throw new Error(`${owner.id}: row.each(…) の一覧は、その行の中(さらに内側の一覧の行の外)に描きます`);
   if (each.parent === undefined && row) throw new Error(`${owner.id}: defineEach の一覧は、別の一覧の行の中に描けません。行の中の一覧は row.each(…) で宣言します`);
   const roots = (Array.isArray(node.row) ? node.row : [node.row]).filter(c => !(typeof c === "string" && c.trim() === ""));
   const root = roots[0] as ElementNode | PlaceNode | undefined;

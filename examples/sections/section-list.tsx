@@ -35,8 +35,8 @@ export const SectionList = (): StanzaDefinition => {
                 </button>
                 <button type="button" class="add" ref={add}>追加</button>
               </header>
-              {/* 閉じたセクションでは、作業の一覧ごと外す(開いたときに今の作業で描く) */}
-              <ul class="tasks" present={section.bind.open}>
+              {/* 閉じたセクションは CSS で隠す(行ごとに要素を出し入れしない。中の要素とフォーカスは残る) */}
+              <ul class="tasks">
                 {tasks.map(task => (
                   <li class="task" data-done={task.bind.done} data-active={task.bind.id.is(state.bind.current)}>
                     <button type="button" class="check" aria-label="済みにする" aria-pressed={task.bind.done} onClick={actions.toggleDone.with(task.bind.id)}>✓</button>
@@ -72,7 +72,7 @@ export const SectionList = (): StanzaDefinition => {
       .title { font-weight: 600; }
       .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
       .tasks { list-style: none; margin: 0; padding: 0 8px 8px; }
-      .tasks:not(:has(> li)) { display: none; }
+      .tasks:not(:has(> li)), .section:not([data-open="true"]) .tasks { display: none; }
       .task { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; }
       .task[data-active="true"] { background: var(--accent-soft); }
       .task[data-done="true"] .task-title { text-decoration: line-through; color: var(--muted); }

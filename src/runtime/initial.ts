@@ -4,7 +4,7 @@
 import type { FormValue } from "../define.ts";
 import type { Instance } from "./context.ts";
 import { sourceAt } from "./values.ts";
-import { type RowAt, rowByKey, rowItem, rowsOf } from "./each.ts";
+import { type RowAt, itemByKey, rowItem, rowsOf } from "./each.ts";
 import { runtimeWrite } from "./watch.ts";
 
 /** 初期値を、いまの元から計算する。行ごとの初期値は、要素 el のある行のいまの項目から(at はその行が分かっていれば)。 */
@@ -16,10 +16,11 @@ export function initialValue(inst: Instance, index: number, el?: Element, at?: R
   return initial.fn(item);
 }
 
-/** use(init).get(key):キー(行の中の一覧は外側からのキーの列)の行の、いまの項目から計算した初期値。行がなければ undefined */
+/** use(init).get(key):キー(行の中の一覧は外側からのキーの列)の項目から計算した初期値。項目がなければ undefined */
 export function rowInitialValue(inst: Instance, index: number, key: string | readonly string[]): FormValue | undefined {
-  const row = rowByKey(inst, inst.def.initials[index]!.row!, key);
-  return row && rowItem(inst, row, inst.def.initials[index]!.row!) ? initialValue(inst, index, row) : undefined;
+  const initial = inst.def.initials[index]!;
+  const item = itemByKey(inst, initial.row!, key);
+  return item === undefined ? undefined : initial.fn(item);
 }
 
 /** data-init の初期値を入れる。registerSubtree が、要素を表に足すときに呼ぶ。 */
