@@ -3,6 +3,7 @@
 // - 素・位置  :同じ行のマークアップを複製し、決まった位置(子の番号)に値を書く。コンパイル時に位置を知る方式(Solid / Svelte)の下限
 // - 素・探索  :「素・位置」に、registerSubtree と同じ探索(querySelectorAll、closest 2 回、data-bind の分解、parsePath)を足したもの
 // 素・探索 − 素・位置 が「探して解く」費用、poetic − 素・探索 が「表と索引に足す」費用とその他の上乗せ、の目安になる。
+// parsePath は文字列ごとに覚えるので、「解く」費用は最初の 1 回だけで、ほとんどは探す費用になる。
 // 時間は操作を呼んでから戻るまで(同期の JS と DOM の操作)。その後のレイアウトと描画は含まない。
 
 import { createRoot, defineEach, defineInitial, defineState, html, type Props, type StanzaDefinition } from "poetic";
