@@ -122,7 +122,14 @@ export function dig(root: unknown, key: string | undefined): unknown {
 
 /** Binding.path を読み戻す(ランタイムが使う)。 */
 export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; set?: true; bind?: string } }
+const parsedPaths = new Map<string, ParsedPath>();
+/** 同じ場所は同じ結果を返す(場所の種類は定義の数だけなので、覚えておく)。結果は読むだけに使う */
 export function parsePath(path: string): ParsedPath {
+  let parsed = parsedPaths.get(path);
+  if (!parsed) parsedPaths.set(path, parsed = Object.freeze(parseFresh(path)) as ParsedPath);
+  return parsed;
+}
+function parseFresh(path: string): ParsedPath {
   const not = path.startsWith("!");
   let rest = not ? path.slice(1) : path;
   let test: { not: boolean; eq?: unknown; set?: true; bind?: string } | undefined = not ? { not } : undefined;

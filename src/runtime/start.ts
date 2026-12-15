@@ -5,9 +5,8 @@ import { connectInstance } from "./connect.ts";
 import { type Instance, defs, instances } from "./context.ts";
 import { inputsOf, resolveDeps } from "./deps.ts";
 import { observeLive } from "./live.ts";
-import { ownedStanzas } from "./ownership.ts";
 import { createState } from "./state.ts";
-import { createTable, registerSubtree, trackChild } from "./table.ts";
+import { createTable, registerRoot, trackChild } from "./table.ts";
 import { createTask } from "./task.ts";
 import { sendCommand } from "./command.ts";
 import { renderInitial, update } from "./update.ts";
@@ -51,10 +50,11 @@ function boot(inst: Instance) {
 
   // 束縛・条件の表を作る(子を動かす前に。子の記録が、置いた単位に載る)
   inst.deriveRound = new Map();   // 表を作る間は、派生を 1 回だけ計算する
-  try { registerSubtree(inst, root); } finally { inst.deriveRound = undefined; }
+  let children: Element[];
+  try { children = registerRoot(inst); } finally { inst.deriveRound = undefined; }
 
   // 1. 子を動かす。一覧の行のスタンザは描画時に動かす。
-  for (const el of ownedStanzas(root)) {
+  for (const el of children) {
     if (inst.signal.aborted) break;   // 子の connect が単位を止めた。残りの子は起動しない
     if (el.hasAttribute("data-key") || inst.children.has(el) || instances.has(el)) continue;   // 先に mount したものは別に動いている
     const childDef = defById(el.getAttribute("data-stanza")!);

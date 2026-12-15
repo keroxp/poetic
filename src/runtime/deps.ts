@@ -5,16 +5,28 @@ import { operation } from "./operation.ts";
 import { update } from "./update.ts";
 import { argValue, valueAt } from "./values.ts";
 
-/** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。要素ごとに覚える。 */
-const boundCache = new WeakMap<Element, string[]>();
-function boundNeeds(el: Element): string[] {
-  let names = boundCache.get(el);
-  if (!names) {
-    const text = el.getAttribute("data-stanza-needs");
-    names = text === null ? [] : Object.entries(JSON.parse(text) as Record<string, NeedSpec>).filter(([, need]) => need.bind !== undefined).map(([name]) => name);
-    boundCache.set(el, names);
+/** data-stanza-needs の中身を解いたもの。同じ置き場所の行はどれも同じ文字列なので、文字列ごとに 1 回だけ解く */
+interface Needs { spec: [string, NeedSpec][]; bound: string[]; paths: string[] }
+const needsCache = new Map<string, Needs>();
+export function needsOf(el: Element): Needs | undefined {
+  const text = el.getAttribute("data-stanza-needs");
+  if (text === null) return undefined;
+  let needs = needsCache.get(text);
+  if (!needs) {
+    const spec = Object.entries(JSON.parse(text) as Record<string, NeedSpec>);
+    needs = {
+      spec,
+      bound: spec.filter(([, need]) => need.bind !== undefined).map(([name]) => name),
+      paths: spec.flatMap(([, need]) => need.bind !== undefined ? [need.bind] : []),
+    };
+    needsCache.set(text, needs);
   }
-  return names;
+  return needs;
+}
+
+/** 置き場所で受け取った束縛の名前(親が描き直したら、値が変わったときだけ子も描き直す)。 */
+function boundNeeds(el: Element): string[] {
+  return needsOf(el)?.bound ?? [];
 }
 
 /** 子が親の束縛から受け取る値。浅く比べる。 */
@@ -36,11 +48,10 @@ export function updateIfChanged(child: Instance) {
  * アクションは呼べる関数、状態は読むだけの実体。束縛は親の現在値を返す。
  */
 export function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | undefined {
-  const text = el.getAttribute("data-stanza-needs");
-  if (text === null) return undefined;
-  const spec = JSON.parse(text) as Record<string, NeedSpec>;
+  const needs = needsOf(el);
+  if (!needs) return undefined;
   const deps: Record<string, unknown> = {};
-  for (const [name, need] of Object.entries(spec)) {
+  for (const [name, need] of needs.spec) {
     if (need.action !== undefined || need.need !== undefined || need.store !== undefined) {
       const action = operation(inst, need.action ?? (need.need !== undefined ? `@${need.need}` : `^${need.store}`));
       deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;

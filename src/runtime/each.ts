@@ -4,7 +4,7 @@ import type { EachSite, Instance } from "./context.ts";
 import { stanzaTemplate } from "./install.ts";
 import { startChild } from "./start.ts";
 import { islandInside, owned, ownerElement } from "./ownership.ts";
-import { type UnitNode, dropUnit, ensureUnit, markRow, registerRow, registerSubtree, trackChild } from "./table.ts";
+import { type UnitNode, dropUnit, ensureUnit, markRow, registerRow, trackChild } from "./table.ts";
 import { sourceAt } from "./values.ts";
 import { runWhens } from "./when.ts";
 
@@ -134,7 +134,18 @@ export interface RowAt { site: EachSite; key: string; row: Element }
  * el を含む、一覧 index の行。内側の行から外へたどるので、行の中の一覧の行からも外側の行が引ける。
  * インスタンスの根の外へは出ない。
  */
+const foundRows = new WeakMap<Element, (RowAt | undefined)[]>();
 export function findRow(inst: Instance, el: Element, index: number): RowAt | undefined {
+  // 行は要素より長く生きる(要素が行を移ることはない)ので、覚えておく。行が外されていたら探し直す
+  let cache = foundRows.get(el);
+  const hit = cache?.[index];
+  // 同じ要素を別のインスタンスが引くこともある(行のスタンザの根)。番号はインスタンスごとなので、置き場所の持ち主も確かめる
+  if (hit && inst.sites.get(hit.site.container) === hit.site && hit.site.byKey.get(hit.key) === hit.row) return hit;
+  const at = searchRow(inst, el, index);
+  if (at) { if (!cache) foundRows.set(el, cache = []); cache[index] = at; }
+  return at;
+}
+function searchRow(inst: Instance, el: Element, index: number): RowAt | undefined {
   for (let row = el.closest("[data-key]"); row && !row.contains(inst.root); row = row.parentElement?.closest("[data-key]") ?? null) {
     const site = siteOfRow(inst, row);
     if (site?.index === index) return { site, key: row.getAttribute("data-key")!, row };
@@ -296,8 +307,9 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
         existing.set(key, el);
         created.push(el);
         // 新しい行の束縛と条件。要素の行は段取りで足す(行がスタンザなら、その条件は行のスタンザが見る)
+        // 行のスタンザの中は子のもの(子要素は渡せないので、置いた側の束縛はない)。単位だけ作る
         if (rowStanza === null) registerRow(inst, el, { site, key, row: el });
-        else { registerSubtree(inst, el); ensureUnit(inst, el); }
+        else ensureUnit(inst, el);
       } else if (!stable.has(i) && cursor.nextElementSibling !== el) {
         // 動かさない行との間に残っている行は、どれも後で自分の位置へ動く
         moveRow(container, el, cursor.nextSibling);

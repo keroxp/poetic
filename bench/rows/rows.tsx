@@ -3,9 +3,10 @@
 // - 素・位置  :同じ行のマークアップを複製し、決まった位置(子の番号)に値を書く。コンパイル時に位置を知る方式(Solid / Svelte)の下限
 // - 素・探索  :「素・位置」に、registerSubtree と同じ探索(querySelectorAll、closest 2 回、data-bind の分解、parsePath)を足したもの
 // 素・探索 − 素・位置 が「探して解く」費用、poetic − 素・探索 が「表と索引に足す」費用とその他の上乗せ、の目安になる。
+// parsePath は文字列ごとに覚えるので、「解く」費用は最初の 1 回だけで、ほとんどは探す費用になる。
 // 時間は操作を呼んでから戻るまで(同期の JS と DOM の操作)。その後のレイアウトと描画は含まない。
 
-import { createRoot, defineEach, defineInitial, defineState, html, type StanzaDefinition } from "poetic";
+import { createRoot, defineEach, defineInitial, defineState, html, type Props, type StanzaDefinition } from "poetic";
 import { parsePath } from "../../src/define.ts";
 
 interface Item { id: string; title: string; meta: string; done: boolean }
@@ -20,7 +21,7 @@ function makeItems(n: number): Item[] {
 const retitle = (items: readonly Item[]): Item[] => items.map(item => ({ ...item, title: `${item.title}′` }));
 
 interface Api { set(items: Item[]): void }
-type Shape = "plain" | "rich";
+type Shape = "plain" | "rich" | "stanza";
 
 /** 束縛 1 つの行:<li>{title}</li> */
 function plainList(api: { current?: Api }) {
@@ -56,6 +57,31 @@ function richList(api: { current?: Api }) {
           ))}
         </ul>
       ),
+      connect: ({ use }) => { api.current = use(actions); },
+    };
+  };
+}
+
+/** 行がスタンザの一覧:行ごとにインスタンスができ、props(テキスト 2 つ、属性 1 つ)と自前の状態(数)を持つ */
+const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): StanzaDefinition => {
+  const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
+  return {
+    view: html(
+      <li class="row" data-done={props.bind.done}>
+        <span class="title">{props.bind.title}</span>
+        <span class="meta">{props.bind.meta}</span>
+        <output>{state.bind.n}</output>
+        <button type="button" onClick={actions.inc}>+</button>
+      </li>
+    ),
+  };
+};
+function stanzaList(api: { current?: Api }) {
+  return (): StanzaDefinition => {
+    const [state, actions] = defineState({ items: [] as Item[] }, { set: (_st, items: Item[]) => ({ items }) });
+    const rows = defineEach(state, st => st.items, item => item.id);
+    return {
+      view: html(<ul class="list">{rows.map(row => <ItemRow title={row.bind.title} meta={row.bind.meta} done={row.bind.done} />)}</ul>),
       connect: ({ use }) => { api.current = use(actions); },
     };
   };
@@ -106,6 +132,14 @@ class Vanilla {
   /** 決まった位置に値を書く */
   fill(el: Element, item: Item, created: boolean) {
     if (this.shape === "plain") { el.textContent = item.title; return; }
+    if (this.shape === "stanza") {
+      el.setAttribute("data-done", String(item.done));
+      const [title, meta, count] = el.children as unknown as [Element, Element, Element];
+      title.textContent = item.title;
+      meta.textContent = item.meta;
+      if (created) count.textContent = "0";
+      return;
+    }
     el.setAttribute("data-done", String(item.done));
     el.setAttribute("data-active", "false");
     const [box, title, meta] = el.children as unknown as [HTMLInputElement, Element, Element];
@@ -175,16 +209,21 @@ const CASES: Case[] = [
   { shape: "rich", op: "append", n: 1000, base: 10000 },
   { shape: "rich", op: "replace", n: 10000, base: 10000 },
   { shape: "rich", op: "update", n: 10000, base: 10000 },
+  { shape: "stanza", op: "create", n: 1000, base: 0 },
+  { shape: "stanza", op: "create", n: 10000, base: 0 },
+  { shape: "stanza", op: "update", n: 10000, base: 10000 },
 ];
 
 /** すべての場合を測る。場合ごとに、素・位置 → 素・探索 → Poetic の順に測る */
 export async function runAll(place: Element, onResult: (r: Result) => void, repeat = 7): Promise<Result[]> {
   const results: Result[] = [];
   const root = createRoot();
-  for (const shape of ["plain", "rich"] as const) {
+  const only = new URLSearchParams(location.search).get("shape");
+  for (const shape of ["plain", "rich", "stanza"] as const) {
+    if (only && only !== shape) continue;
     const api: { current?: Api } = {};
     const host = place.appendChild(document.createElement("div"));
-    const mounted = root.mount(shape === "plain" ? plainList(api) : richList(api), host);
+    const mounted = root.mount(shape === "plain" ? plainList(api) : shape === "rich" ? richList(api) : stanzaList(api), host);
     // 素の雛形:Poetic が描いた 1 行(キーだけ外す)
     api.current!.set(makeItems(1));
     const template = host.querySelector("li")!.cloneNode(true) as Element;
