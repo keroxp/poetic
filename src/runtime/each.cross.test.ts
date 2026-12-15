@@ -41,7 +41,7 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   }
 });
 
-// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を島に置いた行。log.md「CodeMirror を島に置いた」) ----
+// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を島に置いた行) ----
 
 /** 行に contenteditable の段落と入力欄を持つ一覧。set で並びを変える */
 const editableRows = () => {

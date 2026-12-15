@@ -15,7 +15,7 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 | [RULES.md](RULES.md) | スタンザを書く人のための規則 |
 | `src/` | ランタイム(`import … from "poetic"`)と JSX のランタイム(`poetic/jsx-runtime`) |
 | `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄、枠と中身、アニメーションの名前、非同期の操作、既存のコードに足す) |
-| `notes/` | 設計のノート。未決は [notes/stanza/open-questions.md](notes/stanza/open-questions.md)、経緯は [notes/stanza/log.md](notes/stanza/log.md)([notes/README.md](notes/README.md)) |
+| `notes/` | 決まった設計 [notes/design.md](notes/design.md) と、開いた課題 [notes/todo.md](notes/todo.md) |
 
 ## 使い方
 
@@ -54,7 +54,7 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - 型検査では Poetic のソースも利用側の設定で検査される。`strict` を前提に書いてある。
 - `.tsx` は Node の `--test` では読めない(JSX を変換しない)。Node で動かすテストが import するのは `.ts`(`.model.ts` など)にし、スタンザの `.tsx` と分ける。
 - テンプレートの検査には `import { checkView } from "poetic/test"` を使う。`checkView(App)` は定義関数を評価し、`connect` を呼ばずに描画の制約を確かめる。[src/check.test.ts](src/check.test.ts) は Vite で例の TSX を読み込み、公開しているスタンザを検査する。
-- DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。ランタイムのモジュールとテストの対応は [notes/stanza/runtime-modules.md](notes/stanza/runtime-modules.md)。
+- DOM の要るテスト(`mount` / `createRoot`)は、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。ランタイムのモジュールとテストの対応は [notes/design.md](notes/design.md) の 14 章。
 - テストで作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。

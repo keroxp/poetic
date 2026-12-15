@@ -1,6 +1,6 @@
 // ランタイムのモジュールとテストの対応が崩れていないかの確認。モジュール <名前>.ts には、同じ名前のテスト(<名前>.test.ts、
 // または <名前>.<由来>.test.ts)が対応する。専用のテストを持たないモジュールは、下の表に、代わりに確かめているテストを書く。
-// モジュールを足したら、同じ名前のテストを足すか、この表に理由つきで足す。対応表は notes/stanza/runtime-modules.md。
+// モジュールを足したら、同じ名前のテストを足すか、この表に理由つきで足す。構成は notes/design.md の 14 章。
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { test } from "node:test";
