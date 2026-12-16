@@ -62,10 +62,8 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - テストで作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
-- **happy-dom で再現しない振る舞いは、実際のブラウザで確かめる**(`pnpm run test:browsers`)。CSS の適用(`@scope`、`@layer`、入れ子、`@property` の登録と継承)、行を動かしたときのフォーカス、泡立たないイベントの委譲などが対象。[browser-tests/run.ts](browser-tests/run.ts) が Vite の開発サーバーを立て、手元の Chrome と Firefox で [browser-tests/index.html](browser-tests/index.html) を開き、ページが送り返す結果を集める。パッケージ(WebDriver や Playwright)は使わない。
-  - ブラウザは使い捨てのプロファイル(一時フォルダ)で、別のプロセスとして headless で起動する。普段のプロファイル(履歴、Cookie、パスワード、拡張機能)には触れない。終わったらプロセスを止め、一時フォルダを消す。
-  - 実行ファイルは macOS の `/Applications` と `PATH` から探す。ほかの場所にあれば `CHROME_PATH` / `FIREFOX_PATH` で指定する。
-  - テストは [browser-tests/cases.tsx](browser-tests/cases.tsx) に `test(名前, 関数)` で足す。開発時(`DEV`)で走る。
-  - `--browsers=firefox` で選び、`--headed` で画面に出す(調べるとき)。`--manual` は URL を出して待つので、ほかのブラウザで開ける(タブを前に出しておく。背面のタブでは `scroll` などの描画の更新が止まる)。ほかの端末から開くときは `--host=0.0.0.0` を足す(同じネットワークに開く)。
-  - Linux で snap の Firefox を使うと、snap は自分専用の `/tmp` を見るので一時のプロファイルが見えないことがある。snap でない Firefox を `FIREFOX_PATH` で指定する。
-  - Safari は開かない。別のプロファイルで起動する手段がなく、普段のデータに触れるため。
+- **happy-dom で再現しない振る舞いは、実際のブラウザで確かめる**(`pnpm run test:browsers`)。CSS の適用(`@scope`、`@layer`、入れ子、`@property` の登録と継承)、行を動かしたときのフォーカス、泡立たないイベントの委譲などが対象。Vitest のブラウザモードで、手元の Chrome と Firefox を webdriverio で操る(設定は [browser-tests/vitest.config.ts](browser-tests/vitest.config.ts))。
+  - テストは `browser-tests/*.browser.tsx` に Vitest の `test` と `expect` で書く(手本は [browser-tests/stanza.browser.tsx](browser-tests/stanza.browser.tsx))。`*.test.*` にすると `node --test` が拾う。開発時(`DEV`)で走る。`createRoot` はファイルに 1 つ(ファイルごとに別のページになる)。
+  - ブラウザはドライバー(chromedriver、geckodriver)が作る使い捨てのプロファイルで、別のインスタンスとして headless で起動する。普段のプロファイルには触れない。ドライバーは初回に一時フォルダへ落ち、次からはそれを使う。
+  - `--project=firefox` で選ぶ。`--browser.headless=false` で画面に出す(調べるとき)。
+  - Safari は走らせない。別のプロファイルで起動する手段がなく、普段のデータに触れるため。

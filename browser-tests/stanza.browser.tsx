@@ -1,12 +1,38 @@
 // 実ブラウザで確かめること。happy-dom では再現しない CSS とフォーカスとイベントの振る舞いを、ブラウザごとに見る。
-// 開発時(Vite の開発サーバー)で走らせる:@property の確認は開発時だけ動く。
+// Vitest のブラウザモードで走らせる(vitest.config.ts)。開発時(DEV)で走るので、@property の確認も動く。
 
-import { type StanzaDefinition, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
-import { equal, getRoot, host, ok, test, violations, waitFor } from "./harness.ts";
+import { beforeAll, expect, test, vi } from "vitest";
+import { createRoot, type RootHandle, type StanzaDefinition, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
 
-test("入口の判定(createRoot が通る)", () => {
-  getRoot();
-  return `moveBefore ${"moveBefore" in Element.prototype ? "あり" : "なし(insertBefore で動かす)"}`;
+let root: RootHandle;
+let stage: HTMLElement;
+
+beforeAll(() => {
+  // @layer のテスト:レイヤーの外にある導入先の CSS
+  const style = document.createElement("style");
+  style.textContent = ".page-wins { color: rgb(1, 2, 3); }";
+  document.head.append(style);
+  stage = document.createElement("div");
+  stage.style.width = "400px";
+  document.body.append(stage);
+  root = createRoot();   // 文書に 1 つだけ。入口の判定(assertSupported)もここで通る
+});
+
+/** テストごとの置き場所 */
+function host(): HTMLElement {
+  const el = document.createElement("div");
+  stage.append(el);
+  return el;
+}
+
+/** 開発時の見張りが数えた違反の合計 */
+function violations(): number {
+  const counts = (globalThis as { __stanza?: { violations?: Record<string, number> } }).__stanza?.violations ?? {};
+  return Object.values(counts).reduce((sum, n) => sum + n, 0);
+}
+
+test("moveBefore の有無(ないブラウザは insertBefore で動かす)", ({ annotate }) => {
+  return annotate(`moveBefore ${"moveBefore" in Element.prototype ? "あり" : "なし"}`);
 });
 
 test("CSS 変数の束縛:書く・変える・外す。inherits: false で子に受け継がれない", () => {
@@ -26,15 +52,15 @@ test("CSS 変数の束縛:書く・変える・外す。inherits: false で子�
     };
   };
   const place = host();
-  getRoot().mount(Dot, place);
+  root.mount(Dot, place);
   const dot = place.querySelector(".dot") as HTMLElement, kid = place.querySelector(".kid") as HTMLElement;
-  equal(getComputedStyle(dot).left, "50px", "初期値 0.5");
-  equal(getComputedStyle(kid).width, "1px", "子は初期値 0 のまま(受け継がない)");
+  expect(getComputedStyle(dot).left, "初期値 0.5").toEqual("50px");
+  expect(getComputedStyle(kid).width, "子は初期値 0 のまま(受け継がない)").toEqual("1px");
   api.set!(0.8);
-  equal(getComputedStyle(dot).left, "80px", "0.8 に変えた後");
+  expect(getComputedStyle(dot).left, "0.8 に変えた後").toEqual("80px");
   api.set!(null);
-  equal(getComputedStyle(dot).left, "0px", "null で外した後");
-  ok(!(dot.getAttribute("style") ?? "").includes("--"), `style 属性に変数が残っています: ${dot.getAttribute("style")}`);
+  expect(getComputedStyle(dot).left, "null で外した後").toEqual("0px");
+  expect(!(dot.getAttribute("style") ?? "").includes("--"), `style 属性に変数が残っています: ${dot.getAttribute("style")}`).toBe(true);
 });
 
 test("@property:正しい登録は残り、捨てられた登録だけを開発時の確認が知らせる", () => {
@@ -48,8 +74,8 @@ test("@property:正しい登録は残り、捨てられた登録だけを開発�
     // フォントに依存する単位は initial-value に書けない。ブラウザが規則を捨てる
     return { view: html(<div style={{ [`--${b}`]: 1 }} />), style: css`@property --${b} { syntax: "<length>"; inherits: false; initial-value: 1em; }` };
   };
-  getRoot().mount(Good, host());
-  getRoot().mount(Bad, host());
+  root.mount(Good, host());
+  root.mount(Bad, host());
   const props: { name: string; inherits: boolean }[] = [];
   const walk = (rules: CSSRuleList) => {
     for (const rule of Array.from(rules)) {
@@ -59,9 +85,9 @@ test("@property:正しい登録は残り、捨てられた登録だけを開発�
     }
   };
   for (const sheet of document.adoptedStyleSheets) walk(sheet.cssRules);
-  ok(props.some(p => p.name.startsWith("--g") && !p.inherits), `正しい登録が残っていません: ${JSON.stringify(props)}`);
-  ok(!props.some(p => p.name.startsWith("--b")), "1em の登録が残っています(捨てられるはず)");
-  equal(violations() - before, 1, "知らせた数");
+  expect(props.some(p => p.name.startsWith("--g") && !p.inherits), `正しい登録が残っていません: ${JSON.stringify(props)}`).toBe(true);
+  expect(!props.some(p => p.name.startsWith("--b")), "1em の登録が残っています(捨てられるはず)").toBe(true);
+  expect(violations() - before, "知らせた数").toEqual(1);
 });
 
 test("@scope:自分の要素とフォームの部品に効き、子のスタンザの中身には効かない(根は親が置ける)", () => {
@@ -73,13 +99,13 @@ test("@scope:自分の要素とフォームの部品に効き、子のスタン�
     `,
   });
   const place = host();
-  getRoot().mount(Parent, place);
+  root.mount(Parent, place);
   const width = (selector: string) => getComputedStyle(place.querySelector(selector)!).borderTopWidth;
-  equal(width(".own"), "4px", "自分の <p>");
-  equal(width("textarea"), "4px", "<textarea>(Safari 26.0〜26.3 では効かない)");
-  equal(width("input"), "4px", "<input>(Safari 26.0〜26.3 では効かない)");
-  equal(width(".child-root"), "4px", "子のスタンザの根(親が置ける)");
-  equal(width(".child"), "0px", "子のスタンザの中の <p>");
+  expect(width(".own"), "自分の <p>").toEqual("4px");
+  expect(width("textarea"), "<textarea>(Safari 26.0〜26.3 では効かない)").toEqual("4px");
+  expect(width("input"), "<input>(Safari 26.0〜26.3 では効かない)").toEqual("4px");
+  expect(width(".child-root"), "子のスタンザの根(親が置ける)").toEqual("4px");
+  expect(width(".child"), "子のスタンザの中の <p>").toEqual("0px");
 });
 
 test("@layer:導入先の CSS(レイヤーの外)は、詳細度に関係なくスタンザの CSS に勝つ", () => {
@@ -88,8 +114,8 @@ test("@layer:導入先の CSS(レイヤーの外)は、詳細度に関係なく�
     style: css`.x.page-wins.page-wins.page-wins { color: rgb(9, 9, 9); }`,
   });
   const place = host();
-  getRoot().mount(Styled, place);
-  equal(getComputedStyle(place.querySelector(".x")!).color, "rgb(1, 2, 3)", "文字の色(index.html の .page-wins)");
+  root.mount(Styled, place);
+  expect(getComputedStyle(place.querySelector(".x")!).color, "文字の色(導入先の .page-wins)").toEqual("rgb(1, 2, 3)");
 });
 
 test("css.island:型セレクタで始まる入れ子の規則が島の中に効く(CSS の入れ子)", () => {
@@ -101,12 +127,12 @@ test("css.island:型セレクタで始まる入れ子の規則が島の中に効
     };
   };
   const place = host();
-  getRoot().mount(Host, place);
+  root.mount(Host, place);
   const island = place.querySelector("[data-island]")!;
   const inside = document.createElement("div");   // 島の中は外のライブラリが書く
   inside.className = "inside";
   island.append(inside);
-  equal(getComputedStyle(inside).borderTopWidth, "3px", "島の中の div.inside");
+  expect(getComputedStyle(inside).borderTopWidth, "島の中の div.inside").toEqual("3px");
 });
 
 test("一覧の行:行ごとの CSS 変数が並べ替えでも行に付いて回り、フォーカスが残る", () => {
@@ -126,17 +152,17 @@ test("一覧の行:行ごとの CSS 変数が並べ替えでも行に付いて�
     };
   };
   const place = host();
-  getRoot().mount(Rows, place);
+  root.mount(Rows, place);
   api.set!([{ id: "a", x: 10 }, { id: "b", x: 20 }, { id: "c", x: 30 }]);
   const rowsNow = () => [...place.querySelectorAll("li")];
   const [a, b, c] = rowsNow();
-  equal(rowsNow().map(li => getComputedStyle(li).marginLeft), ["10px", "20px", "30px"], "最初の位置");
+  expect(rowsNow().map(li => getComputedStyle(li).marginLeft), "最初の位置").toEqual(["10px", "20px", "30px"]);
   b!.querySelector("input")!.focus();
   api.set!([{ id: "c", x: 30 }, { id: "a", x: 10 }, { id: "b", x: 20 }]);
-  equal(rowsNow().map(li => li.getAttribute("data-key")), ["c", "a", "b"], "並べ替えた順");
-  ok(rowsNow()[0] === c && rowsNow()[1] === a && rowsNow()[2] === b, "行の要素が作り直されました");
-  equal(rowsNow().map(li => getComputedStyle(li).marginLeft), ["30px", "10px", "20px"], "並べ替えた後の位置");
-  ok(document.activeElement === b!.querySelector("input"), "動かした行の入力欄からフォーカスが外れました");
+  expect(rowsNow().map(li => li.getAttribute("data-key")), "並べ替えた順").toEqual(["c", "a", "b"]);
+  expect(rowsNow()[0] === c && rowsNow()[1] === a && rowsNow()[2] === b, "行の要素が作り直されました").toBe(true);
+  expect(rowsNow().map(li => getComputedStyle(li).marginLeft), "並べ替えた後の位置").toEqual(["30px", "10px", "20px"]);
+  expect(document.activeElement === b!.querySelector("input"), "動かした行の入力欄からフォーカスが外れました").toBe(true);
 });
 
 test("イベントの委譲:泡立たない toggle と scroll が届く", async () => {
@@ -158,9 +184,9 @@ test("イベントの委譲:泡立たない toggle と scroll が届く", async 
     };
   };
   const place = host();
-  getRoot().mount(Ev, place);
+  root.mount(Ev, place);
   (place.querySelector("details") as HTMLDetailsElement).open = true;
-  await waitFor(() => place.querySelector(".t")!.textContent !== "0", "toggle");
+  await vi.waitFor(() => expect(place.querySelector(".t")!.textContent, "toggle を受けた数").toBe("1"));
   (place.querySelector(".scroller") as HTMLElement).scrollTop = 50;   // scroll は次の描画の更新で起きる
-  await waitFor(() => place.querySelector(".s")!.textContent !== "0", "scroll");
+  await vi.waitFor(() => expect(place.querySelector(".s")!.textContent, "scroll を受けた数").not.toBe("0"));
 });
