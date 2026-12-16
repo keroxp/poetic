@@ -1,7 +1,10 @@
 // 定義ごとのテンプレートと CSS を文書に入れる(定義ごとに 1 回)。
 
+import { DEV } from "../env.ts";
 import { type Rendered, toDOM } from "../render.ts";
 import { listenFor } from "./events.ts";
+import { keepsAtProperty } from "./support.ts";
+import { reportViolation } from "./watch.ts";
 
 /** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
 const sheets = new Map<string, CSSStyleSheet>();
@@ -35,6 +38,32 @@ export function install(rendered: Rendered) {
     } else if ((sheet as CSSStyleSheet & { source?: string }).source === css) continue;
     sheet.replaceSync(css);
     (sheet as CSSStyleSheet & { source?: string }).source = css;
+    if (DEV) {
+      const names = rendered.styleVars.find(v => v.id === id)?.names;
+      if (names) checkRegistered(sheet, id, names);
+    }
+  }
+}
+
+/**
+ * 開発時だけ:束縛したカスタムプロパティの @property を、ブラウザが受け付けたか確かめる(syntax と initial-value が合わないと、
+ * ブラウザは黙って規則を捨て、変数は子孫へ受け継がれる)。値は自前で判定せず、挿したシートに規則が残ったかをブラウザに聞く。
+ * 外れていたら、開発時の見張りと同じ道(違反の数と console.error)で知らせる。例外にしないのは、ページは動くから(遅くなるだけ)。
+ * @property を残さない環境(happy-dom)では確かめない。残るかどうかは keep で差し替えられる(テスト用)。
+ */
+export function checkRegistered(sheet: { cssRules: ArrayLike<unknown> }, id: string, names: readonly string[], keep: () => boolean = keepsAtProperty) {
+  if (!keep()) return;
+  const found = new Map<string, boolean>();
+  const walk = (rules: ArrayLike<unknown>) => {
+    for (const rule of Array.from(rules) as { name?: unknown; syntax?: unknown; inherits?: unknown; cssRules?: ArrayLike<unknown> }[]) {
+      if (typeof rule.name === "string" && typeof rule.syntax === "string" && typeof rule.inherits === "boolean") found.set(rule.name, rule.inherits);
+      if (rule.cssRules) walk(rule.cssRules);   // @layer、@scope、入れ子の中
+    }
+  };
+  walk(sheet.cssRules);
+  for (const name of names) {
+    if (found.get(name) === false) continue;
+    reportViolation(id, `style の ${name} の @property をブラウザが捨てました(syntax と initial-value を確かめます。${found.has(name) ? "inherits が false でもありません" : "規則が残っていません"})`);
   }
 }
 

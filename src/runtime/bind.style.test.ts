@@ -136,22 +136,15 @@ test("束縛した変数が inherits: false の @property で登録されてい�
   assert.throws(() => renderStanza(defOf(V)), /大域/);
 });
 
-test("@property の検査:syntax か initial-value がなければ(syntax が * なら initial-value は要らない)例外、大文字でも通る", () => {
+test("@property の検査(描画時):@property と inherits: false があること(大文字でも通る)。syntax と initial-value は見ない(開発時にブラウザが確かめる)", () => {
   const render = (rule: string) => renderStanza(defOf((): StanzaDefinition => {
     const x = defineName("x");
     return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css`@property --${x} { ${rule} }` };
   }));
-  assert.throws(() => render(`inherits: false; initial-value: 0;`), /syntax がありません/);
-  assert.throws(() => render(`syntax: "<number>"; inherits: false;`), /initial-value がありません/);
-  assert.throws(() => render(`syntax: "<number>"; inherits: false; initial-value: ;`), /initial-value がありません/);
   assert.throws(() => render(`syntax: "<number>"; initial-value: 0;`), /inherits: false がありません/);
-  assert.throws(() => render(`syntax: "<number>"; inherits: false; initial-value: foo;`), /initial-value「foo」が syntax <number> に合いません/);
-  assert.throws(() => render(`syntax: "<length>"; inherits: false; initial-value: 5;`), /合いません/);
-  assert.throws(() => render(`syntax: "<percentage>"; inherits: false; initial-value: 5px;`), /合いません/);
-  for (const ok of [`"<number>"; inherits: false; initial-value: -1.5e2`, `"<length>"; inherits: false; initial-value: 0`, `"<length>"; inherits: false; initial-value: 12PX`, `"<percentage>"; inherits: false; initial-value: .5%`, `"<integer>"; inherits: false; initial-value: 3`, `"<color>"; inherits: false; initial-value: red`]) {
-    assert.doesNotThrow(() => render(`syntax: ${ok}`), ok);
-  }
-  assert.doesNotThrow(() => render(`syntax: "*"; inherits: false;`));
+  assert.throws(() => render(`syntax: "<number>"; inherits: true; initial-value: 0;`), /inherits: false がありません/);
+  assert.doesNotThrow(() => render(`inherits: false;`));
+  assert.doesNotThrow(() => render(`syntax: "<number>"; inherits: false; initial-value: foo;`));
   assert.doesNotThrow(() => render(`SYNTAX: "<number>"; INHERITS: FALSE; INITIAL-VALUE: 0;`));
   const upper = renderStanza(defOf((): StanzaDefinition => {
     const x = defineName("x");

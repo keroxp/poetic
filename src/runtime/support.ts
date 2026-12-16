@@ -48,6 +48,16 @@ function nestingKept(): boolean {
   }
 }
 
+let keeps: boolean | undefined;
+/**
+ * この環境は、構築可能なシートに @property を残すか(開発時の登録の確認が意味を持つか)。happy-dom は残さない(規則を捨てる)ので、確認を飛ばす。
+ * 実際のブラウザは、有効な @property を CSSPropertyRule として残す
+ */
+export function keepsAtProperty(): boolean {
+  if (keeps === undefined) keeps = ruleKept(`@property --poetic-probe { syntax: "<number>"; inherits: false; initial-value: 0 }`);
+  return keeps;
+}
+
 let checked = false;
 
 /** 必須の機能がなければ、足りない機能と対応ブラウザの下限を書いた例外を投げる。成功は覚えて、2 回目からは調べない */

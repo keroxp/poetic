@@ -249,7 +249,7 @@ view: html(<div>
   - 1 つの要素に置ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に置いて重ねる。
 - **要素ごとの数値(位置や大きさ)は CSS 変数に束縛し、CSS の `var()` で読む**:`style={{ [`--${x}`]: row.bind.x }}` と `left: calc(var(--${x}) * 100%)`。
   - `style` に書けるのは**カスタムプロパティ(`--` で始まるキー)だけ**。値は有限の数値か、その束縛(`bind`、派生、行の `bind`)。`null` / `undefined` ならその変数を外す。文字列(`style="…"`)、`--` で始まらないキー(`color`)、数値以外の値(文字列、`NaN`、真偽値)は描画時、または値が数値以外になったときの例外。見た目は `style` 欄の CSS に書く。ランタイムは値が変わったときだけ `style.setProperty` で書く(作者が `style` 属性を書くわけではない)。
-  - **名前は `defineName` で作り、`style` 欄(CSS)で `@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }` と登録する。**`inherits: false` の登録は必須で、`@property` がない、または `inherits: false` でないと描画エラーになる。登録しない変数は子孫に受け継がれ、要素が多く子も多いと、スタイルの計算が約 2.5 倍遅い(Chrome 156、子 20 個の要素 2000 個:登録なし 23.5〜24.8 ms、登録あり 9.4〜11.4 ms。登録した値は型付きの `attr()` の 9.2〜10.5 ms と同じ速さ)。
+  - **名前は `defineName` で作り、`style` 欄(CSS)で `@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }` と登録する。**`@property` があることと `inherits: false` は描画時に検査し(ない、または `inherits: false` でないと描画エラー。`css.island` の中の `@property` は登録されない)、ブラウザが規則を受け付けたか(`syntax` と `initial-value` が合っているか。合わないとブラウザは黙って捨て、変数は受け継がれる)は、開発時にそのブラウザで検査して、見張りと同じ道(違反の数と `console.error`)で知らせる。登録しない変数は子孫に受け継がれ、要素が多く子も多いと、スタイルの計算が約 2.5 倍遅い(Chrome 156、子 20 個の要素 2000 個:登録なし 23.5〜24.8 ms、登録あり 9.4〜11.4 ms。登録した値は型付きの `attr()` の 9.2〜10.5 ms と同じ速さ)。
   - 例:`const x = defineName("x");` `view`:`<section style={{ [`--${x}`]: row.bind.x }} />`、`style`:`` css`@property --${x} { … } .pane { left: calc(var(--${x}) * 100%); }` ``(`examples/split-panes`)。
 - **状態の初期値に、現在時刻や乱数を使わない。**初期値は定義の時点で 1 回だけ評価され、テンプレートにも、すべてのインスタンスにも同じ値が入る。時刻や乱数は `connect` や `defineHandler` で決めて操作の引数に渡す。
 - **スタンザの `view` は根の要素を 1 つにする**(断片 `<>…</>` で複数の要素を並べない)。

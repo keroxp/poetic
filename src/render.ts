@@ -95,6 +95,8 @@ export interface Rendered {
   styles: { id: string; css: string; island: string }[];
   /** styles をつないだもの(レイヤーには包まない) */
   css: string;
+  /** スタンザごとの、style={{ "--x": … }} で束縛したカスタムプロパティの名前(開発時に、ブラウザが @property を受け付けたか確かめる) */
+  styleVars: { id: string; names: string[] }[];
 }
 
 function newContext(): Context {
@@ -104,7 +106,10 @@ function newContext(): Context {
 function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
   checkStyleVars(ctx);
   const styles = ctx.css.map(def => ({ id: def.id, css: scopedCss(def, ctx.slotOwners.has(def)), island: islandCss(def, ctx.slotOwners.has(def)) })).filter(s => s.css || s.island);
-  return { mounts, templates: ctx.templates, styles, css: styles.flatMap(s => [s.css, s.island].filter(Boolean)).join("\n") };
+  const byOwner = new Map<string, string[]>();
+  for (const [name, owner] of ctx.styleVars) byOwner.set(owner.id, [...(byOwner.get(owner.id) ?? []), name]);
+  const styleVars = [...byOwner].map(([id, names]) => ({ id, names }));
+  return { mounts, templates: ctx.templates, styles, css: styles.flatMap(s => [s.css, s.island].filter(Boolean)).join("\n"), styleVars };
 }
 
 /**
@@ -579,45 +584,23 @@ function renderStyleVars(value: unknown, owner: Def, ctx: Context, row: Row | un
   return parts.join(";");
 }
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
-/** initial-value が syntax に合わないか。<number> <integer> <length> <percentage> だけ見る(ほかは合うとみなす) */
-function mismatch(kind: string, value: string): boolean {
-  const ok = (re: string) => !new RegExp(`^(?:${re})$`, "i").test(value);
-  switch (kind) {
-    case "<number>": return ok(NUMBER);
-    case "<integer>": return ok(String.raw`[+-]?\d+`);
-    case "<percentage>": return ok(`${NUMBER}%`);
-    case "<length>": return ok(`${NUMBER}(?:px|em|rem|ex|ch|cap|ic|lh|rlh|vw|vh|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc)|[+-]?0+(?:\.0+)?`);
-    default: return false;
-  }
-}
-
 /**
- * 束縛したカスタムプロパティは、有効な inherits: false の @property で登録する(登録しないと子孫へ受け継がれ、子が多いと遅い)。
- * ブラウザは syntax のない @property と、syntax が "*" でないのに initial-value のない @property を捨てる(登録されず、継承する)ので、
- * それも登録とは認めない。at 規則の名前と値は大文字小文字を区別しない。css.island の中の @property は入れ子になって捨てられる(登録されない)。
+ * 束縛したカスタムプロパティは、スタンザの style(css)に、inherits: false の @property で登録する(登録しないと子孫へ受け継がれ、子が多いと遅い)。
+ * 描画時に見るのは、@property があることと inherits: false(大文字小文字は区別しない)だけ。css.island の中の @property は入れ子になって捨てられる。
+ * ブラウザが規則を受け付けたか(syntax と initial-value が合っているか)は、値を自前で判定せず、開発時にブラウザで確かめる(runtime/install.ts)。
  */
 function checkStyleVars(ctx: Context) {
   if (!ctx.styleVars.size) return;
-  const declared = new Map<string, string | null>();   // 名前 → 有効でない理由(有効なら null)
+  const declared = new Map<string, boolean>();   // 名前 → inherits: false か
   const inIsland = new Set<string>();
   const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const def of ctx.css) {
-    for (const m of strip(def.css.join("\n")).matchAll(/@property\s+(--[^\s{]+)\s*\{([^}]*)\}/gi)) {
-      const body = m[2]!;
-      const syntax = /(?:^|[;\s])syntax\s*:\s*(?:"([^"]*)"|'([^']*)')/i.exec(body);
-      const kind = syntax ? (syntax[1] ?? syntax[2])!.trim() : undefined;
-      declared.set(m[1]!, !/(?:^|[;\s])inherits\s*:\s*false\b/i.test(body) ? "inherits: false がありません"
-        : kind === undefined || kind === "" ? "syntax がありません(ブラウザは syntax のない @property を捨てます)"
-        : kind !== "*" && !/(?:^|[;\s])initial-value\s*:\s*[^;}\s]/i.test(body) ? `initial-value がありません(syntax が "*" でないと、ブラウザは捨てます)`
-        : mismatch(kind, /(?:^|[;\s])initial-value\s*:\s*([^;}]*)/i.exec(body)?.[1]?.trim() ?? "") ? `initial-value「${/(?:^|[;\s])initial-value\s*:\s*([^;}]*)/i.exec(body)![1]!.trim()}」が syntax ${kind} に合いません(ブラウザは捨てます)`
-        : null);
-    }
+    for (const m of strip(def.css.join("\n")).matchAll(/@property\s+(--[^\s{]+)\s*\{([^}]*)\}/gi)) declared.set(m[1]!, /(?:^|[;\s])inherits\s*:\s*false\b/i.test(m[2]!));
     for (const m of strip(def.islandCss.join("\n")).matchAll(/@property\s+(--[^\s{]+)/gi)) inIsland.add(m[1]!);
   }
   for (const [name, owner] of ctx.styleVars) {
-    const problem = declared.has(name) ? declared.get(name) : inIsland.has(name) ? "css.island の中の @property は登録されません(css`…` に書きます)" : "@property がありません";
-    if (problem === null) continue;
+    if (declared.get(name) === true) continue;
+    const problem = declared.has(name) ? "inherits: false がありません" : inIsland.has(name) ? "css.island の中の @property は登録されません(css`…` に書きます)" : "@property がありません";
     throw new Error(`${owner.id}: style の ${name} は、スタンザの style(css)で @property ${name} { syntax: "<number>"; inherits: false; initial-value: 0 } と登録します(${problem}。名前は defineName で得たものを使います)`);
   }
 }
