@@ -1,8 +1,8 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial, defineName } from "poetic";
 import * as model from "./panes.model.ts";
 
 /**
- * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は data-* から CSS が決める。
+ * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は要素ごとの CSS 変数から CSS が決める。
  * 分割の箱を作らないので、木を変えてもペインの要素は DOM の中で動かない(入力中の文字・カーソル・スクロールが残る)。
  */
 export const SplitPanes = (): StanzaDefinition => {
@@ -20,6 +20,9 @@ export const SplitPanes = (): StanzaDefinition => {
   const panes = defineEach(state, model.panes, pane => pane.id);
   const text = defineInitial(panes, pane => pane.text);   // 行を作ったときの入力欄の中身。入力中の文字は欄が持つ
   const dividers = defineEach(state, model.dividers, divider => divider.id);
+  // 要素ごとの位置は CSS 変数に束縛する。@property で inherits: false に登録する(登録しないと子孫に受け継がれ、子が多いと遅い)
+  const x = defineName("x"), y = defineName("y"), w = defineName("w"), h = defineName("h");
+  const place = (item: { bind: { x: any; y: any; w: any; h: any } }) => ({ [`--${x}`]: item.bind.x, [`--${y}`]: item.bind.y, [`--${w}`]: item.bind.w, [`--${h}`]: item.bind.h });
 
   return {
     view: html(
@@ -35,7 +38,7 @@ export const SplitPanes = (): StanzaDefinition => {
             {panes.map(pane => (
               <section
                 class="pane"
-                data-x={pane.bind.x} data-y={pane.bind.y} data-w={pane.bind.w} data-h={pane.bind.h}
+                style={place(pane)}
                 data-active={pane.bind.active}
                 onFocusIn={actions.setActive.with(pane.bind.id)}
                 onPointerDown={actions.setActive.with(pane.bind.id)}
@@ -55,7 +58,7 @@ export const SplitPanes = (): StanzaDefinition => {
                 aria-orientation={divider.bind.orientation}
                 data-direction={divider.bind.direction}
                 data-dragging={divider.bind.dragging}
-                data-x={divider.bind.x} data-y={divider.bind.y} data-w={divider.bind.w} data-h={divider.bind.h}
+                style={place(divider)}
                 onDblClick={actions.resetRatio.with(divider.bind.id)}
               />
             ))}
@@ -64,8 +67,12 @@ export const SplitPanes = (): StanzaDefinition => {
         <pre class="dom-view">{view.bind.tree}</pre>
       </div>
     ),
-    // 位置は data-* の数値を attr() で読む(型付きの attr() は Chrome 133 以降)
+    // 位置は style={{ "--x": … }} で束縛した CSS 変数を var() で読む
     style: css`
+      @property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }
+      @property --${y} { syntax: "<number>"; inherits: false; initial-value: 0; }
+      @property --${w} { syntax: "<number>"; inherits: false; initial-value: 1; }
+      @property --${h} { syntax: "<number>"; inherits: false; initial-value: 1; }
       :scope { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
       .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--border); }
       output { color: var(--muted); font-size: 13px; }
@@ -74,14 +81,10 @@ export const SplitPanes = (): StanzaDefinition => {
       .dividers { pointer-events: none; }
       .pane, .divider {
         position: absolute;
-        --x: attr(data-x type(<number>), 0);
-        --y: attr(data-y type(<number>), 0);
-        --w: attr(data-w type(<number>), 1);
-        --h: attr(data-h type(<number>), 1);
       }
       .pane {
-        left: calc(var(--x) * 100% + 3px); top: calc(var(--y) * 100% + 3px);
-        width: calc(var(--w) * 100% - 6px); height: calc(var(--h) * 100% - 6px);
+        left: calc(var(--${x}) * 100% + 3px); top: calc(var(--${y}) * 100% + 3px);
+        width: calc(var(--${w}) * 100% - 6px); height: calc(var(--${h}) * 100% - 6px);
         display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
       }
       .pane-header { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
@@ -90,12 +93,12 @@ export const SplitPanes = (): StanzaDefinition => {
       textarea:focus { outline: none; }
       .divider { pointer-events: auto; }
       .divider[data-direction="row"] {
-        left: calc(var(--x) * 100% - 3px); top: calc(var(--y) * 100%);
-        width: 6px; height: calc(var(--h) * 100%); cursor: col-resize;
+        left: calc(var(--${x}) * 100% - 3px); top: calc(var(--${y}) * 100%);
+        width: 6px; height: calc(var(--${h}) * 100%); cursor: col-resize;
       }
       .divider[data-direction="column"] {
-        left: calc(var(--x) * 100%); top: calc(var(--y) * 100% - 3px);
-        width: calc(var(--w) * 100%); height: 6px; cursor: row-resize;
+        left: calc(var(--${x}) * 100%); top: calc(var(--${y}) * 100% - 3px);
+        width: calc(var(--${w}) * 100%); height: 6px; cursor: row-resize;
       }
       .divider:hover, .divider[data-dragging="true"] { background: var(--accent); }
     `,

@@ -1,6 +1,6 @@
 // data-bind の記録を DOM に書く(テキストと属性)。
 
-import { attrText } from "../attr.ts";
+import { attrText, styleVarText } from "../attr.ts";
 import { applyTest, dig } from "../define.ts";
 import { rowsOf } from "./each.ts";
 import type { Instance } from "./context.ts";
@@ -33,6 +33,13 @@ function write(el: Element, name: string, value: unknown) {
   if (name === "#text") {
     const text = value === undefined || value === null ? "" : String(value);
     if (el.textContent !== text) el.textContent = text;
+    return;
+  }
+  if (name.startsWith("style:")) {   // style={{ "--x": … }}:要素のカスタムプロパティ(変わったときだけ書く。null と undefined は外す)
+    const prop = name.slice(6), style = (el as HTMLElement).style;
+    const text = styleVarText(prop, value);
+    if (text === null) { if (style.getPropertyValue(prop) !== "") style.removeProperty(prop); }
+    else if (style.getPropertyValue(prop) !== text) style.setProperty(prop, text);
     return;
   }
   const text = attrText(el.localName, name, value);

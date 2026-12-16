@@ -3,7 +3,7 @@
 import { eventName, isInitialAttr, REACT_NAMES } from "./dom-names.ts";
 import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, HandlerRef, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
-import { attrText } from "./attr.ts";
+import { attrText, styleVarText } from "./attr.ts";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
@@ -81,6 +81,8 @@ interface Context {
   templating: number;
   /** children を渡したスタンザ(差し込み口の中身の持ち主)。CSS を差し込み口の中にもスコープする */
   slotOwners: Set<Def>;
+  /** style={{ "--x": … }} で書いたカスタムプロパティの名前 → 書いたスタンザ(@property の登録を検査する) */
+  styleVars: Map<string, Def>;
 }
 
 /** 描いた結果。ブラウザのランタイムが、置き場所に足し、テンプレートと CSS を文書に入れる。 */
@@ -93,15 +95,21 @@ export interface Rendered {
   styles: { id: string; css: string; island: string }[];
   /** styles をつないだもの(レイヤーには包まない) */
   css: string;
+  /** スタンザごとの、style={{ "--x": … }} で束縛したカスタムプロパティの名前(開発時に、ブラウザが @property を受け付けたか確かめる) */
+  styleVars: { id: string; names: string[] }[];
 }
 
 function newContext(): Context {
-  return { css: [], templates: new Map(), templating: 0, slotOwners: new Set() };
+  return { css: [], templates: new Map(), templating: 0, slotOwners: new Set(), styleVars: new Map() };
 }
 
 function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
+  checkStyleVars(ctx);
   const styles = ctx.css.map(def => ({ id: def.id, css: scopedCss(def, ctx.slotOwners.has(def)), island: islandCss(def, ctx.slotOwners.has(def)) })).filter(s => s.css || s.island);
-  return { mounts, templates: ctx.templates, styles, css: styles.flatMap(s => [s.css, s.island].filter(Boolean)).join("\n") };
+  const byOwner = new Map<string, string[]>();
+  for (const [name, owner] of ctx.styleVars) byOwner.set(owner.id, [...(byOwner.get(owner.id) ?? []), name]);
+  const styleVars = [...byOwner].map(([id, names]) => ({ id, names }));
+  return { mounts, templates: ctx.templates, styles, css: styles.flatMap(s => [s.css, s.island].filter(Boolean)).join("\n"), styleVars };
 }
 
 /**
@@ -483,7 +491,12 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   const events: string[] = [];
   for (const [name, value] of Object.entries(node.props)) {
     // 属性名は HTML では大文字小文字を区別しない
-    if (name.toLowerCase() === "style") throw new Error(`${owner.id}: style 属性は書けません。見た目は css で、値はチャネルで渡します`);
+    if (name.toLowerCase() === "style") {
+      if (name !== "style") throw new Error(`${owner.id}: style 属性は書けません。見た目は css で、値はチャネルで渡します`);
+      const text = renderStyleVars(value, owner, ctx, row, binds);
+      if (text) attrs.set("style", text);
+      continue;
+    }
     if (!/^[^\s"'<>/=\u0000-\u001f]+$/.test(name)) throw new Error(`${owner.id}: 属性の名前 ${JSON.stringify(name)} は書けません`);
     // ランタイムが目印に使う属性は、手で書かせない(委譲のリスナーや描き直しが、本物の目印として読んでしまう)
     if (RESERVED_ATTRS.has(name.toLowerCase())) throw new Error(`${owner.id}: 属性 ${name} は Poetic が内部で使うので書けません`);
@@ -540,6 +553,56 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   for (const [name, value] of options.extra ?? []) attrs.set(name, value);
   if (VOID.has(node.tag) && node.children.length) throw new Error(`${owner.id}: <${node.tag}> は子を持てません`);
   return elementNode(node.tag, attrs, VOID.has(node.tag) ? [] : inner);
+}
+
+const STYLE_HELP = `style には要素ごとのカスタムプロパティだけを書けます(style={{ [\`--\${x}\`]: row.bind.x }}。x は defineName で得た名前で、@property で登録します)。見た目は css で、値はチャネルで渡します`;
+
+/**
+ * style={{ "--x": 値 }}:要素ごとの数値を CSS 変数で渡す。キーは -- で始まる名前だけ、値は有限の数値かその束縛(null と undefined は外す)。
+ * 束縛は data-bind に style:名前 として記録する(ランタイムが style.setProperty で書く)。定数と束縛の現在値は style 属性に書く。
+ */
+function renderStyleVars(value: unknown, owner: Def, ctx: Context, row: Row | undefined, binds: string[]): string {
+  const proto = typeof value === "object" && value !== null ? Object.getPrototypeOf(value) : undefined;
+  if (typeof value !== "object" || value === null || value instanceof Binding || (proto !== Object.prototype && proto !== null)) {
+    throw new Error(`${owner.id}: style 属性は書けません。${STYLE_HELP}`);
+  }
+  const parts: string[] = [];
+  for (const [key, v] of Object.entries(value)) {
+    if (!/^--[A-Za-z0-9_-]+$/.test(key)) throw new Error(`${owner.id}: style のキー ${JSON.stringify(key)} は書けません。${STYLE_HELP}`);
+    if (!ctx.styleVars.has(key)) ctx.styleVars.set(key, owner);
+    let current: unknown = v;
+    if (v instanceof Binding) {
+      current = valueOf(v, owner, row)?.value;
+      binds.push(`${encodeURIComponent(`style:${key}`)}:${v.path}`);
+    } else if (typeof v !== "number" && v !== null && v !== undefined) {
+      throw new Error(`${owner.id}: style の ${key} に書けない値です。書けるのは有限の数値かその束縛です`);
+    }
+    let text: string | null;
+    try { text = styleVarText(key, current); } catch (error) { throw new Error(`${owner.id}: ${(error as Error).message}`); }
+    if (text !== null) parts.push(`${key}:${text}`);
+  }
+  return parts.join(";");
+}
+
+/**
+ * 束縛したカスタムプロパティは、スタンザの style(css)に、inherits: false の @property で登録する(登録しないと子孫へ受け継がれ、子が多いと遅い)。
+ * 描画時に見るのは、@property があることと inherits: false(大文字小文字は区別しない)だけ。css.island の中の @property は入れ子になって捨てられる。
+ * ブラウザが規則を受け付けたか(syntax と initial-value が合っているか)は、値を自前で判定せず、開発時にブラウザで確かめる(runtime/install.ts)。
+ */
+function checkStyleVars(ctx: Context) {
+  if (!ctx.styleVars.size) return;
+  const declared = new Map<string, boolean>();   // 名前 → inherits: false か
+  const inIsland = new Set<string>();
+  const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const def of ctx.css) {
+    for (const m of strip(def.css.join("\n")).matchAll(/@property\s+(--[^\s{]+)\s*\{([^}]*)\}/gi)) declared.set(m[1]!, /(?:^|[;\s])inherits\s*:\s*false\b/i.test(m[2]!));
+    for (const m of strip(def.islandCss.join("\n")).matchAll(/@property\s+(--[^\s{]+)/gi)) inIsland.add(m[1]!);
+  }
+  for (const [name, owner] of ctx.styleVars) {
+    if (declared.get(name) === true) continue;
+    const problem = declared.has(name) ? "inherits: false がありません" : inIsland.has(name) ? "css.island の中の @property は登録されません(css`…` に書きます)" : "@property がありません";
+    throw new Error(`${owner.id}: style の ${name} は、スタンザの style(css)で @property ${name} { syntax: "<number>"; inherits: false; initial-value: 0 } と登録します(${problem}。名前は defineName で得たものを使います)`);
+  }
 }
 
 /** 初期値を書いてよい場所か:自分の defineInitial で、行ごとの初期値なら、その defineEach の rows.map(…) の中。 */

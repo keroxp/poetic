@@ -51,3 +51,13 @@ export function attrText(tag: string, name: string, value: unknown): string | nu
   }
   return text;
 }
+
+/**
+ * style={{ "--x": … }} の値(カスタムプロパティ)を CSS の値の文字列にする。書けるのは有限の数値だけ(null と undefined は外す)。
+ * 文字列を許すと「;」や「}」で CSS を壊せるので、channel.ts の finite と同じく数値以外は例外にする。
+ */
+export function styleVarText(name: string, value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new TypeError(`style の ${name} に有限の数値以外が渡されました: ${String(value)}`);
+  return Object.is(value, -0) ? "0" : String(value);
+}

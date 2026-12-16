@@ -17,6 +17,10 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 | `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄、枠と中身、アニメーションの名前、非同期の操作、既存のコードに足す) |
 | `notes/` | 決まった設計 [notes/design.md](notes/design.md) 、実害のあるバグと性能の問題 [notes/bugs.md](notes/bugs.md)、懸念と疑問 [notes/concerns.md](notes/concerns.md) |
 
+## 対応ブラウザ
+
+Chrome / Edge 120、Firefox 146、Safari 17.4 以降(使う機能が要る版で決めた下限で、最近 1〜2 年の版より古いものも含む。Chrome / Edge 120 と Safari 17.4 は約 3 年前の版)。下限を決めているのは、Chrome / Edge では CSS の入れ子(120)、Firefox では `@scope`(146)、Safari では `@scope` と `AbortSignal.any`(17.4)で、`createRoot` が必須の機能を調べ、足りなければ分かる例外を投げる。**既知の問題**:Safari 26.0〜26.3 は `@scope` の規則が `<input>` と `<textarea>` に当たらない(26.4 で直った)。`createRoot` の入口の判定では見つけられない。内訳は [RULES.md](RULES.md#対応ブラウザ) と [notes/design.md](notes/design.md) の 11 章。
+
 ## 使い方
 
 ```bash

@@ -69,8 +69,13 @@ function report(records: MutationRecord[]) {
   }
 }
 
-function report1(id: string, record: MutationRecord, target: Element) {
+/** 開発時の知らせ(描き直し以外の DOM の変化と同じ道):スタンザごとの違反として数え、console.error に出す */
+export function reportViolation(id: string, message: string, target?: unknown) {
   violations[id] = (violations[id] ?? 0) + 1;
+  console.error(`[stanza] ${id}: ${message}`, ...(target === undefined ? [] : [target]));
+}
+
+function report1(id: string, record: MutationRecord, target: Element) {
   const what = record.type === "attributes" ? `属性 ${record.attributeName}` : record.type === "characterData" ? "テキスト" : "子要素";
-  console.error(`[stanza] ${id}: 描き直し以外で DOM が変わりました(${what})`, target);
+  reportViolation(id, `描き直し以外で DOM が変わりました(${what})`, target);
 }

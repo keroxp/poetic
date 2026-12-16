@@ -102,10 +102,13 @@ type InitialValue<K> = K extends "value" ? string | number | null | undefined | 
 /** <textarea> の中身:定数の文字列か defineInitial の初期値。束縛は書けない */
 type TextareaChildren = string | number | InitialMarker<string | number | null | undefined> | readonly (string | number)[];
 
+/** style に書けるもの:カスタムプロパティ(`--x`)の数値かその束縛 */
+type StyleVars = { readonly [name: `--${string}`]: number | null | undefined | Binding<number | null | undefined> };
+
 /** どの要素にも書ける、Poetic の欄。T はタグ名で、ref はタグ名が一致する defineRef("T") だけを受け付ける。 */
 type PoeticProps<T extends string> = {
-  /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けない。 */
-  style?: never;
+  /** 見た目は css で書き、状態はチャネルで渡す。style 属性は書けず、要素ごとの数値だけをカスタムプロパティで渡せる(`style={{ "--x": row.bind.x }}`)。 */
+  style?: StyleVars;
   ref?: RefMarker<T>;
   /** true の間だけ、要素を DOM ごと置く(属性は書かない)。`条件 && <X />` の代わり */
   present?: Binding<boolean> | boolean;
@@ -131,7 +134,7 @@ type HtmlAttributes<T extends string> = {
 
 /** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる) */
 type OtherAttributes = {
-  [name: string]: AttrValue | InitialMarker | EventProps[keyof EventProps] | RefMarker | JSX.Element;
+  [name: string]: AttrValue | StyleVars | InitialMarker | EventProps[keyof EventProps] | RefMarker | JSX.Element;
 } & EventProps & {
   /** onclick="…" のような小文字のイベント属性は書けない。onClick={actions.x} と書く */
   [event: `on${Lowercase<string>}`]: never;
