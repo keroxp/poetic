@@ -20,6 +20,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createServer as createHttpServer, type Server } from "node:http";
+import { networkInterfaces } from "node:os";
 import { createServer, type Plugin } from "vite";
 
 interface Result { name: string; ok: boolean; detail: string; ms: number }
@@ -235,29 +237,61 @@ async function stopAll() {
   await Promise.all(launched.splice(0).map(stop));
 }
 
-// Ctrl-C で止めても、ブラウザと一時フォルダを残さない
-for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
-  process.once(sig, () => { void stopAll().finally(() => process.exit(code)); });
-}
-
-const server = await createServer({
+// Vite は middleware として使い、HTTP サーバーは自分で立てる。Vite が自分で listen すると SIGTERM を受けて
+// 先に process.exit するので、ブラウザと一時フォルダの片付けが済まない
+const vite = await createServer({
   configFile: fileURLToPath(new URL("../vite.config.ts", import.meta.url)),
   root: fileURLToPath(new URL("..", import.meta.url)),
+  appType: "mpa",
   // ページの console は転送しない(テストがわざと起こす違反の console.error が出るため)。結果は表で見る
-  server: { host: args.get("host") ?? "127.0.0.1", port, strictPort: false, forwardConsole: false },
+  server: { middlewareMode: true, hmr: false, forwardConsole: false },
   plugins: [collector],
   logLevel: "error",
 });
-await server.listen();
-const base = `${server.resolvedUrls!.local[0]!.replace(/\/$/, "")}/browser-tests/index.html`;
-const networkBase = server.resolvedUrls!.network[0]?.replace(/\/$/, "");
+const host = args.get("host") ?? "127.0.0.1";
+
+/** 使われていれば次の番号を試す */
+async function listen(first: number): Promise<{ http: Server; port: number }> {
+  for (let candidate = first; candidate < first + 20; candidate++) {
+    const http = createHttpServer(vite.middlewares);
+    const error = await new Promise<NodeJS.ErrnoException | undefined>(resolve => {
+      http.once("error", resolve);
+      http.listen(candidate, host, () => resolve(undefined));
+    });
+    if (!error) return { http, port: candidate };
+    if (error.code !== "EADDRINUSE") throw error;
+  }
+  throw new Error(`${first}〜${first + 19} 番のポートがすべて使われています`);
+}
+
+let http: Server | undefined;
+async function closeServers() {
+  const server = http;
+  if (server?.listening) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  await vite.close();
+}
+
+// Ctrl-C や SIGTERM で止めても、ブラウザと一時フォルダを残さない
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+  process.once(sig, () => { void stopAll().then(closeServers).finally(() => process.exit(code)); });
+}
+
+const listening = await listen(port);
+http = listening.http;
+const actualPort = listening.port;
+const url = (address: string) => `http://${address.includes(":") ? `[${address}]` : address}:${actualPort}`;
+const base = `${url(host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host)}/browser-tests/index.html`;
+/** ほかの端末から開く URL(全体に開いたとき) */
+const networkBase = host === "0.0.0.0" || host === "::"
+  ? Object.values(networkInterfaces()).flat().find(i => i && i.family === "IPv4" && !i.internal)?.address
+  : undefined;
 
 let passed = true;
 try {
   if (manual) {
     const query = `?run=${run}&browser=名前`;
     console.log(`次の URL をブラウザで開きます(名前は自由に変えてよい。タブは前に出しておく)。${timeout / 1000} 秒待ちます:\n  ${base}${query}`);
-    if (networkBase) console.log(`  ${networkBase}/browser-tests/index.html${query}(ほかの端末から)`);
+    if (networkBase) console.log(`  ${url(networkBase)}/browser-tests/index.html${query}(ほかの端末から)`);
     await new Promise(resolve => setTimeout(resolve, timeout));
     if (!reports.size) { console.log("✖ 結果が 1 つも届きませんでした"); passed = false; }
     for (const [browser, report] of reports) passed = print(browser, report) && passed;
@@ -281,6 +315,6 @@ try {
   passed = false;
 } finally {
   await stopAll();
-  await server.close();
+  await closeServers();
 }
 process.exit(passed ? 0 : 1);
