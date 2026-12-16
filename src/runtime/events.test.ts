@@ -835,3 +835,77 @@ test("同じ置き場所に 2 つ置いて 1 つ止めても、残った方の�
   click(b.element.querySelector("button")!);
   assert.equal(out(b.element), "1");
 });
+
+test("泡立たないイベント(dialog・popover・command・scrollend・メディア・track・canvas)が捕獲で届く", () => {
+  const media = [
+    ["onAbort", "abort"], ["onCanPlay", "canplay"], ["onCanPlayThrough", "canplaythrough"],
+    ["onDurationChange", "durationchange"], ["onEmptied", "emptied"], ["onEnded", "ended"],
+    ["onLoadedData", "loadeddata"], ["onLoadedMetadata", "loadedmetadata"], ["onLoadStart", "loadstart"],
+    ["onPause", "pause"], ["onPlay", "play"], ["onPlaying", "playing"],
+    ["onProgress", "progress"], ["onRateChange", "ratechange"], ["onResize", "resize"],
+    ["onSeeked", "seeked"], ["onSeeking", "seeking"], ["onStalled", "stalled"],
+    ["onSuspend", "suspend"], ["onTimeUpdate", "timeupdate"], ["onVolumeChange", "volumechange"],
+    ["onWaiting", "waiting"],
+  ] as const;
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ log: "" }, {
+      seen: (st, name: { v: string }) => ({ log: st.log ? `${st.log},${name.v}` : name.v }),
+    });
+    const mediaProps: Record<string, unknown> = { class: "media" };
+    for (const [prop, type] of media) mediaProps[prop] = actions.seen.with({ v: type });
+    return {
+      view: html(jsx("div", {
+        children: [
+          jsx("output", { children: state.bind.log }),
+          jsx("dialog", {
+            onCancel: actions.seen.with({ v: "cancel" }).on({ prevent: true }),
+            onClose: actions.seen.with({ v: "close" }),
+          }),
+          jsx("div", {
+            class: "pop",
+            onBeforeToggle: actions.seen.with({ v: "beforetoggle" }),
+            onCommand: actions.seen.with({ v: "command" }),
+            onScrollEnd: actions.seen.with({ v: "scrollend" }),
+          }),
+          jsx("video", { ...mediaProps, children: jsx("track", { onCueChange: actions.seen.with({ v: "cuechange" }) }) }),
+          jsx("canvas", {
+            onContextLost: actions.seen.with({ v: "contextlost" }),
+            onContextRestored: actions.seen.with({ v: "contextrestored" }),
+          }),
+        ],
+      })),
+    };
+  };
+  const place = host();
+  track(mount(S, place));
+  const dialog = place.querySelector("dialog")!;
+  const pop = place.querySelector(".pop")!;
+  const video = place.querySelector("video")!;
+  const trackEl = place.querySelector("track")!;
+  const canvas = place.querySelector("canvas")!;
+
+  // <dialog> の cancel は bubbles: false で、prevent: true により既定動作を止められる
+  assert.equal(fire(dialog, "cancel", { bubbles: false, cancelable: true }), false);
+  fire(dialog, "close", { bubbles: false });
+  fire(pop, "beforetoggle", { bubbles: false });
+  fire(pop, "command", { bubbles: false });
+  fire(pop, "scrollend", { bubbles: false });
+  for (const [, type] of media) fire(video, type, { bubbles: false });
+  fire(trackEl, "cuechange", { bubbles: false });
+  fire(canvas, "contextlost", { bubbles: false });
+  fire(canvas, "contextrestored", { bubbles: false });
+
+  const expected = ["cancel", "close", "beforetoggle", "command", "scrollend", ...media.map(([, type]) => type), "cuechange", "contextlost", "contextrestored"];
+  assert.equal(out(place), expected.join(","));
+});
+
+test("cancel は泡立つ要素(<input>)でも捕獲の委譲で届く", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
+    return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("input", { type: "file", onCancel: actions.hit })] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  fire(place.querySelector("input")!, "cancel", { bubbles: true });
+  assert.equal(out(place), "1");
+});

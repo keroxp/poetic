@@ -1,5 +1,6 @@
 // data-on の操作を、置いた根に付けたリスナーで配る(イベントの委譲)。
 
+import type { EVENTS } from "../dom-names.ts";
 import { app, instances } from "./context.ts";
 import { operation } from "./operation.ts";
 import { ownerElement } from "./ownership.ts";
@@ -142,4 +143,16 @@ function deliver(root: Element, type: string, event: Event, capture: boolean) {
   }
 }
 
-const NON_BUBBLING = new Set(["focus", "blur", "mouseenter", "mouseleave", "pointerenter", "pointerleave", "load", "error", "scroll", "toggle", "invalid"]);
+/**
+ * 泡立たないイベント。置き場所まで上がってこないため捕獲で受ける。
+ * `cancel` は <input> では泡立つが <dialog> では泡立たないため捕獲に含める。
+ * `resize` は <video> でも泡立たない。
+ */
+const NON_BUBBLING = new Set<string>([
+  "abort", "beforetoggle", "blur", "cancel", "canplay", "canplaythrough", "close", "command",
+  "contextlost", "contextrestored", "cuechange", "durationchange", "emptied", "ended", "error",
+  "focus", "invalid", "load", "loadeddata", "loadedmetadata", "loadstart",
+  "mouseenter", "mouseleave", "pause", "play", "playing", "pointerenter", "pointerleave",
+  "progress", "ratechange", "resize", "scroll", "scrollend", "seeked", "seeking",
+  "stalled", "suspend", "timeupdate", "toggle", "volumechange", "waiting",
+] satisfies readonly (typeof EVENTS)[keyof typeof EVENTS][]);
