@@ -32,15 +32,19 @@
     "test": "node --max-old-space-size=1024 --test",
     "typecheck": "tsc",
     "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
-    "build": "vite build"
+    "build": "vite build",
+    "test:browsers": "node browser-tests/run.ts"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@types/node": "^26.6.11",
+    "@vitest/browser-webdriverio": "^5.0.0",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "webdriverio": "^10.2.0"
   }
 }

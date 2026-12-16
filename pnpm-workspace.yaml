@@ -1,0 +1,5 @@
+# 依存のインストールスクリプトの扱い。
+# geckodriver と edgedriver のスクリプトはドライバーを落とすだけで、webdriverio が走らせるときに自分で落とすので、走らせない
+allowBuilds:
+  edgedriver: false
+  geckodriver: false
