@@ -51,12 +51,22 @@ test("moveBefore がなくても(insertBefore に落ちるので)例外にしな
   }
 });
 
-test("CSS の入れ子がない Chrome 118〜119 では、入れ子の名前で例外にする", () => {
-  const original = CSS.supports;
-  CSS.supports = (() => false) as typeof CSS.supports;
+test("型セレクタで始まる入れ子を捨てるブラウザ(Chrome 112〜119)では、入れ子の名前で例外にする。残るブラウザと、入れ子を読めない実装は通す", () => {
+  const original = CSSStyleSheet.prototype.replaceSync;
+  /** 入れ子の規則の数を、書き方ごとに決めて返すシート(bare:a { b {} }、amp:a { & b {} }) */
+  const engine = (bare: number, amp: number) => function (this: CSSStyleSheet, css: string) {
+    original.call(this, css);
+    const count = css.startsWith("a { b") ? bare : css.startsWith("a { &") ? amp : undefined;
+    if (count !== undefined) Object.defineProperty(this, "cssRules", { value: [{ cssRules: { length: count } }], configurable: true });
+  };
   try {
+    CSSStyleSheet.prototype.replaceSync = engine(0, 1);   // Chrome 118〜119:& は読むが、型セレクタで始まる入れ子は捨てる
     assert.throws(() => createRoot(), /使えない機能: CSS の入れ子\(Chrome \/ Edge 120、Firefox 117、Safari 17\.2\)/);
+    CSSStyleSheet.prototype.replaceSync = engine(1, 1);   // Chrome 120 以降
+    track(createRoot()).stop();
+    CSSStyleSheet.prototype.replaceSync = engine(0, 0);   // 入れ子を読めない実装(happy-dom):判断しない
+    track(createRoot()).stop();
   } finally {
-    CSS.supports = original;
+    CSSStyleSheet.prototype.replaceSync = original;
   }
 });

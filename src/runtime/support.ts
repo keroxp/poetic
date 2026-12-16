@@ -4,13 +4,13 @@
 // @layer(Chrome 99、Firefox 97、Safari 15.4)と @property(Chrome 85、Firefox 128、Safari 16.4)は @scope より古いので、@scope が使えれば使える
 // (調べない。テスト用の DOM 実装 happy-dom も、この 2 つは構築可能なシートに残さない)。
 // CSS の入れ子は css.island(書き手のセレクタを [data-island] { … } の中に入れ子にする)が使う。Chrome 118〜119 は @scope があって入れ子がないので、
-// 別に調べる(CSS.supports("selector(&)"))。
+// 別に調べる(nestingKept)。
 // 無くても動くもの(moveBefore、popover、command/commandfor)は調べない。
 
 /** 必須の機能。ok が偽なら使えない */
 const FEATURES: { name: string; need: string; ok: () => boolean }[] = [
   { name: "@scope", need: "Chrome / Edge 118、Firefox 146、Safari 17.4", ok: () => ruleKept("@scope (a) to (b) { c { color: red } }") },
-  { name: "CSS の入れ子", need: "Chrome / Edge 120、Firefox 117、Safari 17.2", ok: () => typeof CSS === "undefined" || typeof CSS.supports !== "function" || CSS.supports("selector(&)") },
+  { name: "CSS の入れ子", need: "Chrome / Edge 120、Firefox 117、Safari 17.2", ok: () => nestingKept() },
   { name: "adoptedStyleSheets", need: "Chrome / Edge 73、Firefox 101、Safari 16.4", ok: () => typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in document && typeof CSSStyleSheet.prototype.replaceSync === "function" },
   { name: "AbortSignal.any", need: "Chrome / Edge 116、Firefox 124、Safari 17.4", ok: () => typeof AbortSignal.any === "function" },
   { name: "Object.hasOwn", need: "Chrome / Edge 93、Firefox 92、Safari 15.4", ok: () => typeof Object.hasOwn === "function" },
@@ -24,6 +24,25 @@ function ruleKept(css: string): boolean {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
     return sheet.cssRules.length === 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 型セレクタで始まる入れ子の規則(a { b { … } })が残るか。Chrome 112〜119 と Safari 16.5〜17.1 は `&` で始まる入れ子は読むが、
+ * 型セレクタで始まる入れ子は捨てる(CSS.supports("selector(&)") は真。css.island の書き手のセレクタが黙って消える)。
+ * `&` で始まる入れ子も読めない実装(happy-dom、入れ子の前のブラウザ)は、ここでは判断しない(入れ子の前のブラウザは @scope の判定が先に落ちる)。
+ */
+function nestingKept(): boolean {
+  const nested = (css: string): number | undefined => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    return (sheet.cssRules[0] as CSSGroupingRule | undefined)?.cssRules?.length;
+  };
+  try {
+    if (nested("a { b { color: red } }") === 1) return true;
+    return nested("a { & b { color: red } }") !== 1;
   } catch {
     return false;
   }

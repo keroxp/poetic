@@ -145,6 +145,12 @@ test("@property の検査:syntax か initial-value がなければ(syntax が * 
   assert.throws(() => render(`syntax: "<number>"; inherits: false;`), /initial-value がありません/);
   assert.throws(() => render(`syntax: "<number>"; inherits: false; initial-value: ;`), /initial-value がありません/);
   assert.throws(() => render(`syntax: "<number>"; initial-value: 0;`), /inherits: false がありません/);
+  assert.throws(() => render(`syntax: "<number>"; inherits: false; initial-value: foo;`), /initial-value「foo」が syntax <number> に合いません/);
+  assert.throws(() => render(`syntax: "<length>"; inherits: false; initial-value: 5;`), /合いません/);
+  assert.throws(() => render(`syntax: "<percentage>"; inherits: false; initial-value: 5px;`), /合いません/);
+  for (const ok of [`"<number>"; inherits: false; initial-value: -1.5e2`, `"<length>"; inherits: false; initial-value: 0`, `"<length>"; inherits: false; initial-value: 12PX`, `"<percentage>"; inherits: false; initial-value: .5%`, `"<integer>"; inherits: false; initial-value: 3`, `"<color>"; inherits: false; initial-value: red`]) {
+    assert.doesNotThrow(() => render(`syntax: ${ok}`), ok);
+  }
   assert.doesNotThrow(() => render(`syntax: "*"; inherits: false;`));
   assert.doesNotThrow(() => render(`SYNTAX: "<number>"; INHERITS: FALSE; INITIAL-VALUE: 0;`));
   const upper = renderStanza(defOf((): StanzaDefinition => {

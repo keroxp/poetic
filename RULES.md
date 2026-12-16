@@ -6,7 +6,7 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 
 ## 対応ブラウザ
 
-**Chrome / Edge 120、Firefox 146、Safari 17.4 以降**(各ブラウザの最近 1〜2 年の版)。使う機能の対応版の最大が下限で、Chrome / Edge は CSS の入れ子(120。`@scope` は 118)、Firefox は `@scope`(146)、Safari は `@scope` と `AbortSignal.any`(どちらも 17.4)が決める。`@layer`、`@property`、`adoptedStyleSheets` などは、どのブラウザでもこれより古い。**既知の問題**:Safari 26.0〜26.3 は `@scope` の規則が `<input>` と `<textarea>` に当たらない(26.4 で直った)。`createRoot` の入口の判定では見つけられないので、その版を対象にするなら、入力欄の見た目に注意する。`createRoot` は必須の機能を調べ、足りなければ使えない機能と下限を書いた例外を投げる。`moveBefore`(一覧の並べ替え)、`popover`、`command` / `commandfor` はなくても動く(あれば使い、なければ代わりの手に落ちる)ので、調べない。根拠は [notes/design.md](notes/design.md) の 11 章。
+**Chrome / Edge 120、Firefox 146、Safari 17.4 以降**(使う機能の対応版の最大で決めた下限で、最近 1〜2 年の版より古いものも含む。Chrome / Edge 120 と Safari 17.4 は約 3 年前の版)。Chrome / Edge は CSS の入れ子(120。`@scope` は 118。型セレクタで始まる入れ子は 120 から)、Firefox は `@scope`(146)、Safari は `@scope` と `AbortSignal.any`(どちらも 17.4)が決める。`@layer`、`@property`、`adoptedStyleSheets` などは、どのブラウザでもこれより古い。**既知の問題**:Safari 26.0〜26.3 は `@scope` の規則が `<input>` と `<textarea>` に当たらない(26.4 で直った)。`createRoot` の入口の判定では見つけられないので、その版を対象にするなら、入力欄の見た目に注意する。`createRoot` は必須の機能を調べ、足りなければ使えない機能と下限を書いた例外を投げる。`moveBefore`(一覧の並べ替え)、`popover`、`command` / `commandfor` はなくても動く(あれば使い、なければ代わりの手に落ちる)ので、調べない。根拠は [notes/design.md](notes/design.md) の 11 章。
 
 ---
 
