@@ -17,6 +17,10 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 | `examples/` | 例(サイドバー、キー付きの一覧、分割ペイン、設定ダイアログ、ファイルツリー、種類の混ざったタブ、分割エディタ、文書の一覧、リッチテキストの欄、枠と中身、アニメーションの名前、非同期の操作、既存のコードに足す) |
 | `notes/` | 決まった設計 [notes/design.md](notes/design.md) 、実害のあるバグと性能の問題 [notes/bugs.md](notes/bugs.md)、懸念と疑問 [notes/concerns.md](notes/concerns.md) |
 
+## 対応ブラウザ
+
+Chrome / Edge 118、Firefox 146、Safari 26.4 以降(各ブラウザの最近 1〜2 年の版)。下限を決めているのは `@scope` で、`createRoot` が必須の機能を調べ、足りなければ分かる例外を投げる。内訳は [RULES.md](RULES.md#対応ブラウザ) と [notes/design.md](notes/design.md) の 11 章。
+
 ## 使い方
 
 ```bash

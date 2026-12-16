@@ -5,6 +5,7 @@ import { startChannels } from "./channel-write.ts";
 import { type MountArgs, type Mounted, place } from "./mount.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 import { type RootOptions, setErrorSink } from "./error.ts";
+import { assertSupported } from "./support.ts";
 
 export interface RootHandle {
   /** 既存の要素にスタンザを置く。ルートを止めると一緒に外れる。 */
@@ -18,6 +19,7 @@ let active = false;
 export function createRoot(options: RootOptions = {}): RootHandle {
   if (!options || typeof options !== "object") throw new TypeError("createRoot には設定を渡します。スタンザは mount で置きます");
   if (options.onError !== undefined && typeof options.onError !== "function") throw new TypeError("createRoot の onError には関数を渡します");
+  assertSupported();   // 対応ブラウザの下限(W20)。足りなければここで分かる例外にする
   if (active) throw new Error("ルートは文書に 1 つです。ほかの場所には mount で置きます");
 
   const own = new AbortController();
