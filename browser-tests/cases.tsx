@@ -139,7 +139,6 @@ test("一覧の行:行ごとの CSS 変数が並べ替えでも行に付いて�
   ok(document.activeElement === b!.querySelector("input"), "動かした行の入力欄からフォーカスが外れました");
 });
 
-// scroll は描画の更新の中で起きるので、背面のタブ(実行器は背面で開く)では起きない。委譲が捕獲で受けるかを見るために、泡立たない scroll を送る
 test("イベントの委譲:泡立たない toggle と scroll が届く", async () => {
   const Ev = (): StanzaDefinition => {
     const [state, actions] = defineState({ toggled: 0, scrolled: 0 }, {
@@ -162,6 +161,6 @@ test("イベントの委譲:泡立たない toggle と scroll が届く", async 
   getRoot().mount(Ev, place);
   (place.querySelector("details") as HTMLDetailsElement).open = true;
   await waitFor(() => place.querySelector(".t")!.textContent !== "0", "toggle");
-  place.querySelector(".scroller")!.dispatchEvent(new Event("scroll", { bubbles: false }));
-  equal(place.querySelector(".s")!.textContent, "1", "scroll を受けた数");
+  (place.querySelector(".scroller") as HTMLElement).scrollTop = 50;   // scroll は次の描画の更新で起きる
+  await waitFor(() => place.querySelector(".s")!.textContent !== "0", "scroll");
 });

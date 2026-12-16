@@ -54,7 +54,7 @@
 - [ ] `@font-face` のように共有したい名前は、ページの CSS に置く運用でよいか。
 - [ ] スタンザの CSS の `!important` を止める検査がない。
 - [ ] `data-*` の名前と CSS のセレクタの書き間違いの検査がない。
-- [ ] テスト用の happy-dom は、`@property` と `@layer` を残さず、入れ子と `@scope` も再現しない。実ブラウザのテスト(`pnpm run test:browsers`)は手で走らせるもので、CI には載っていない(macOS のブラウザを開く)。CI で走らせる道と、ほかに実ブラウザへ移すべきテスト(選択範囲、`moveBefore` のない Safari でのフォーカス)を考える。(M)
+- [ ] テスト用の happy-dom は、`@property` と `@layer` を残さず、入れ子と `@scope` も再現しない。実ブラウザのテスト(`pnpm run test:browsers`)は手元の Chrome と Firefox だけで、Safari(WebKit)では走らず、CI にも載っていない。Safari は普段のデータがあるので、Safari Technology Preview を `safaridriver` で操る道を考える(`moveBefore` のない WebKit でのフォーカスもここで見る)。ほかに実ブラウザへ移すべきテスト(選択範囲)も考える。(M)
 - [ ] 束縛したカスタムプロパティの `@property` の検査は、描いたスタンザの CSS に書いたものだけを見る。文書の静的な CSS に書いた登録は見えない(その名前では束縛できない)。
 
 ## 8. 書き手の誤り

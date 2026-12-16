@@ -43,8 +43,8 @@ export function violations(): number {
 }
 
 /**
- * 条件が満たされるのを待つ(満たされなければ timeout ms で失敗)。実行器はページを背面のタブで開くので、
- * 描画の更新(requestAnimationFrame、scroll)は止まり、タイマーは 1 秒ごとに間引かれる。待つのはタスクで届くものだけにする
+ * 条件が満たされるのを待つ(満たされなければ timeout ms で失敗)。
+ * 描画の更新で起きるもの(requestAnimationFrame、scroll)は、ページが背面のタブにあると止まる。--manual で開くときはタブを前に出す
  */
 export function waitFor(check: () => boolean, label: string, timeout = 5000): Promise<void> {
   return new Promise((resolve, reject) => {
