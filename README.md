@@ -62,3 +62,7 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
 - テストで作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
 - スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
 - 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
+- **happy-dom で再現しない振る舞いは、実際のブラウザで確かめる**(`pnpm run test:browsers`)。CSS の適用(`@scope`、`@layer`、入れ子、`@property` の登録と継承)、行を動かしたときのフォーカス、泡立たないイベントの委譲などが対象。[browser-tests/run.ts](browser-tests/run.ts) が Vite の開発サーバーを立て、macOS の Chrome・Safari・Firefox で [browser-tests/index.html](browser-tests/index.html) を背面のタブに開き、ページが送り返す結果を集める。パッケージ(WebDriver や Playwright)は使わない。
+  - テストは [browser-tests/cases.tsx](browser-tests/cases.tsx) に `test(名前, 関数)` で足す。開発時(`DEV`)で走る。ページは背面のタブで開くので、`requestAnimationFrame` や `scroll` のように描画の更新で起きるものは待たない。
+  - `--browsers=safari,firefox` で選び、`--manual` で URL を出して待つ(ほかの OS や端末で開く)。開いたタブは閉じない。
+  - Safari は設定の「安全でない接続について警告」(HTTPS-Only)が有効だと、`http://localhost` に警告を出して止まる。警告で「続ける」を押すか、その設定を外す。

@@ -32,7 +32,8 @@
     "test": "node --max-old-space-size=1024 --test",
     "typecheck": "tsc",
     "serve": "vite --host 127.0.0.1 --port 4310 --strictPort",
-    "build": "vite build"
+    "build": "vite build",
+    "test:browsers": "node browser-tests/run.ts"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
