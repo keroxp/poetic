@@ -180,19 +180,29 @@ function print(browser: string, report: Report | string): boolean {
 }
 
 /** 起動したブラウザ。止めるときはプロセスのグループごと止め、一時のプロファイルを消す */
-interface Launched { name: string; child: ChildProcess; profile: string }
+interface Launched { name: string; child?: ChildProcess; profile: string }
 const launched: Launched[] = [];
+/** 起動の途中のもの。止めるときは、これが済むのを待ってから片付ける(途中で消すと、起動がプロファイルを作り直す) */
+const launching = new Set<Promise<unknown>>();
+let stopping = false;
 
-async function launch(name: string, executable: string, url: string): Promise<Launched> {
-  const profile = await mkdtemp(join(tmpdir(), `poetic-${name}-`));
-  const browser = BROWSERS[name]!;
-  const child = spawn(executable, await browser.args(profile, url, headed), {
-    stdio: "ignore", detached: true, env: { ...process.env, ...browser.environment?.(profile) },
-  });
-  child.on("error", () => { /* waitForReport が理由として出す */ });
-  const entry = { name, child, profile };
-  launched.push(entry);
-  return entry;
+function launch(name: string, executable: string, url: string): Promise<Launched> {
+  const started = (async () => {
+    const profile = await mkdtemp(join(tmpdir(), `poetic-${name}-`));
+    const entry: Launched = { name, profile };
+    launched.push(entry);   // プロファイルを作ったらすぐ片付けの対象にする
+    const browser = BROWSERS[name]!;
+    const args = await browser.args(profile, url, headed);
+    if (stopping) return entry;
+    entry.child = spawn(executable, args, {
+      stdio: "ignore", detached: true, env: { ...process.env, ...browser.environment?.(profile) },
+    });
+    entry.child.on("error", () => { /* waitForReport が理由として出す */ });
+    return entry;
+  })();
+  launching.add(started);
+  void started.finally(() => launching.delete(started)).catch(() => {});
+  return started;
 }
 
 /** プロセスのグループに送る。グループにもう誰もいなければ false */
@@ -204,7 +214,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function stop({ child, profile }: Launched) {
   // 本体が止まっても、同じグループの helper は終わる途中で、プロファイルを書き直すことがある。グループが空になるまで待つ
-  const pid = child.pid;
+  const pid = child?.pid;
   if (pid !== undefined && signal(pid, "SIGTERM")) {
     const deadline = performance.now() + 5000;
     while (signal(pid, 0)) {
@@ -220,6 +230,8 @@ async function stop({ child, profile }: Launched) {
 }
 
 async function stopAll() {
+  stopping = true;
+  await Promise.allSettled([...launching]);
   await Promise.all(launched.splice(0).map(stop));
 }
 
