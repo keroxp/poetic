@@ -1,7 +1,7 @@
 // 対象:style={{ "--x": … }}(要素ごとのカスタムプロパティの束縛)。render.ts の検査、bind.ts の書き込み、行・起動の段取り。
 // testing/dom.ts を最初に import する。
 
-import { host, track } from "../testing/dom.ts";
+import { assertDev, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
 import { css, defineEach, defineName, defineState, html, type StanzaDefinition } from "../index.ts";
 import { mount } from "../testing/mount.ts";
@@ -134,4 +134,84 @@ test("束縛した変数が inherits: false の @property で登録されてい�
   // 登録のない直書きの名前は、そもそも @property に書けない(defineName の名前だけ)ので、束縛もできない
   const V = (): StanzaDefinition => ({ view: html(jsx("p", { style: { "--raw": 1 } })), style: css`@property --raw { syntax: "<number>"; inherits: false; initial-value: 0; }` });
   assert.throws(() => renderStanza(defOf(V)), /大域/);
+});
+
+test("@property の検査:syntax か initial-value がなければ(syntax が * なら initial-value は要らない)例外、大文字でも通る", () => {
+  const render = (rule: string) => renderStanza(defOf((): StanzaDefinition => {
+    const x = defineName("x");
+    return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css`@property --${x} { ${rule} }` };
+  }));
+  assert.throws(() => render(`inherits: false; initial-value: 0;`), /syntax がありません/);
+  assert.throws(() => render(`syntax: "<number>"; inherits: false;`), /initial-value がありません/);
+  assert.throws(() => render(`syntax: "<number>"; inherits: false; initial-value: ;`), /initial-value がありません/);
+  assert.throws(() => render(`syntax: "<number>"; initial-value: 0;`), /inherits: false がありません/);
+  assert.doesNotThrow(() => render(`syntax: "*"; inherits: false;`));
+  assert.doesNotThrow(() => render(`SYNTAX: "<number>"; INHERITS: FALSE; INITIAL-VALUE: 0;`));
+  const upper = renderStanza(defOf((): StanzaDefinition => {
+    const x = defineName("x");
+    return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css`@PROPERTY --${x} { syntax: "<number>"; inherits: FALSE; initial-value: 0 }` };
+  }));
+  assert.ok(upper.css);
+});
+
+test("css.island の中の @property は登録されないので、検査は理由を書いて例外にする", () => {
+  assert.throws(() => renderStanza(defOf((): StanzaDefinition => {
+    const x = defineName("x");
+    return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css.island`@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0 }` };
+  })), /css\.island の中の @property は登録されません/);
+});
+
+test("行の中の一覧(row.each)と、present で出し入れする要素の中でも束縛が効く", async () => {
+  type Leaf = { id: string; n: number };
+  type Group = { id: string; items: Leaf[] };
+  const control = { set: (_g: Group[]) => {}, toggle: (_v: boolean) => {} };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ groups: [] as Group[], shown: false, n: 4 }, {
+      set: (s, groups: Group[]) => ({ ...s, groups }),
+      toggle: (s, shown: boolean) => ({ ...s, shown }),
+    });
+    const groups = defineEach(state, s => s.groups, g => g.id);
+    const n = defineName("n");
+    return {
+      view: html(jsx("div", { children: [
+        jsx("ul", { children: groups.map(g => jsx("li", { children: jsx("ol", { children: g.each(x => x.items, i => i.id).map(item => jsx("b", { style: { [`--${n}`]: item.bind.n } })) }) })) }),
+        jsx("p", { present: state.bind.shown, style: { [`--${n}`]: state.bind.n } }),
+      ] })),
+      style: registered(n),
+      connect: ({ use }) => { const a = use(actions); control.set = g => a.set(g); control.toggle = v => a.toggle(v); },
+    };
+  };
+  const m = track(mount(S, host()));
+  assertDev();
+  control.set([{ id: "a", items: [{ id: "x", n: 1 }, { id: "y", n: 2 }] }, { id: "b", items: [{ id: "z", n: 3 }] }]);
+  const read = () => [...m.element.querySelectorAll("b")].map(b => styleOf(b, "--n"));
+  assert.deepEqual(read(), ["1", "2", "3"]);
+  control.set([{ id: "a", items: [{ id: "x", n: 10 }, { id: "y", n: 2 }] }, { id: "b", items: [{ id: "z", n: 3 }, { id: "w", n: 5 }] }]);
+  assert.deepEqual(read(), ["10", "2", "3", "5"]);
+  assert.equal(m.element.querySelector("p"), null);
+  control.toggle(true);
+  assert.equal(styleOf(m.element.querySelector("p")!, "--n"), "4");
+  await flush();
+  assert.deepEqual(devStats().violations, {});
+});
+
+test("ランタイムの style の書き込みは、開発時の見張りに違反として数えられない", async () => {
+  const control = { set: (_v: number) => {} };
+  const S = (): StanzaDefinition => {
+    const v = defineName("v");
+    const [state, actions] = defineState({ v: 1 }, { set: (_s, v: number) => ({ v }) });
+    return {
+      view: html(jsx("div", { style: { [`--${v}`]: state.bind.v } })),
+      style: registered(v),
+      connect: ({ use }) => { const a = use(actions); control.set = n => a.set(n); },
+    };
+  };
+  const m = track(mount(S, host()));
+  assertDev();
+  control.set(2);
+  control.set(null as never);
+  control.set(3);
+  await flush();
+  assert.equal(styleOf(m.element, "--v"), "3");
+  assert.deepEqual(devStats().violations, {});
 });

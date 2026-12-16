@@ -579,17 +579,32 @@ function renderStyleVars(value: unknown, owner: Def, ctx: Context, row: Row | un
   return parts.join(";");
 }
 
-/** 束縛したカスタムプロパティは、inherits: false の @property で登録する(登録しないと子孫へ受け継がれ、子が多いと遅い) */
+/**
+ * 束縛したカスタムプロパティは、有効な inherits: false の @property で登録する(登録しないと子孫へ受け継がれ、子が多いと遅い)。
+ * ブラウザは syntax のない @property と、syntax が "*" でないのに initial-value のない @property を捨てる(登録されず、継承する)ので、
+ * それも登録とは認めない。at 規則の名前と値は大文字小文字を区別しない。css.island の中の @property は入れ子になって捨てられる(登録されない)。
+ */
 function checkStyleVars(ctx: Context) {
   if (!ctx.styleVars.size) return;
-  const declared = new Map<string, boolean>();
+  const declared = new Map<string, string | null>();   // 名前 → 有効でない理由(有効なら null)
+  const inIsland = new Set<string>();
+  const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const def of ctx.css) {
-    const text = def.css.join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
-    for (const m of text.matchAll(/@property\s+(--[^\s{]+)\s*\{([^}]*)\}/g)) declared.set(m[1]!, /inherits\s*:\s*false\b/.test(m[2]!));
+    for (const m of strip(def.css.join("\n")).matchAll(/@property\s+(--[^\s{]+)\s*\{([^}]*)\}/gi)) {
+      const body = m[2]!;
+      const syntax = /(?:^|[;\s])syntax\s*:\s*(?:"([^"]*)"|'([^']*)')/i.exec(body);
+      const kind = syntax ? (syntax[1] ?? syntax[2])!.trim() : undefined;
+      declared.set(m[1]!, !/(?:^|[;\s])inherits\s*:\s*false\b/i.test(body) ? "inherits: false がありません"
+        : kind === undefined || kind === "" ? "syntax がありません(ブラウザは syntax のない @property を捨てます)"
+        : kind !== "*" && !/(?:^|[;\s])initial-value\s*:\s*[^;}\s]/i.test(body) ? `initial-value がありません(syntax が "*" でないと、ブラウザは捨てます)`
+        : null);
+    }
+    for (const m of strip(def.islandCss.join("\n")).matchAll(/@property\s+(--[^\s{]+)/gi)) inIsland.add(m[1]!);
   }
   for (const [name, owner] of ctx.styleVars) {
-    if (declared.get(name) === true) continue;
-    throw new Error(`${owner.id}: style の ${name} は、スタンザの style(css)で @property ${name} { syntax: "<number>"; inherits: false; initial-value: 0 } と登録します(${declared.has(name) ? "inherits: false がありません" : "@property がありません"}。名前は defineName で得たものを使います)`);
+    const problem = declared.has(name) ? declared.get(name) : inIsland.has(name) ? "css.island の中の @property は登録されません(css`…` に書きます)" : "@property がありません";
+    if (problem === null) continue;
+    throw new Error(`${owner.id}: style の ${name} は、スタンザの style(css)で @property ${name} { syntax: "<number>"; inherits: false; initial-value: 0 } と登録します(${problem}。名前は defineName で得たものを使います)`);
   }
 }
 

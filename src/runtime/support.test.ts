@@ -23,7 +23,7 @@ test("AbortSignal.any がなければ、createRoot が対応ブラウザの下�
   const any = AbortSignal.any;
   Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
   try {
-    assert.throws(() => createRoot(), /対応外です.*AbortSignal\.any.*Chrome \/ Edge 118、Firefox 146、Safari 26\.4/);
+    assert.throws(() => createRoot(), /対応外です.*AbortSignal\.any.*Chrome \/ Edge 120、Firefox 146、Safari 17\.4/);
   } finally {
     Object.defineProperty(AbortSignal, "any", { value: any, configurable: true });
   }
@@ -34,7 +34,7 @@ test("@scope を捨てるブラウザ(古い Firefox / Safari)では、@scope �
   const original = CSSStyleSheet.prototype.replaceSync;
   CSSStyleSheet.prototype.replaceSync = function (css: string) { original.call(this, css.replace(/@scope[^{]*\{[^}]*\}\s*\}?/g, "")); };
   try {
-    assert.throws(() => createRoot(), /使えない機能: @scope\(Chrome \/ Edge 118、Firefox 146、Safari 26\.4\)/);
+    assert.throws(() => createRoot(), /使えない機能: @scope\(Chrome \/ Edge 118、Firefox 146、Safari 17\.4\)/);
   } finally {
     CSSStyleSheet.prototype.replaceSync = original;
   }
@@ -48,5 +48,15 @@ test("moveBefore がなくても(insertBefore に落ちるので)例外にしな
     assert.doesNotThrow(() => track(createRoot()));
   } finally {
     if (saved !== undefined) proto.moveBefore = saved;
+  }
+});
+
+test("CSS の入れ子がない Chrome 118〜119 では、入れ子の名前で例外にする", () => {
+  const original = CSS.supports;
+  CSS.supports = (() => false) as typeof CSS.supports;
+  try {
+    assert.throws(() => createRoot(), /使えない機能: CSS の入れ子\(Chrome \/ Edge 120、Firefox 117、Safari 17\.2\)/);
+  } finally {
+    CSS.supports = original;
   }
 });
