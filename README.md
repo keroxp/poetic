@@ -66,5 +66,6 @@ pnpm add github:keroxp/poetic#<コミットの SHA>
   - ブラウザは使い捨てのプロファイル(一時フォルダ)で、別のプロセスとして headless で起動する。普段のプロファイル(履歴、Cookie、パスワード、拡張機能)には触れない。終わったらプロセスを止め、一時フォルダを消す。
   - 実行ファイルは macOS の `/Applications` と `PATH` から探す。ほかの場所にあれば `CHROME_PATH` / `FIREFOX_PATH` で指定する。
   - テストは [browser-tests/cases.tsx](browser-tests/cases.tsx) に `test(名前, 関数)` で足す。開発時(`DEV`)で走る。
-  - `--browsers=firefox` で選び、`--headed` で画面に出す(調べるとき)。`--manual` は URL を出して待つので、ほかのブラウザや端末で開ける(タブを前に出しておく。背面のタブでは `scroll` などの描画の更新が止まる)。
+  - `--browsers=firefox` で選び、`--headed` で画面に出す(調べるとき)。`--manual` は URL を出して待つので、ほかのブラウザで開ける(タブを前に出しておく。背面のタブでは `scroll` などの描画の更新が止まる)。ほかの端末から開くときは `--host=0.0.0.0` を足す(同じネットワークに開く)。
+  - Linux で snap の Firefox を使うと、snap は自分専用の `/tmp` を見るので一時のプロファイルが見えないことがある。snap でない Firefox を `FIREFOX_PATH` で指定する。
   - Safari は開かない。別のプロファイルで起動する手段がなく、普段のデータに触れるため。

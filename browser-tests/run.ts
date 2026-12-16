@@ -4,7 +4,9 @@
 //   pnpm run test:browsers                          手元の Chrome と Firefox を両方
 //   pnpm run test:browsers -- --browsers=firefox    選んだものだけ
 //   pnpm run test:browsers -- --headed              画面に出して走らせる(調べるとき)
-//   pnpm run test:browsers -- --manual              URL を出して待つ(ほかのブラウザや端末で開くとき)
+//   pnpm run test:browsers -- --manual              URL を出して待つ(ほかのブラウザで開くとき)
+//   pnpm run test:browsers -- --manual --host=0.0.0.0   ほかの端末から開くとき(同じネットワークに開く)
+//   ほかに --timeout=秒(既定 60)、--port=番号(既定 4330、使われていれば次)
 //
 // ブラウザは、使い捨てのプロファイル(一時フォルダ)で別のプロセスとして起動し、headless で走らせる。
 // 普段のプロファイル(履歴、Cookie、パスワード、拡張機能)は読みも書きもしない。終わったらプロセスを止め、一時フォルダを消す。
@@ -30,6 +32,8 @@ interface Browser {
   commands: string[];
   /** プロファイルのフォルダを用意し、起動の引数を返す */
   args(profile: string, url: string, headed: boolean): Promise<string[]>;
+  /** 起動に足す環境変数 */
+  environment?(profile: string): Record<string, string>;
 }
 
 const BROWSERS: Record<string, Browser> = {
@@ -45,6 +49,9 @@ const BROWSERS: Record<string, Browser> = {
         url,
       ];
     },
+    // クラッシュレポートの置き場所(crashpad の database)は --user-data-dir に従わず、普段のプロファイルの中になる。
+    // --disable-crash-reporter や --crash-dumps-dir では変わらない(Chrome 159、macOS)。環境変数で一時のプロファイルの中に移す
+    environment: profile => ({ BREAKPAD_DUMP_LOCATION: join(profile, "Crashpad") }),
   },
   firefox: {
     env: "FIREFOX_PATH",
@@ -67,13 +74,36 @@ const BROWSERS: Record<string, Browser> = {
   },
 };
 
-const args = new Map(process.argv.slice(2).filter(arg => arg !== "--").map(arg => {
-  const [key, value] = arg.replace(/^--/, "").split("=");
-  return [key!, value ?? "true"] as const;
-}));
+const USAGE = "使い方: node browser-tests/run.ts [--browsers=chrome,firefox] [--headed] [--manual] [--host=…] [--timeout=秒] [--port=番号]";
+/** 値を取る引数と、取らない引数 */
+const VALUED = new Set(["browsers", "timeout", "port", "host"]), FLAGS = new Set(["manual", "headed"]);
+
+function fail(message: string): never {
+  console.error(`${message}\n${USAGE}`);
+  process.exit(2);
+}
+
+const args = new Map<string, string>();
+for (const arg of process.argv.slice(2).filter(arg => arg !== "--")) {
+  const match = /^--([a-z]+)(?:=(.*))?$/.exec(arg);
+  if (!match) fail(`読めない引数です: ${arg}`);
+  const [, key, value] = match as unknown as [string, string, string | undefined];
+  if (FLAGS.has(key)) { if (value !== undefined) fail(`--${key} は値を取りません`); args.set(key, ""); continue; }
+  if (!VALUED.has(key)) fail(`知らない引数です: --${key}`);
+  if (!value) fail(`--${key}= に値を書きます`);
+  args.set(key, value);
+}
+
+function positive(key: string, fallback: number): number {
+  const value = Number(args.get(key) ?? fallback);
+  if (!Number.isInteger(value) || value <= 0) fail(`--${key} は正の整数です: ${args.get(key)}`);
+  return value;
+}
+
 const manual = args.has("manual");
 const headed = args.has("headed");
-const timeout = Number(args.get("timeout") ?? 60) * 1000;
+const timeout = positive("timeout", 60) * 1000;
+const port = positive("port", 4330);
 const run = randomUUID();
 
 const reports = new Map<string, Report>();
@@ -117,12 +147,22 @@ function locate(browser: Browser): string | undefined {
   return undefined;
 }
 
-function waitForReport(browser: string): Promise<Report | undefined> {
+/** 結果を待つ。来ないまま timeout を過ぎるか、ブラウザが起動できないか止まったら、理由を返す */
+function waitForReport(browser: string, child?: ChildProcess): Promise<Report | string> {
   return new Promise(resolve => {
-    const done = (report: Report | undefined) => { waiters.delete(check); clearTimeout(timer); resolve(report); };
+    const done = (outcome: Report | string) => {
+      waiters.delete(check); clearTimeout(timer);
+      child?.off("error", onError); child?.off("exit", onExit);
+      resolve(outcome);
+    };
     const check = () => { const report = reports.get(browser); if (report) done(report); };
-    const timer = setTimeout(() => done(undefined), timeout);
+    const onError = (error: Error) => done(`起動できませんでした(${error.message})`);
+    // 止まった直後に届いた結果を取りこぼさないよう、少し待ってから決める
+    const onExit = (code: number | null, sig: NodeJS.Signals | null) =>
+      setTimeout(() => { check(); done(`結果を送る前に止まりました(${sig ?? `終了コード ${code}`})`); }, 500);
+    const timer = setTimeout(() => done(`${timeout / 1000} 秒以内に結果が届きませんでした`), timeout);
     waiters.add(check);
+    child?.on("error", onError); child?.on("exit", onExit);
     check();
   });
 }
@@ -131,8 +171,8 @@ function version(userAgent: string): string {
   return /Firefox\/[\d.]+/.exec(userAgent)?.[0] ?? /Chrome\/[\d.]+/.exec(userAgent)?.[0] ?? /Version\/[\d.]+ Safari/.exec(userAgent)?.[0] ?? userAgent;
 }
 
-function print(browser: string, report: Report | undefined): boolean {
-  if (!report) { console.log(`✖ ${browser}: ${timeout / 1000} 秒以内に結果が届きませんでした`); return false; }
+function print(browser: string, report: Report | string): boolean {
+  if (typeof report === "string") { console.log(`✖ ${browser}: ${report}`); return false; }
   const failed = report.results.filter(r => !r.ok);
   console.log(`${failed.length ? "✖" : "✔"} ${browser}(${version(report.userAgent)}): ${report.results.length - failed.length}/${report.results.length} 通過`);
   for (const r of report.results) console.log(`    ${r.ok ? "ok" : "NG"}  ${r.name}${r.detail ? `  (${r.detail})` : ""}`);
@@ -145,26 +185,38 @@ const launched: Launched[] = [];
 
 async function launch(name: string, executable: string, url: string): Promise<Launched> {
   const profile = await mkdtemp(join(tmpdir(), `poetic-${name}-`));
-  const child = spawn(executable, await BROWSERS[name]!.args(profile, url, headed), { stdio: "ignore", detached: true });
-  child.on("error", error => console.log(`✖ ${name}: 起動できませんでした(${error.message})`));
+  const browser = BROWSERS[name]!;
+  const child = spawn(executable, await browser.args(profile, url, headed), {
+    stdio: "ignore", detached: true, env: { ...process.env, ...browser.environment?.(profile) },
+  });
+  child.on("error", () => { /* waitForReport が理由として出す */ });
   const entry = { name, child, profile };
   launched.push(entry);
   return entry;
 }
 
-function signal(child: ChildProcess, sig: NodeJS.Signals) {
-  try { process.kill(-child.pid!, sig); } catch { /* もう止まっている */ }
+/** プロセスのグループに送る。グループにもう誰もいなければ false */
+function signal(pid: number, sig: NodeJS.Signals | 0): boolean {
+  try { process.kill(-pid, sig); return true; } catch { return false; }
 }
 
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 async function stop({ child, profile }: Launched) {
-  if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-    const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
-    signal(child, "SIGTERM");
-    const timer = setTimeout(() => signal(child, "SIGKILL"), 5000);
-    await exited;
-    clearTimeout(timer);
+  // 本体が止まっても、同じグループの helper は終わる途中で、プロファイルを書き直すことがある。グループが空になるまで待つ
+  const pid = child.pid;
+  if (pid !== undefined && signal(pid, "SIGTERM")) {
+    const deadline = performance.now() + 5000;
+    while (signal(pid, 0)) {
+      if (performance.now() > deadline) { signal(pid, "SIGKILL"); await sleep(200); break; }
+      await sleep(50);
+    }
   }
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  for (let attempt = 0; attempt < 5 && existsSync(profile); attempt++) {
+    if (attempt) await sleep(200);
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  if (existsSync(profile)) console.log(`- 一時のプロファイルを消せませんでした: ${profile}`);
 }
 
 async function stopAll() {
@@ -172,25 +224,28 @@ async function stopAll() {
 }
 
 // Ctrl-C で止めても、ブラウザと一時フォルダを残さない
-for (const sig of ["SIGINT", "SIGTERM"] as const) {
-  process.once(sig, () => { void stopAll().finally(() => process.exit(130)); });
+for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+  process.once(sig, () => { void stopAll().finally(() => process.exit(code)); });
 }
 
 const server = await createServer({
   configFile: fileURLToPath(new URL("../vite.config.ts", import.meta.url)),
   root: fileURLToPath(new URL("..", import.meta.url)),
   // ページの console は転送しない(テストがわざと起こす違反の console.error が出るため)。結果は表で見る
-  server: { host: "127.0.0.1", port: Number(args.get("port") ?? 4330), strictPort: false, forwardConsole: false },
+  server: { host: args.get("host") ?? "127.0.0.1", port, strictPort: false, forwardConsole: false },
   plugins: [collector],
   logLevel: "error",
 });
 await server.listen();
 const base = `${server.resolvedUrls!.local[0]!.replace(/\/$/, "")}/browser-tests/index.html`;
+const networkBase = server.resolvedUrls!.network[0]?.replace(/\/$/, "");
 
 let passed = true;
 try {
   if (manual) {
-    console.log(`次の URL をブラウザで開きます(名前は自由に変えてよい)。${timeout / 1000} 秒待ちます:\n  ${base}?run=${run}&browser=名前`);
+    const query = `?run=${run}&browser=名前`;
+    console.log(`次の URL をブラウザで開きます(名前は自由に変えてよい。タブは前に出しておく)。${timeout / 1000} 秒待ちます:\n  ${base}${query}`);
+    if (networkBase) console.log(`  ${networkBase}/browser-tests/index.html${query}(ほかの端末から)`);
     await new Promise(resolve => setTimeout(resolve, timeout));
     if (!reports.size) { console.log("✖ 結果が 1 つも届きませんでした"); passed = false; }
     for (const [browser, report] of reports) passed = print(browser, report) && passed;
@@ -205,9 +260,9 @@ try {
       else console.log(`- ${name}: 見つからないので飛ばします(${BROWSERS[name]!.env} で場所を指定できます)`);
     }
     if (!targets.length) throw new Error("開けるブラウザがありません");
-    await Promise.all(targets.map(([name, executable]) => launch(name, executable, `${base}?run=${run}&browser=${name}`)));
-    const results = await Promise.all(targets.map(([name]) => waitForReport(name)));
-    targets.forEach(([name], i) => { passed = print(name, results[i]) && passed; });
+    const started = await Promise.all(targets.map(([name, executable]) => launch(name, executable, `${base}?run=${run}&browser=${name}`)));
+    const results = await Promise.all(started.map(({ name, child }) => waitForReport(name, child)));
+    started.forEach(({ name }, i) => { passed = print(name, results[i]!) && passed; });
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
