@@ -244,7 +244,7 @@ const vite = await createServer({
   root: fileURLToPath(new URL("..", import.meta.url)),
   appType: "mpa",
   // ページの console は転送しない(テストがわざと起こす違反の console.error が出るため)。結果は表で見る
-  server: { middlewareMode: true, hmr: false, forwardConsole: false },
+  server: { middlewareMode: true, hmr: false, ws: false, forwardConsole: false },
   plugins: [collector],
   logLevel: "error",
 });
