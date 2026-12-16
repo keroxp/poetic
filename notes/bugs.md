@@ -6,7 +6,6 @@
 
 ### イベント
 
-- [ ] 泡立たないのに `NON_BUBBLING` に入っていないイベントは、書けるのに黙って届かない。`<dialog>` の `cancel` / `close`、`beforetoggle`、`command`、要素の `scrollend`、メディアのイベント(`play`、`pause`、`ended`、`timeupdate` など 20 種と `abort`)、`cuechange`、`contextlost` / `contextrestored`。捕獲の一覧に足す。(S)
 - [ ] 標的がルートより上にあるイベント(ページ全体の `scroll` / `scrollend`、要素の外の `selectionchange`、`securitypolicyviolation`)と、影の中から出ない `slotchange` は、委譲では届かない。名前の一覧から外すか、例外にする。(S)
 - [ ] 捕獲で受けるイベントを、標的の祖先の宣言にも配っている。`onMouseEnter` を宣言した要素の中の子孫に入ると何度も動き、入れ子の内側のスクローラーの `scroll`、子孫の `<details>` の `toggle`、子孫の画像の `load` / `error` でも外側の宣言が動く。標的そのものに宣言があるときだけ配る(`focus` / `blur` は React と同じく今のままでよいか決める)。(S〜M)
 
