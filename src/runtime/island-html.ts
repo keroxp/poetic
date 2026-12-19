@@ -18,6 +18,8 @@ function parseInput(html: string): string {
 /** ブラウザの既定に足して消す要素(フレーム、プラグイン、文書の設定、style)。script は既定で消える(フォールバックでも消す) */
 const EXTRA_REMOVED = ["iframe", "frame", "frameset", "object", "embed", "applet", "base", "link", "meta", "style", "noscript", "noembed", "noframes"];
 const REMOVED_ELEMENTS = new Set(["script", ...EXTRA_REMOVED]);
+/** SVG で消す要素。名前は HTML パーサが大文字小文字を直したあとの localName */
+const SVG_REMOVED = new Set(["script", "foreignObject", "use", "animate", "animateMotion", "animateTransform", "set"]);
 /** URL を取る属性。javascript: を外す */
 const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "poster", "background", "cite", "longdesc", "manifest", "ping", "srcset"]);
 /** 検査のとき、ブラウザが読み飛ばす空白と制御文字を除く */
@@ -26,12 +28,14 @@ const SCHEME_NOISE = /[\u0000-\u0020\u00a0\u1680\u180e\u2000-\u2029\u205f\u3000]
 function sanitizeNode(parent: ParentNode): void {
   for (const el of [...parent.querySelectorAll("*")]) {
     const name = el.localName;
-    if (REMOVED_ELEMENTS.has(name) || el.namespaceURI === "http://www.w3.org/2000/svg" && (name === "script" || name === "foreignobject" || name === "use")) { el.remove(); continue; }
+    const svg = el.namespaceURI === "http://www.w3.org/2000/svg";
+    // SVG の animate / set は href を javascript: に書き換えられるので、要素ごと消す(ブラウザの unsafe の処理も同じ)
+    if (REMOVED_ELEMENTS.has(name) || svg && SVG_REMOVED.has(name)) { el.remove(); continue; }
     for (const attr of [...el.attributes]) {
       const attrName = attr.name.toLowerCase();
       const dangerous = attrName.startsWith("on")
         || attrName === "srcdoc"
-        || URL_ATTRIBUTES.has(attrName) && /^(javascript|vbscript|data:text\/html)/i.test(attr.value.replace(SCHEME_NOISE, ""));
+        || URL_ATTRIBUTES.has(attrName) && /^(?:(?:javascript|vbscript):|data:text\/html)/i.test(attr.value.replace(SCHEME_NOISE, ""));
       if (dangerous) el.removeAttribute(attr.name);
     }
     if (el instanceof HTMLTemplateElement) sanitizeNode(el.content);   // template の中身は querySelectorAll に出ない
@@ -45,13 +49,13 @@ export function nativeSetHTML(el: Element): NativeSetHTML | undefined {
 }
 
 /** 「消す要素の一覧だけ」の Sanitizer。1 回だけ作る。Sanitizer がなければ null */
-let sanitizer: unknown;
+let sanitizer: { ctor: unknown; value: unknown } | undefined;
 function nativeSanitizer(): unknown {
-  if (sanitizer === undefined) {
-    const Ctor = (globalThis as { Sanitizer?: new (config: object) => unknown }).Sanitizer;
-    sanitizer = Ctor ? new Ctor({ removeElements: EXTRA_REMOVED }) : null;
-  }
-  return sanitizer;
+  const Ctor = (globalThis as { Sanitizer?: new (config: object) => unknown }).Sanitizer;
+  if (sanitizer && sanitizer.ctor === Ctor) return sanitizer.value;
+  const value = Ctor ? new Ctor({ removeElements: EXTRA_REMOVED }) : null;
+  sanitizer = { ctor: Ctor, value };   // Sanitizer が差し替わったら作り直す(テスト用)
+  return value;
 }
 
 /** HTML の文字列を、Sanitizer 既定の方針で消してから島の中身にする。native があればそれに任せる */

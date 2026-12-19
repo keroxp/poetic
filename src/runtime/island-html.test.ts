@@ -39,6 +39,13 @@ test("制御文字や空白を挟んだ javascript: も消す。template の中�
   assert.doesNotMatch(el.innerHTML, /href=|onclick/);
 });
 
+test("SVG の animate / set で href を javascript: に書き換える抜け道と、javascript で始まるだけの相対 URL", () => {
+  const el = island();
+  el.setHTML(`<svg><a><animate attributeName="href" values="javascript:alert(1)"/><set attributeName="href" to="javascript:alert(1)"/><foreignObject><p>f</p></foreignObject><use href="#a"/><text>x</text></a></svg><a href="javascripting.html">ok</a>`);
+  assert.doesNotMatch(el.innerHTML, /animate|<set|javascript:|foreignObject|<use/i);
+  assert.match(el.innerHTML, /href="javascripting.html"/);
+});
+
 test("setTrustedHTML の既定は setHTML と同じ消し方", () => {
   const el = island();
   el.setTrustedHTML(DIRTY as never);
