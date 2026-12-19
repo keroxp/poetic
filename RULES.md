@@ -66,7 +66,7 @@ export const ThemeSwitch = (props: Props<{
 };
 ```
 
-- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineContext`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかは定義関数の引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(受け取らない定義になる)。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ほかの欄を返すと例外になる。文書のチャネルの書き込み元は `createRoot({ channels })` で指定する。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
@@ -80,9 +80,9 @@ export const ThemeSwitch = (props: Props<{
 
 ### 4.1 名前の規則
 
-- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineHandler`。`defineName` は名前の文字列を返す。`defineHandler` は JSX のイベント専用のハンドルを返す。
+- **道具は `poetic` から import し、定義関数の中で呼ぶ**:`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineContext`、`defineHandler`。`defineName` は名前の文字列を返す。`defineHandler` は JSX のイベント専用のハンドルを返す。
   - **`define*` は、定義に欄を 1 つ設けて、その名前(ハンドル)を返す。**値ではない。定義ごとに 1 回だけ動き(インスタンスごとではない)、値はインスタンスごとに `connect` やイベントハンドラの `use(x)` で引く。定義して(define)、使う(use)。`defineStore` はストアを作るのではなく(作るのは `createStore`)、提供されたストアを読む欄を定義する。
-  - **`create*` との違い。**`create*`(`createStore`、`createChannel`、`createRoot`)は呼んだ時点で値を作る。`define*` は定義に欄を設けるだけ。
+  - **`create*` との違い。**`create*`(`createStore`、`createChannel`、`createCommand`、`createContext`、`createRoot`)は呼んだ時点で値を作る。`define*` は定義に欄を設けるだけ。
   - **React のフックではない。**定義のときに 1 回だけ動く宣言で、`const` に代入して使う。定義関数の外(`connect` の中など)で呼ぶと例外になる。
   - 道具を組み合わせた自分の関数を作ってよい(定義関数の中から同期的に呼ぶ)。名前は道具と同じく `define*` にする(`defineDraft()`)。
 - **大文字で始まる名前は、スタンザだけ**(`const Sidebar = …`、`const App = …`)。JSX で `<Sidebar />` と置けるのも大文字の名前だから。契約を作る関数は小文字の `create*`(`createChannel`、`createStore`)、作った契約は小文字の変数(`sidebarChannel`、`editorStore`)に入れる。`poetic` が出す `Island` / `Slot` は JSX の要素として書く部品なので大文字。
@@ -101,6 +101,7 @@ export const ThemeSwitch = (props: Props<{
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 | `defineInitial` | `const title = defineInitial(props, p => p.title)` | フォームの欄の初期値を宣言する。`<input value={title} />`、`checked={…}`、`<option selected={…}>`、`<textarea>{title}</textarea>` にそのまま書く。要素を置いたときに 1 回だけ入れ、後は追わない(8 章「フォームの値」)。元は状態・props・ストアか、`defineEach` の一覧(行ごとの初期値。その `rows.map(…)` の中にだけ書ける) |
 | `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onClick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
+| `defineContext` | `const lib = defineContext(libraryContext)` | 静的な依存(`createContext` の契約)を読む欄を定義する(8 章「依存」)。値は `createRoot({ context })` や `mount(…, { context })`、既定値からマウント時に 1 回だけ解決され、再描画は起こさない。`use(lib)` で実体を引き、関数の欄は `onClick={lib.open.with(…)}` のように直接書ける |
 | `defineHandler` | `const open = defineHandler<MouseEvent>(({ use }, event) => …)` | DOM イベントを受け取る。宣言したスタンザの `onClick={open}` などに書く(5 章) |
 | `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
@@ -160,6 +161,7 @@ view: html(
 | `title`(`defineInitial`) | `value={title}`、`checked={…}`、`selected={…}`、`<textarea>{title}</textarea>` | `get()`(いまの元から計算し直した値。欄に入っている値ではない)。行ごとなら `get(key)` |
 | `editor`(`defineStore`) | `editor.bind.x`、`editor.actions.save` | `get()`、`subscribe(fn, { signal })`、`actions` |
 | `bold`(`defineCommand`) | `bold.send`、`bold.send.with(…)`(`onClick` などに書く) | `send(arg)`、`handle(fn, { signal })` |
+| `lib`(`defineContext`) | `lib.open`、`lib.open.with(…)`(`onClick` などに書く) | マウント時に解決された値そのもの |
 | `props` | `props.bind.title`(値の束縛)、`props.select`(受け取った操作) | 親から渡された値 |
 
 `use` は `connect` と `defineHandler` のコールバックの第 1 引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
@@ -221,7 +223,8 @@ view: html(<div>
 - **島の中のライブラリが処理済みにした(`preventDefault` した)イベントは、島の外の宣言に配らない。**CodeMirror が Enter や ⌘S を処理したとき、島の祖先の `onKeyDown` は動かない。処理済みでないイベント(`focusin` など)は今まで通り届く。島の外では、`connect` が `preventDefault` したイベントにも宣言したイベントが動く。
 - **参照**:`ref={button}`。`defineRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
-- **比べる・反転する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。それ以上の計算は `defineDerived` で値にする。
+  - **属性の有無や `"true"` だけを出したいとき**:CSS が `[data-active]` や `[aria-invalid="true"]` を見るなら、真偽値の束縛に `.when(…)` を付ける:`data-active={flag.when("")}`(`true` なら `""`、`false` なら `null` で属性を外す)、`aria-invalid={invalid.when("true")}`(`true` なら `"true"`、`false` なら `null`)、`aria-label={open.when("隠す", "表示")}`。
+- **比べる・反転する・軽く変換する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` か `.map(…)` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。単一の束縛の値に対する 1 行の変換には `x.bind.ratio.map(r => Math.round(r * 100))` や `flag.when("A", "B")`(第 2 引数の既定は `null`)を使える。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。複数の値を合わせる計算は `defineDerived` を使う。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。
 - **条件で出し入れする**:`<ul present={state.bind.open}>…</ul>` と書くと、条件が true の間だけ要素を DOM ごと置く。スタンザにも書ける(`<Panel present={state.bind.open} />`)。DOM ごと出し入れする書き方はこれだけ。
   - 2 つのうち 1 つを置くなら、条件と反転した条件を並べる:`<ImageView present={item.bind.kind.is("image")} />` と `<DocView present={item.bind.kind.is("image").not()} />`。種類が 3 つ以上なら `.is(…)` を並べる。
   - 値は束縛か、`.is(…)` / `.not()` を付けた束縛。真偽値の定数も書ける(`false` なら置かない)。
@@ -429,8 +432,8 @@ style: css`
 
 - `textContent`、`setAttribute`、`classList`、`querySelector`、`parentElement` はない。表示は束縛で書き、別の要素は `ref` を付けて引く。
 - **一覧の行**は `use(rows)` で引く:`element(key)` は行の根、`ref(key, rename)` は行の中の ref。イベントがどの行で起きたかは `keyOf(event)`、どの行のどの ref かは `keyOf(event, rename)`(その ref の中で起きたときだけキーを返す)。
-- **フォームの値はブラウザが持つ。**入力中の値を状態に写さない。始めるときに `value` を入れ、確定のときに読んで操作に渡す。
-  - **フォームの値は束縛できない。**`<input>` の `value` / `checked`、`<option>` の `selected`、`<textarea>` の中身は、HTML では初期値で、利用者が触った後は書いても表示が変わらない。束縛すると型エラーで、置くときにも例外になる。定数か、`defineInitial` の初期値を書く。
+- **フォームの値はブラウザが持つ。**入力中の値を状態に写す必要はなく、始めるときに `defineInitial` で入れて確定時に読むことも、状態から差分プロパティ同期で束縛することもできる。
+  - **束縛(差分プロパティ同期)**:`<input value={state.bind.text} />`、`<input type="checkbox" checked={state.bind.enabled} />`、`<select value={state.bind.fit}>…</select>`、`<textarea>{state.bind.body}</textarea>`(または `<textarea value={state.bind.body} />`)と束縛できる。ランタイムは DOM の現在値(`value` / `checked`)と異なる場合だけプロパティを書き換える。`<select>` の `value` は `<option>` の更新後に揃える。`<option>` の `selected` は引き続き束縛できない(定数か `defineInitial`)。
   - **初期値は `defineInitial` で入れる。**`const title = defineInitial(props, p => p.title)` と宣言し、`<input value={title} />` と書く。要素を置いたとき(起動、一覧の行を足したとき、`present` で置いたとき)に 1 回だけ計算して、属性(フォームの reset で戻る値)といまの値の両方に入れる。元が後で変わっても書き直さない。束縛の表には載らない。
   - チェックボックスのように、クリックで状態も変える欄は、初期値を `defineInitial` で入れ、`onChange` で操作を呼ぶ(欄と状態が一緒に変わる)。状態が別の所から変わって欄を合わせたいときは、`connect` で取っ手に書く(`use(field).checked = …`)。
   - 入れ直す(取り消し、別の文書を開いた)ときは、`connect` で `use(title).get()` を読んで取っ手に書く。
@@ -637,6 +640,8 @@ connect: ({ use, signal }) => {
 - **分けなくてよいなら、1 つのスタンザにする。**同じ状態から描く部分(エディタ、パネル、ステータスバー)は、使い回さないなら 1 つのスタンザに置くのがいちばん短い。
 - 分けるときは、状態を共通の親に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
+- **明示的セレクタ購読(`watch`)**:状態やストアの一部だけを見張りたいときは `watch(use(panel), st => st.tab, (next, prev) => …, { signal, immediate: true })` を使う(既定は `Object.is` で比較し、`equals` で比較関数を指定できる)。暗黙の自動依存追跡は行わない。
+- **静的な依存注入(`createContext` / `defineContext`)**:複数のスタンザや深い子孫で共有する操作・サービスは、`createContext<T>("name")` で契約を作り、`createRoot({ context: [ctx.provide(value)] })` または `mount(App, el, { context: [ctx.provide(value)] })` で提供する。各スタンザは `const svc = defineContext(ctx)` で宣言し、`connect` / `defineHandler` では `use(svc)` で実体を、JSX のイベントでは `onClick={svc.open.with(…)}` のように関数の欄を直接使える。マウント時に 1 回だけ解決され、再描画は起こさない。既定値が要るなら `createContext("name", { default: value })`。
 - **文書全体の値は、共有ストアで配る**(9 章の「ストア」)。使うスタンザが `defineStore` で読み、間のスタンザは何も中継しない。同じストアを参照すると同じ状態を読む。
 - 局所的な受け渡し(一覧 → 行、パネル → 中身)は、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`defineEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。

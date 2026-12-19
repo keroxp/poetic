@@ -48,6 +48,9 @@ function evalWhen(inst: Instance, rec: Rec) {
     template.after(el);
     ensureUnit(inst, el);
     registerSubtree(inst, el);
+    if (inst.table.selects.size) {
+      for (const sel of inst.table.selects) if (!sel.dead && sel.el.contains(el)) inst.table.pending.bind.add(sel);
+    }
     for (const childEl of [el, ...el.querySelectorAll("[data-stanza]")]) {
       if (inst.signal.aborted) return;   // 置いた子の connect が単位を止めた。続きは置かない
       if (!childEl.hasAttribute("data-stanza") || placementOwner(childEl) !== inst.root || childEl.hasAttribute("data-key")) continue;

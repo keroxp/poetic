@@ -77,6 +77,8 @@ export interface Table {
   watch: Map<string, Watch>;
   /** "一覧の置き場所の番号:行のキー" → その行の項目を読む記録 */
   rowRecs: Map<string, Set<Rec>>;
+  /** <select value={...}> の束縛記録(option の追加・更新後に value を同期し直す) */
+  selects: Set<Rec>;
   /** 単位を足し引きした数(置かれていない一覧を、構造が変わるまで探し直さないために数える) */
   version: number;
 }
@@ -86,7 +88,7 @@ export function createTable(root: Element): Table {
   return {
     root: rootUnit, units: new Map(),
     pending: { bind: new Set(), when: new Set(), "stanza-when": new Set(), child: new Set() },
-    watch: new Map(), rowRecs: new Map(), version: 0,
+    watch: new Map(), rowRecs: new Map(), selects: new Set(), version: 0,
   };
 }
 
@@ -138,6 +140,7 @@ function unlinkRec(inst: Instance, rec: Rec) {
   for (const unlink of rec.unlinks) unlink();
   rec.unlinks.length = 0;
   inst.table.pending[rec.kind].delete(rec);
+  inst.table.selects.delete(rec);
 }
 
 function watchOf(inst: Instance, source: string): Watch {
@@ -200,31 +203,29 @@ function linkEq(inst: Instance, rec: Rec, other: ParsedPath, known?: RowAt) {
 }
 
 function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst, rec.el), known?: { parsed: ParsedPath; other: ParsedPath | undefined; at: RowAt }) {
+  rec.unit = unit;
+  unit.recs.add(rec);
   if (known) {
     // 行の段取り(rowPlan)から:場所は解いてあり、行も分かっている
-    rec.unit = unit;
-    unit.recs.add(rec);
     rec.parsed = known.parsed;
     linkPath(inst, rec, known.parsed, true, known.at);
     if (known.other) { linkEq(inst, rec, known.other, known.at); rec.row = undefined; }
-    if (pending) inst.table.pending[rec.kind].add(rec);
-    return;
-  }
-  rec.unit = unit;
-  unit.recs.add(rec);
-  const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
-  const single = paths.length === 1;
-  for (const path of paths) {
-    const parsed = parsePath(path);
-    if (rec.kind !== "child") rec.parsed = parsed;
-    linkPath(inst, rec, parsed, single);
-    if (parsed.test?.bind !== undefined) {
-      const other = parsePath(parsed.test.bind);
-      if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
-      else linkEq(inst, rec, other);
+  } else {
+    const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
+    const single = paths.length === 1;
+    for (const path of paths) {
+      const parsed = parsePath(path);
+      if (rec.kind !== "child") rec.parsed = parsed;
+      linkPath(inst, rec, parsed, single);
+      if (parsed.test?.bind !== undefined) {
+        const other = parsePath(parsed.test.bind);
+        if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
+        else linkEq(inst, rec, other);
+      }
     }
+    if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
   }
-  if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
+  if (rec.kind === "bind" && rec.el.localName === "select" && rec.name === "value") inst.table.selects.add(rec);
   if (pending) inst.table.pending[rec.kind].add(rec);
 }
 
@@ -300,7 +301,7 @@ export function registerRow(inst: Instance, row: Element, at: RowAt) {
     for (const step of entry.steps) el = el.children[step]!;
     if (entry.init) applyInitials(inst, el, at);
     for (const b of entry.binds) {
-      if (b.parsed.source === own && b.other === undefined) group.push({ el, name: b.name, parsed: b.parsed, last: NONE });
+      if (b.parsed.source === own && b.other === undefined && !(el.localName === "select" && b.name === "value")) group.push({ el, name: b.name, parsed: b.parsed, last: NONE });
       else addRec(inst, newRec("bind", el, b.name, b.path), true, unit, { parsed: b.parsed, other: b.other, at });
     }
     if (entry.when !== undefined) addRec(inst, newRec("when", el, "", entry.when), true, unit);

@@ -2,13 +2,20 @@
 
 import type { Instance } from "./context.ts";
 
-/** 操作の名前から関数を引く。@ で始まるなら置き場所で受け取った依存の関数、^ で始まるならストアのアクション("^番号.名前")。 */
+/** 操作の名前から関数を引く。@ で始まるなら置き場所で受け取った依存の関数、^ で始まるならストアのアクション("^番号.名前")、~ で始まるならコンテキストの関数("~番号.名前")。 */
 export function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
   if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
   else if (target.startsWith("^")) {
     const dot = target.indexOf(".");
     fn = inst.stores[Number(target.slice(1, dot))]?.actions[target.slice(dot + 1)];
+  }
+  else if (target.startsWith("~")) {
+    const dot = target.indexOf(".");
+    const owner = inst.contextValues[Number(target.slice(1, dot))];
+    const method = (owner as Record<string, unknown> | null | undefined)?.[target.slice(dot + 1)];
+    if (typeof method === "function") return (...args: unknown[]) => (method as (...a: unknown[]) => unknown).apply(owner, args);
+    fn = method;
   }
   else {
     // 自分のアクションは "番号.名前"(defineState ごとの番号。名前が同じでも取り違えない)。defineTask の実行は "$task番号"、defineCommand の送信は "$cmd番号"

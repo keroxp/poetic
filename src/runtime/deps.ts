@@ -52,8 +52,9 @@ export function resolveDeps(inst: Instance, el: Element): Record<string, unknown
   if (!needs) return undefined;
   const deps: Record<string, unknown> = {};
   for (const [name, need] of needs.spec) {
-    if (need.action !== undefined || need.need !== undefined || need.store !== undefined) {
-      const action = operation(inst, need.action ?? (need.need !== undefined ? `@${need.need}` : `^${need.store}`));
+    if (need.action !== undefined || need.need !== undefined || need.store !== undefined || need.context !== undefined) {
+      const target = need.action ?? (need.need !== undefined ? `@${need.need}` : need.store !== undefined ? `^${need.store}` : `~${need.context}`);
+      const action = operation(inst, target);
       deps[name] = need.arg ? () => action(argValue(inst, el, need.arg!)) : action;
     } else if (need.state !== undefined) {
       deps[name] = inst.states[need.state]!.view;

@@ -2,6 +2,7 @@
 
 import type { IslandElement, StanzaComponent, StanzaProps } from "../define.ts";
 import { startChannels } from "./channel-write.ts";
+import { buildContextMap } from "./di.ts";
 import { type MountArgs, type Mounted, place } from "./mount.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 import { type RootOptions, setErrorSink } from "./error.ts";
@@ -28,6 +29,7 @@ export function createRoot(options: RootOptions = {}): RootHandle {
   setErrorSink(options.onError);
 
   let clearChannels: (() => void) | undefined;
+  let rootContexts: ReturnType<typeof buildContextMap>;
   function stop() {
     if (signal.aborted) return;
     try {
@@ -42,6 +44,7 @@ export function createRoot(options: RootOptions = {}): RootHandle {
   }
   try {
     ensureWatch();
+    rootContexts = buildContextMap(options.context);
     clearChannels = startChannels(options.channels ?? [], signal);
   } catch (error) {
     stop();
@@ -51,7 +54,7 @@ export function createRoot(options: RootOptions = {}): RootHandle {
   return {
     mount: (stanza, element, ...args) => {
       if (signal.aborted) throw new Error("止めたルートには mount できません。createRoot し直します");
-      return place(stanza, element as Element, args[0] ?? {}, signal);
+      return place(stanza, element as Element, args[0] ?? {}, signal, rootContexts);
     },
     stop,
   };

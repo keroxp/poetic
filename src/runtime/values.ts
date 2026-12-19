@@ -1,6 +1,6 @@
 // 束縛の場所(出どころと欄)から、いまの値を引く。派生の値は 1 回の描き直しの間だけ覚える。
 
-import { type Source, applyTest, dig, parsePath } from "../define.ts";
+import { type Source, applyTest, applyTransform, dig, parsePath } from "../define.ts";
 import type { Instance } from "./context.ts";
 import type { Rec } from "./table.ts";
 import { rowItem, rowsOf } from "./each.ts";
@@ -27,14 +27,19 @@ export function deriveAt(inst: Instance, index: number): object {
   return value;
 }
 
-/** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較も当てる。 */
+/** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較と map(…) / when(…) の変換も当てる。 */
 export function valueAt(inst: Instance, el: Element, path: string, rec?: Rec): unknown {
   const parsed = rec?.parsed ?? parsePath(path);
   const raw = rawValueAt(inst, el, parsed.source, parsed.key, path, rec);
-  if (parsed.test?.bind === undefined) return applyTest(parsed, raw);
-  const other = parsePath(parsed.test.bind);
-  if (rec?.eq) moveBucket(rec, raw);
-  return applyTest({ test: { not: parsed.test.not, bind: true } }, raw, rawValueAt(inst, el, other.source, other.key, parsed.test.bind));
+  let tested: unknown;
+  if (parsed.test?.bind === undefined) {
+    tested = applyTest(parsed, raw);
+  } else {
+    const other = parsePath(parsed.test.bind);
+    if (rec?.eq) moveBucket(rec, raw);
+    tested = applyTest({ test: { not: parsed.test.not, bind: true } }, raw, rawValueAt(inst, el, other.source, other.key, parsed.test.bind));
+  }
+  return applyTransform(inst.def, parsed, tested);
 }
 
 /** 「行の値と比べる」束縛を、こちら側の値の群に載せ替える。 */

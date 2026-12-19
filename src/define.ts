@@ -29,10 +29,14 @@ export class Binding<T = unknown> {
   readonly key: string | undefined;
   /** 値をそのまま使わず、比べた結果(真偽値)にする。is(…) と not() が作る。set は「null / undefined でない」(present(…) が作る) */
   readonly test: BindingTest | undefined;
-  constructor(owner: Def, source: string, key?: string, test?: BindingTest) { this.owner = owner; this.source = source; this.key = key; this.test = test; }
+  /** 比べた結果または生の値に当てる変換の番号(Def.transforms)。map(…) と when(…) が作る */
+  readonly transform: number | undefined;
+  constructor(owner: Def, source: string, key?: string, test?: BindingTest, transform?: number) {
+    this.owner = owner; this.source = source; this.key = key; this.test = test; this.transform = transform;
+  }
   /**
    * data-bind などに書く場所。比べるときは "!" と "=値" を付ける(値は JSON を URI の形に):
-   * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"、"0.doc=?"(null / undefined でない)
+   * "0.open"、"!0.open"、"r0"(項目全体)、"r0.kind=%22doc%22"、"0.doc=?"(null / undefined でない)、"0.ratio|0"(変換 0)
    */
   get path(): string {
     // undefined は JSON にないので、そのまま "undefined" と書く(parsePath が読み戻す)
@@ -40,7 +44,8 @@ export class Binding<T = unknown> {
     const eq: string = this.test?.set ? "=?" : this.test?.bind ? `=@${this.test.bind.path}`
       : this.test && "eq" in this.test ? `=${this.test.eq === undefined ? "undefined" : encodeURIComponent(JSON.stringify(this.test.eq))}` : "";
     const field = this.key === undefined ? "" : `.${this.key}`;
-    return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}`;
+    const transform = this.transform === undefined ? "" : `|${this.transform}`;
+    return `${this.test?.not ? "!" : ""}${this.source}${field}${eq}${transform}`;
   }
   /**
    * 束縛は値ではない。`${b}` や "t" + b で文字列にすると、黙って "[object Object]" になるので、例外にする(W21)。
@@ -55,13 +60,40 @@ export class Binding<T = unknown> {
    * 相手の束縛が変わっても、描き直すのは、変わる前と後の値を持つ行だけ。
    */
   is(value: T | Binding<T>): Binding<boolean> {
+    if (this.transform !== undefined) {
+      if (value instanceof Binding) throw new Error(`${this.owner.id}: 変換した束縛(map / when)の is(…) には、別の束縛を渡せません。変換の前に比べてください`);
+      assertDefining(this.owner, "is");
+      const prev = this.owner.transforms[this.transform]!;
+      const index = this.owner.transforms.push(raw => prev(raw) === value) - 1;
+      return new Binding(this.owner, this.source, this.key, this.test, index);
+    }
     if (this.test) throw new Error(`${this.owner.id}: is(…) は束縛そのものに付けます(${this.key})`);
     if (value instanceof Binding) {
       if (value.owner !== this.owner) throw new Error(`${this.owner.id}: is(…) の相手に、別のスタンザの束縛は渡せません`);
       if (value.test) throw new Error(`${this.owner.id}: is(…) の相手に、比べた束縛(is / not)は渡せません`);
+      if (value.transform !== undefined) throw new Error(`${this.owner.id}: is(…) の相手に、変換した束縛(map / when)は渡せません`);
       return new Binding(this.owner, this.source, this.key, { not: false, bind: value });
     }
     return new Binding(this.owner, this.source, this.key, { not: false, eq: value });
+  }
+  /**
+   * 束縛の値を軽く変換する:`{props.bind.ratio.map(r => Math.round(r * 100))}`。
+   * 変換した値は属性・テキスト・条件に書ける。複数の値を合わせる場合は defineDerived を使う。
+   */
+  map<U>(fn: (value: T) => U): Binding<U> {
+    assertDefining(this.owner, "map");
+    if (typeof fn !== "function") throw new TypeError(`${this.owner.id}: map には値を変換する関数を渡します`);
+    const prev = this.transform === undefined ? undefined : this.owner.transforms[this.transform]!;
+    const index = this.owner.transforms.push(prev ? raw => fn(prev(raw) as T) : raw => fn(raw as T)) - 1;
+    return new Binding(this.owner, this.source, this.key, this.test, index);
+  }
+  /**
+   * 真偽値の束縛から、true のときと false のときの値を選ぶ(既定の false 側は null で属性を外す)。
+   * `data-active={flag.when("")}`、`aria-invalid={invalid.when("true")}`、`aria-label={open.when("隠す", "表示")}`
+   */
+  when<A, B = null>(this: Binding<boolean>, whenTrue: A, whenFalse?: B): Binding<A | B> {
+    const fallback = (arguments.length >= 2 ? whenFalse : null) as B;
+    return this.map(value => (value ? whenTrue : fallback));
   }
   /**
    * 値がオブジェクトなら、その欄への束縛:`props.bind.doc.bind.title`。場所は "n.doc.title" になる。
@@ -69,6 +101,7 @@ export class Binding<T = unknown> {
    */
   get bind(): FieldsOf<T> {
     if (this.test) throw new Error(`${this.owner.id}: 比べた束縛(is / not)の欄は読めません`);
+    if (this.transform !== undefined) throw new Error(`${this.owner.id}: 変換した束縛(map / when)の欄は読めません`);
     return new Proxy({}, {
       get: (_, field) => typeof field === "string" ? new Binding(this.owner, this.source, this.key === undefined ? field : `${this.key}.${field}`) : undefined,
     }) as never;
@@ -79,6 +112,7 @@ export class Binding<T = unknown> {
    */
   present(render: (value: Binding<NonNullable<T>>) => JSX.Element): JSX.Element {
     if (this.test) throw new Error(`${this.owner.id}: present(…) は束縛そのものに付けます(比べた束縛 ${this.path} には付けられません)`);
+    if (this.transform !== undefined) throw new Error(`${this.owner.id}: present(…) は変換していない束縛に付けます(${this.path} には付けられません)`);
     if (typeof render !== "function") throw new TypeError(`${this.owner.id}: present には、束縛を受け取って要素かスタンザを返す関数を渡します(doc => <X doc={doc} />)`);
     const node = render(this as unknown as Binding<NonNullable<T>>) as { kind?: string; when?: unknown; island?: boolean } | null;
     const condition = new Binding<boolean>(this.owner, this.source, this.key, { not: false, set: true });
@@ -89,6 +123,12 @@ export class Binding<T = unknown> {
   }
   /** 真偽を反転する:`hidden={props.bind.active.not()}` */
   not(): Binding<boolean> {
+    if (this.transform !== undefined) {
+      assertDefining(this.owner, "not");
+      const prev = this.owner.transforms[this.transform]!;
+      const index = this.owner.transforms.push(raw => !prev(raw)) - 1;
+      return new Binding(this.owner, this.source, this.key, this.test, index);
+    }
     return new Binding(this.owner, this.source, this.key, { ...this.test, not: !this.test?.not });
   }
 }
@@ -99,6 +139,11 @@ export function applyTest(binding: { test?: { not: boolean; eq?: unknown; set?: 
   if (!test) return raw;
   const value = test.set ? raw !== null && raw !== undefined : test.bind !== undefined ? raw === other : "eq" in test ? raw === test.eq : raw;
   return test.not ? !value : value;
+}
+
+/** 比べた結果または生の値に、map(…) / when(…) の変換を当てる。 */
+export function applyTransform(def: Def, binding: { transform?: number }, value: unknown): unknown {
+  return binding.transform === undefined ? value : def.transforms[binding.transform]!(value);
 }
 
 /** オブジェクトの束縛の欄。unknown / any のときは何でも通す(Binding<unknown> に入れられるように) */
@@ -121,7 +166,7 @@ export function dig(root: unknown, key: string | undefined): unknown {
 }
 
 /** Binding.path を読み戻す(ランタイムが使う)。 */
-export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; set?: true; bind?: string } }
+export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; set?: true; bind?: string }; transform?: number }
 const parsedPaths = new Map<string, ParsedPath>();
 /** 同じ場所は同じ結果を返す(場所の種類は定義の数だけなので、覚えておく)。結果は読むだけに使う */
 export function parsePath(path: string): ParsedPath {
@@ -130,6 +175,12 @@ export function parsePath(path: string): ParsedPath {
   return parsed;
 }
 function parseFresh(path: string): ParsedPath {
+  let transform: number | undefined;
+  const tail = /\|(\d+)$/.exec(path);
+  if (tail) {
+    transform = Number(tail[1]);
+    path = path.slice(0, tail.index);
+  }
   const not = path.startsWith("!");
   let rest = not ? path.slice(1) : path;
   let test: { not: boolean; eq?: unknown; set?: true; bind?: string } | undefined = not ? { not } : undefined;
@@ -140,8 +191,8 @@ function parseFresh(path: string): ParsedPath {
     rest = rest.slice(0, at);
   }
   const dot = rest.indexOf(".");
-  if (dot === -1) return { source: rest, key: undefined, test };
-  return { source: rest.slice(0, dot), key: rest.slice(dot + 1), test };
+  const parsed = dot === -1 ? { source: rest, key: undefined, test } : { source: rest.slice(0, dot), key: rest.slice(dot + 1), test };
+  return transform === undefined ? parsed : { ...parsed, transform };
 }
 
 /** 宣言したイベントの扱い(.on)。どちらも既定は false */
@@ -187,16 +238,17 @@ export class HandlerRef<E extends Event> {
 
 /**
  * 操作への参照。via が "action" なら自分の defineState のアクション、"need" なら置き場所で受け取った props の関数、
- * "store" なら defineStore したストアのアクション(name は "番号.名前")。
+ * "store" なら defineStore したストアのアクション(name は "番号.名前")、
+ * "context" なら defineContext で解決した依存の関数(name は "番号.名前")。
  */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
   readonly owner: Def;
   readonly name: string;
   readonly arg: ArgSpec | undefined;
-  readonly via: "action" | "need" | "store";
+  readonly via: "action" | "need" | "store" | "context";
   readonly options: Readonly<EventOptions> | undefined;
-  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" | "store" = "action", options?: Readonly<EventOptions>) {
+  constructor(owner: Def, name: string, arg?: ArgSpec, via: "action" | "need" | "store" | "context" = "action", options?: Readonly<EventOptions>) {
     this.owner = owner; this.name = name; this.arg = arg; this.via = via; this.options = options;
   }
   /**
@@ -225,8 +277,8 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
     }
     return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via, this.options);
   }
-  /** data-on と data-stanza-needs に書く名前。依存の関数は @、ストアのアクションは ^ を付ける */
-  get target() { return this.via === "need" ? `@${this.name}` : this.via === "store" ? `^${this.name}` : this.name; }
+  /** data-on と data-stanza-needs に書く名前。依存の関数は @、ストアのアクションは ^、コンテキストの関数は ~ を付ける */
+  get target() { return this.via === "need" ? `@${this.name}` : this.via === "store" ? `^${this.name}` : this.via === "context" ? `~${this.name}` : this.name; }
 }
 
 /** 名前付きの引数:欄ごとに、同じ型の束縛か定数。 */
@@ -368,6 +420,47 @@ export function createCommand<A = void>(name: string): CommandContract<A> {
   if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`命令の名前は英数字とハイフンにします(createCommand("bold"))`);
   return new CommandContract<A>(name);
 }
+
+/** createRoot({ context }) や mount(…, { context }) に渡す提供エントリ。 */
+export interface ContextEntry<T = unknown> {
+  readonly context: ContextContract<T>;
+  readonly value: T;
+}
+
+/**
+ * 静的な依存注入(Context / DI)の契約。型と名前だけを持ち、マウント時に 1 回だけ解決する(再描画は起こさない)。
+ *
+ * ```ts
+ * export const libraryContext = createContext<LibraryActions>("library");
+ * ```
+ */
+export class ContextContract<T> {
+  declare readonly __value?: T;
+  readonly name: string;
+  readonly hasDefault: boolean;
+  readonly defaultValue: T | undefined;
+  constructor(name: string, options?: { default: T }) {
+    this.name = name;
+    this.hasDefault = options !== undefined;
+    this.defaultValue = options?.default;
+  }
+  provide(value: T): ContextEntry<T> {
+    return Object.freeze({ context: this, value });
+  }
+}
+
+export function createContext<T>(name: string, options?: { default: T }): ContextContract<T> {
+  if (typeof name !== "string" || !/^[a-zA-Z][\w-]*$/.test(name)) throw new TypeError(`コンテキストの名前は英数字とハイフンにします(createContext("library"))`);
+  if (options !== undefined && (typeof options !== "object" || options === null || !("default" in options))) {
+    throw new TypeError(`createContext の第 2 引数には { default: 値 } を渡します`);
+  }
+  return new ContextContract<T>(name, options);
+}
+
+/** defineContext の戻り値。connect / defineHandler では use(ctx) で実体を引き、オブジェクト型の関数の欄は JSX のイベントにも直接書ける。 */
+export type ContextHandle<T> = Live<T> & { readonly kind: "context" } & ([T] extends [object]
+  ? { readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never }
+  : {});
 
 /** connect で use(command) すると受け取る実体 */
 export interface CommandLive<A> {
@@ -681,6 +774,11 @@ export interface StanzaTools {
    * connect の `use(bold).send()`、受けるのは connect の `use(bold).handle(fn, { signal })`
    */
   defineCommand<A>(command: CommandContract<A>): CommandHandle<A>;
+  /**
+   * 静的な依存(createContext の契約)を読む欄を定義する。値は createRoot({ context }) / mount(…, { context }) / 既定値から
+   * マウント時に 1 回だけ解決され、再描画は起こさない。use(ctx) で実体を、関数の欄は onClick={ctx.open.with(…)} のように書ける
+   */
+  defineContext<T>(context: ContextContract<T>): ContextHandle<T>;
 }
 
 declare const STYLE: unique symbol;
@@ -810,6 +908,10 @@ export interface Def {
   stores: Store<object, any>[];
   /** defineCommand した命令(番号は操作の名前 $cmd<番号>) */
   commands: CommandContract<any>[];
+  /** defineContext した依存(番号は操作の名前 ~<番号>.<名前>) */
+  contexts: ContextContract<any>[];
+  /** Binding.map / when の変換関数(番号は Binding.path の末尾 "|<番号>") */
+  transforms: ((value: unknown) => unknown)[];
   /** data-on の $handler番号から引く。実体はイベントを受けたときに解決する。 */
   handlers: Handler<Event>[];
 }
@@ -875,7 +977,8 @@ export type HandleInfo =
   | { kind: "initial"; owner: Def; index: number }
   | { kind: "task"; owner: Def; index: number }
   | { kind: "store"; owner: Def; index: number }
-  | { kind: "command"; owner: Def; index: number };
+  | { kind: "command"; owner: Def; index: number }
+  | { kind: "context"; owner: Def; index: number };
 
 
 function createProps(def: Def): PropsHandle<unknown> {
@@ -895,6 +998,13 @@ function createProps(def: Def): PropsHandle<unknown> {
  * 定義関数は初めて使われるときに同期的に 1 回だけ動くので、React のフックと同じく、呼び出しの文脈から持ち主が決まる
  */
 const defining: StanzaTools[] = [];
+const definingDefs: Def[] = [];
+
+function assertDefining(owner: Def, method: string): void {
+  if (definingDefs.at(-1) !== owner) {
+    throw new Error(`${owner.id}: 束縛の ${method}(…) は、そのスタンザの定義関数の中で同期的に呼びます`);
+  }
+}
 
 function toolsFor(name: keyof StanzaTools): StanzaTools {
   const tools = defining.at(-1);
@@ -905,7 +1015,8 @@ function toolsFor(name: keyof StanzaTools): StanzaTools {
 /** 定義関数を、道具の持ち主を def にして動かす */
 function withTools<T>(def: Def, run: () => T): T {
   defining.push(createTools(def));
-  try { return run(); } finally { defining.pop(); }
+  definingDefs.push(def);
+  try { return run(); } finally { definingDefs.pop(); defining.pop(); }
 }
 
 export const defineState: StanzaTools["defineState"] = (initial, actions) => toolsFor("defineState").defineState(initial, actions);
@@ -918,6 +1029,7 @@ export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("
 export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
 export const defineHandler: StanzaTools["defineHandler"] = fn => toolsFor("defineHandler").defineHandler(fn);
 export const defineCommand: StanzaTools["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
+export const defineContext: StanzaTools["defineContext"] = context => toolsFor("defineContext").defineContext(context);
 
 /** defineName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
 let nameSerial = 0;
@@ -1061,7 +1173,19 @@ function createTools(def: Def) {
     return { kind: "command", send: new ActionRef(def, `$cmd${index}`), [HANDLE]: { kind: "command", owner: def, index } };
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand, defineHandler } as unknown as StanzaTools;
+  function defineContext<T>(context: ContextContract<T>) {
+    if (!(context instanceof ContextContract)) throw new TypeError(`${def.id}: defineContext には createContext(…) で作った契約を渡します`);
+    if (def.contexts.includes(context)) throw new Error(`${def.id}: コンテキスト ${context.name} を 2 回 defineContext しています`);
+    const index = def.contexts.push(context) - 1;
+    const info: HandleInfo = { kind: "context", owner: def, index };
+    return new Proxy({ kind: "context" }, {
+      get: (target, key) => key === HANDLE ? info : typeof key === "symbol" || key === "kind"
+        ? (target as Record<string | symbol, unknown>)[key]
+        : new ActionRef(def, `${index}.${key}`, undefined, "context"),
+    }) as never;
+  }
+
+  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand, defineHandler, defineContext } as unknown as StanzaTools;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -1103,7 +1227,7 @@ export function defOf(value: unknown, run = true): Def {
   let def = definitions.get(value);
   if (!def) {
     const created: Def = {
-      id: "stanza", name: value.name, states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], handlers: [],
+      id: "stanza", name: value.name, states: [], actions: [], refs: {}, needs: false, eaches: [], derives: [], initials: [], css: [], islandCss: [], names: [], tasks: [], connects: [], stores: [], commands: [], contexts: [], transforms: [], handlers: [],
     };
     definitions.set(value, created);
     pending.set(created, () => {

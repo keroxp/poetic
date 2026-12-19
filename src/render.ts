@@ -1,7 +1,7 @@
 // view の木を、描いた結果の木(OutNode)と CSS にする。ブラウザのランタイムが、定義ごとに 1 回だけ呼ぶ(テストは Node から呼ぶ)。
 
 import { eventName, isInitialAttr, REACT_NAMES } from "./dom-names.ts";
-import { ActionRef, applyTest, argBindings, argPath, Binding, defOf, dig, HANDLE, HandlerRef, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
+import { ActionRef, applyTest, applyTransform, argBindings, argPath, Binding, defOf, dig, HANDLE, HandlerRef, InitialMarker, JSX_LOCATION, RefMarker, type Def, type HandleInfo, type Source } from "./define.ts";
 import type { Child, EachNode, ElementNode, PlaceNode, SlotNode, WhenNode } from "./jsx-runtime.ts";
 import { attrText, styleVarText } from "./attr.ts";
 
@@ -176,13 +176,19 @@ function sourceValue(owner: Def, source: Source): object | null {
   return values;
 }
 
-/** 束縛の、ビルド時の値。null はテンプレートを描いているとき(値を書かない)。is(…) / not() の比較も当てる。 */
+/** 束縛の、ビルド時の値。null はテンプレートを描いているとき(値を書かない)。is(…) / not() の比較と map(…) / when(…) の変換も当てる。 */
 function valueOf(binding: Binding, owner: Def, row: Row | undefined): { value: unknown } | null {
   const raw = rawValueOf(binding, owner, row);
   if (!raw) return null;
-  if (!binding.test?.bind) return { value: applyTest(binding, raw.value) };
-  const other = rawValueOf(binding.test.bind, owner, row);
-  return other && { value: applyTest(binding, raw.value, other.value) };
+  let tested: unknown;
+  if (!binding.test?.bind) {
+    tested = applyTest(binding, raw.value);
+  } else {
+    const other = rawValueOf(binding.test.bind, owner, row);
+    if (!other) return null;
+    tested = applyTest(binding, raw.value, other.value);
+  }
+  return { value: applyTransform(owner, binding, tested) };
 }
 
 function rawValueOf(binding: Binding, owner: Def, row: Row | undefined): { value: unknown } | null {
@@ -469,9 +475,11 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
   const only = node.children.length === 1 ? node.children[0] : undefined;
   let inner: OutNode[];
   if (node.tag === "textarea" && only instanceof Binding) {
-    throw new Error(`${owner.id}: <textarea> の中身は束縛できません(利用者が触った後は、書いても表示が変わらない)。初期値は defineInitial で入れます(<textarea>{init}</textarea>)`);
-  }
-  if (only instanceof InitialMarker) {
+    // <textarea>{binding}</textarea>:差分プロパティ同期で .value を合わせる
+    valueOf(only, owner, row);
+    inner = [];
+    binds.push(`#value:${only.path}`);
+  } else if (only instanceof InitialMarker) {
     if (node.tag !== "textarea") throw new Error(`${owner.id}: defineInitial の初期値は、<textarea> のただ 1 つの子か、フォームの欄の value / checked / selected に書きます(<${node.tag}> の子には書けません)`);
     checkInitial(only, owner, row);
     inner = [];
@@ -529,8 +537,31 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       inits.push(`${name.toLowerCase()}:${value.index}`);
       continue;
     }
+    if (name === "value" && (node.tag === "select" || node.tag === "textarea")) {
+      if (value === undefined) continue;
+      if (!(value instanceof Binding)) {
+        const hint = node.tag === "select" ? "初期選択は <option selected={…}> に書きます" : "初期値は <textarea>{init}</textarea> に書きます";
+        throw new Error(`${owner.id}: <${node.tag}> の value には束縛(state.bind.x など)を渡します。${hint}`);
+      }
+      if (node.tag === "textarea" && node.children.length) {
+        throw new Error(`${owner.id}: <textarea> に value 束縛と子要素は同時に書けません`);
+      }
+      valueOf(value, owner, row);
+      binds.push(`${node.tag === "textarea" ? "#value" : "value"}:${value.path}`);
+      continue;
+    }
     if (value instanceof Binding && isInitialAttr(node.tag, name)) {
-      throw new Error(`${owner.id}: <${node.tag}> の ${name} は束縛できません(HTML では初期値で、利用者が触った後は書いても表示が変わらない)。初期値は defineInitial で入れ(${name}={init})、入れ直すときは connect で取っ手に書きます`);
+      if (node.tag === "option") {
+        throw new Error(`${owner.id}: <option> の selected は束縛できません(HTML では初期値で、利用者が触った後は書いても表示が変わらない)。選択状態は <select value={state.bind.x}> か defineInitial で入れます`);
+      }
+      const current = valueOf(value, owner, row);
+      const inputType = typeof node.props.type === "string" ? node.props.type.toLowerCase() : "";
+      if (current && !(name.toLowerCase() === "value" && inputType === "file")) {
+        const text = attrText(node.tag, name, current.value);
+        if (text !== null) attrs.set(name, text);
+      }
+      binds.push(`${encodeURIComponent(name)}:${value.path}`);
+      continue;
     }
     if (value instanceof Binding) {
       const current = valueOf(value, owner, row);

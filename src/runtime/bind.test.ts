@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type StanzaDefinition, html, defineState } from "../index.ts";
+import { type StanzaDefinition, type Props, css, html, defineName, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -322,4 +322,313 @@ test("入れ子の束縛が null / undefined になると属性を外し、0 と
   assert.deepEqual(attrs(), ["0", ""]);
   click(element.querySelector("button")!);
   assert.deepEqual(attrs(), [null, null]);
+});
+
+test("フォーム要素の差分プロパティ同期:input value / checked は現在値と違うときだけ代入する", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState(
+      { text: "abc" as string | null | undefined, on: false, n: 10 },
+      {
+        same: st => ({ ...st }),
+        change: () => ({ text: "xyz", on: true, n: 25 }),
+        clear: () => ({ text: null, on: false, n: 0 }),
+      },
+    );
+    return { view: html(jsx("div", { children: [
+      jsx("input", { id: "t", type: "text", value: state.bind.text }),
+      jsx("input", { id: "c", type: "checkbox", checked: state.bind.on }),
+      jsx("input", { id: "r", type: "range", value: state.bind.n }),
+      jsx("button", { id: "same", onClick: actions.same, children: "same" }),
+      jsx("button", { id: "change", onClick: actions.change, children: "change" }),
+      jsx("button", { id: "clear", onClick: actions.clear, children: "clear" }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const inputEl = place.querySelector("#t") as HTMLInputElement;
+  const checkEl = place.querySelector("#c") as HTMLInputElement;
+  const rangeEl = place.querySelector("#r") as HTMLInputElement;
+  assert.equal(inputEl.value, "abc");
+  assert.equal(checkEl.checked, false);
+  assert.equal(rangeEl.value, "10");
+
+  // セッター呼び出し回数を観測し、同じ値なら再代入しないことを確かめる
+  const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
+  const checkProto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")!;
+  let valueWrites = 0;
+  let checkedWrites = 0;
+  Object.defineProperty(inputEl, "value", {
+    configurable: true,
+    get: () => proto.get!.call(inputEl),
+    set: v => { valueWrites++; proto.set!.call(inputEl, v); },
+  });
+  Object.defineProperty(checkEl, "checked", {
+    configurable: true,
+    get: () => checkProto.get!.call(checkEl),
+    set: v => { checkedWrites++; checkProto.set!.call(checkEl, v); },
+  });
+
+  click(place.querySelector("#same")!);
+  assert.equal(valueWrites, 0);
+  assert.equal(checkedWrites, 0);
+  click(place.querySelector("#change")!);
+  assert.equal(inputEl.value, "xyz");
+  assert.equal(checkEl.checked, true);
+  assert.equal(rangeEl.value, "25");
+  assert.equal(valueWrites, 1);
+  assert.equal(checkedWrites, 1);
+  click(place.querySelector("#clear")!);
+  assert.equal(inputEl.value, "");
+  assert.equal(checkEl.checked, false);
+  assert.equal(rangeEl.value, "0");
+});
+
+test("checkbox の value は固定属性として同期し、file の value は空文字だけ許す", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ id: "a", file: "" }, {
+      next: st => ({ ...st, id: "b" }),
+      clear: st => ({ ...st, file: "" }),
+      badFile: st => ({ ...st, file: "secret.txt" }),
+    });
+    return { view: html(jsx("div", { children: [
+      jsx("input", { id: "cb", type: "checkbox", value: state.bind.id }),
+      jsx("input", { id: "f", type: "file", value: state.bind.file }),
+      jsx("button", { id: "next", onClick: actions.next }),
+      jsx("button", { id: "bad", onClick: actions.badFile }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const cb = place.querySelector("#cb") as HTMLInputElement;
+  assert.equal(cb.getAttribute("value"), "a");
+  click(place.querySelector("#next")!);
+  assert.equal(cb.getAttribute("value"), "b");
+
+  const BadFile = (): StanzaDefinition => {
+    const [state] = defineState({ file: "nope.txt" }, {});
+    return { view: html(jsx("input", { type: "file", value: state.bind.file })) };
+  };
+  assert.throws(() => mount(BadFile, host()), /<input type="file"> の value には空文字/);
+});
+
+test("select の value と textarea の中身 / value は差分プロパティ同期で、option 動的追加にも追従する", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState(
+      {
+        selected: "a",
+        options: [{ id: "a", label: "A" }],
+        body: "本文1",
+      },
+      {
+        addAndPick: st => ({
+          ...st,
+          options: [...st.options, { id: "b", label: "B" }],
+          selected: "b",
+        }),
+        pickLater: st => ({ ...st, selected: "c" }),
+        arriveLater: st => ({ ...st, options: [...st.options, { id: "c", label: "C" }] }),
+        editBody: st => ({ ...st, body: "本文2" }),
+      },
+    );
+    const options = defineEach(state, st => st.options, o => o.id);
+    return { view: html(jsx("div", { children: [
+      jsx("select", { value: state.bind.selected, children: options.map(o => jsx("option", { value: o.bind.id, children: o.bind.label })) }),
+      jsx("textarea", { id: "ta1", children: state.bind.body }),
+      jsx("textarea", { id: "ta2", value: state.bind.body }),
+      jsx("button", { id: "ab", onClick: actions.addAndPick }),
+      jsx("button", { id: "pl", onClick: actions.pickLater }),
+      jsx("button", { id: "al", onClick: actions.arriveLater }),
+      jsx("button", { id: "eb", onClick: actions.editBody }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const select = place.querySelector("select") as HTMLSelectElement;
+  const ta1 = place.querySelector("#ta1") as HTMLTextAreaElement;
+  const ta2 = place.querySelector("#ta2") as HTMLTextAreaElement;
+  assert.equal(select.value, "a");
+  assert.equal(select.hasAttribute("value"), false);
+  assert.equal(ta1.value, "本文1");
+  assert.equal(ta2.value, "本文1");
+
+  click(place.querySelector("#ab")!);
+  assert.equal(select.value, "b");
+  click(place.querySelector("#pl")!);
+  assert.equal(select.value, "");
+  click(place.querySelector("#al")!);
+  assert.equal(select.value, "c");
+  click(place.querySelector("#eb")!);
+  assert.equal(ta1.value, "本文2");
+  assert.equal(ta2.value, "本文2");
+
+  assert.throws(() => mount((): StanzaDefinition => ({ view: html(jsx("select", { value: "a" })) }), host()), /select.*value には束縛/);
+  assert.throws(() => mount((): StanzaDefinition => {
+    const [state] = defineState({ body: "x" }, {});
+    return { view: html(jsx("textarea", { value: state.bind.body, children: "x" })) };
+  }, host()), /value 束縛と子要素は同時に書けません/);
+});
+
+test("Binding.map / when は属性・テキスト・present・子 props・行の束縛で使える", () => {
+  let childRenders = 0;
+  const Badge = (props: Props<{ on: boolean }>): StanzaDefinition => {
+    return {
+      view: html(jsx("span", { class: "badge", "data-enabled": props.bind.on.when("true"), children: props.bind.on.when("ON", "OFF") })),
+      connect: () => { childRenders++; },
+    };
+  };
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState(
+      {
+        count: 0,
+        active: false,
+        cursor: "r1",
+        rows: [
+          { id: "r1", done: false },
+          { id: "r2", done: true },
+        ],
+      },
+      {
+        bump: st => ({ ...st, count: st.count + 1 }),
+        toggle: st => ({ ...st, active: !st.active }),
+        pick2: st => ({ ...st, cursor: "r2" }),
+      },
+    );
+    const rows = defineEach(state, st => st.rows, r => r.id);
+    return { view: html(jsx("div", { children: [
+      jsx("output", { children: state.bind.count.map(n => `${n}件`) }),
+      jsx("p", {
+        id: "flag",
+        "data-active": state.bind.active.when(""),
+        "aria-invalid": state.bind.active.when("true"),
+        "aria-label": state.bind.active.when("隠す", "表示"),
+        present: state.bind.count.map(n => n > 0).not().not(),
+      }),
+      jsx(Badge, { on: state.bind.count.map(n => n > 0) }),
+      jsx("ul", { children: rows.map(row => jsx("li", {
+        "data-selected": row.bind.id.is(state.bind.cursor).when(""),
+        "data-done": row.bind.done.when(""),
+      })) }),
+      jsx("button", { id: "bump", onClick: actions.bump }),
+      jsx("button", { id: "toggle", onClick: actions.toggle }),
+      jsx("button", { id: "pick2", onClick: actions.pick2 }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  assert.equal(text(place, "output"), "0件");
+  assert.equal(place.querySelector("#flag"), null);
+  assert.equal(place.querySelector(".badge")?.hasAttribute("data-enabled"), false);
+  assert.equal(text(place, ".badge"), "OFF");
+  const lis = place.querySelectorAll("li");
+  assert.equal(lis[0]!.getAttribute("data-selected"), "");
+  assert.equal(lis[1]!.hasAttribute("data-selected"), false);
+  assert.equal(lis[0]!.hasAttribute("data-done"), false);
+  assert.equal(lis[1]!.getAttribute("data-done"), "");
+
+  click(place.querySelector("#bump")!);
+  assert.equal(text(place, "output"), "1件");
+  const flag = place.querySelector("#flag")!;
+  assert.equal(flag.hasAttribute("data-active"), false);
+  assert.equal(flag.hasAttribute("aria-invalid"), false);
+  assert.equal(flag.getAttribute("aria-label"), "表示");
+  assert.equal(place.querySelector(".badge")?.getAttribute("data-enabled"), "true");
+  assert.equal(text(place, ".badge"), "ON");
+  assert.equal(childRenders, 1);
+
+  click(place.querySelector("#toggle")!);
+  assert.equal(flag.getAttribute("data-active"), "");
+  assert.equal(flag.getAttribute("aria-invalid"), "true");
+  assert.equal(flag.getAttribute("aria-label"), "隠す");
+
+  click(place.querySelector("#pick2")!);
+  assert.equal(lis[0]!.hasAttribute("data-selected"), false);
+  assert.equal(lis[1]!.getAttribute("data-selected"), "");
+});
+
+test("defineEach 行内の select value は row.each の動的 option 追加にも追従する", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState(
+      {
+        groups: [
+          { id: "g1", picked: "b", options: [{ id: "a", label: "A" }] },
+        ],
+      },
+      {
+        arrive: st => ({
+          groups: st.groups.map(g => ({ ...g, options: [...g.options, { id: "b", label: "B" }] })),
+        }),
+      },
+    );
+    const groups = defineEach(state, st => st.groups, g => g.id);
+    return { view: html(jsx("div", { children: [
+      jsx("div", { class: "groups", children: groups.map(group => jsx("label", { children: [
+        jsx("select", {
+          value: group.bind.picked,
+          children: group.each(g => g.options, o => o.id).map(o => jsx("option", { value: o.bind.id, children: o.bind.label })),
+        }),
+      ] })) }),
+      jsx("button", { id: "arrive", onClick: actions.arrive }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const select = place.querySelector("select") as HTMLSelectElement;
+  assert.equal(select.value, "");
+  click(place.querySelector("#arrive")!);
+  assert.equal(select.value, "b");
+});
+
+test("select 配下で present により option が後から追加されても value が再同期される", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ v: "b", hasB: false }, { showB: st => ({ ...st, hasB: true }) });
+    return { view: html(jsx("div", { children: [
+      jsx("select", { value: state.bind.v, children: [
+        jsx("option", { value: "a", children: "A" }),
+        jsx("option", { present: state.bind.hasB, value: "b", children: "B" }),
+      ] }),
+      jsx("button", { onClick: actions.showB }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const select = place.querySelector("select") as HTMLSelectElement;
+  assert.equal(select.value, "");
+  click(place.querySelector("button")!);
+  assert.equal(select.value, "b");
+});
+
+test("select / textarea に value={undefined} を渡しても無害に無視される", () => {
+  const S = (): StanzaDefinition => ({
+    view: html(jsx("div", { children: [
+      jsx("select", { value: undefined, children: jsx("option", { value: "a", children: "A" }) }),
+      jsx("textarea", { value: undefined }),
+    ] })),
+  });
+  const place = host();
+  assert.doesNotThrow(() => track(mount(S, place)));
+});
+
+test("Binding.map / when は ActionRef.with と style カスタムプロパティにも使える", () => {
+  const log: number[] = [];
+  const S = (): StanzaDefinition => {
+    const x = defineName("x");
+    const [state, actions] = defineState({ n: 2, on: false }, {
+      record: (st, value: number) => { log.push(value); return { ...st, on: !st.on }; },
+    });
+    return {
+      view: html(jsx("div", { children: [
+        jsx("span", { style: { [`--${x}`]: state.bind.on.when(1, 0) } }),
+        jsx("button", { onClick: actions.record.with(state.bind.n.map(n => n * 10)), children: "go" }),
+      ] })),
+      style: css`@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }`,
+    };
+  };
+  const place = host();
+  track(mount(S, place));
+  const span = place.querySelector("span") as HTMLElement;
+  const prop = span.style[0]!;
+  assert.equal(span.style.getPropertyValue(prop), "0");
+  click(place.querySelector("button")!);
+  assert.deepEqual(log, [20]);
+  assert.equal(span.style.getPropertyValue(prop), "1");
 });

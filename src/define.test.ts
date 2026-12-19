@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ActionRef, applyTest, argBindings, argPath, Binding, collectDefs, createStore, defOf, dig, html, Island, parsePath, Slot,
-  type Def, type PropsHandle, type StanzaDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore
+  ActionRef, applyTest, applyTransform, argBindings, argPath, Binding, collectDefs, createContext, createStore, defOf, dig, html, Island, parsePath, Slot,
+  type Def, type PropsHandle, type StanzaDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore, defineContext
 } from "./define.ts";
 import { jsx } from "./jsx-runtime.ts";
 
@@ -761,4 +761,66 @@ test("collectDefs:定義関数が投げた定義には ID を振らず、登録�
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
   assert.equal(ids.size, 0);
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
+});
+
+test("Binding.map / when と parsePath / applyTransform:変換番号の往復と誤用検査", () => {
+  let late!: Binding<number>;
+  let mapped!: Binding<number>;
+  let chained!: Binding<string>;
+  let flagEmpty!: Binding<string | null>;
+  let flagTrue!: Binding<string | null>;
+  let flagPair!: Binding<string>;
+  let kindMatch!: Binding<string>;
+  let postIs!: Binding<boolean>;
+  let postNot!: Binding<boolean>;
+  const def = defOf((): StanzaDefinition => {
+    const [state] = defineState({ ratio: 0.5, active: true, kind: "a|b" }, {});
+    late = state.bind.ratio;
+    mapped = state.bind.ratio.map(r => Math.round(r * 100));
+    chained = mapped.map(n => `${n}%`);
+    flagEmpty = state.bind.active.when("");
+    flagTrue = state.bind.active.when("true", null);
+    flagPair = state.bind.active.when("開く", "閉じる");
+    kindMatch = state.bind.kind.is("a|b").when("一致", "不一致");
+    postIs = mapped.is(50);
+    postNot = postIs.not();
+
+    assert.throws(() => mapped.map("bad" as never), /値を変換する関数/);
+    assert.throws(() => (mapped as unknown as { bind: unknown }).bind, /変換した束縛/);
+    assert.throws(() => mapped.present(() => jsx("div", {})), /変換していない束縛/);
+    assert.throws(() => mapped.is(state.bind.ratio), /別の束縛を渡せません/);
+    assert.throws(() => state.bind.ratio.is(mapped), /変換した束縛/);
+    return { view: p() };
+  });
+
+  assert.match(mapped.path, /^0\.ratio\|0$/);
+  assert.deepEqual(parsePath(mapped.path), { source: "0", key: "ratio", test: undefined, transform: 0 });
+  assert.equal(applyTransform(def, parsePath(mapped.path), 0.5), 50);
+  assert.equal(applyTransform(def, parsePath(chained.path), 0.5), "50%");
+  assert.equal(applyTransform(def, parsePath(flagEmpty.path), true), "");
+  assert.equal(applyTransform(def, parsePath(flagEmpty.path), false), null);
+  assert.equal(applyTransform(def, parsePath(flagTrue.path), true), "true");
+  assert.equal(applyTransform(def, parsePath(flagTrue.path), false), null);
+  assert.equal(applyTransform(def, parsePath(flagPair.path), true), "開く");
+  assert.equal(applyTransform(def, parsePath(flagPair.path), false), "閉じる");
+  const parsedKind = parsePath(kindMatch.path);
+  assert.equal(parsedKind.test?.eq, "a|b");
+  assert.equal(applyTransform(def, parsedKind, applyTest(parsedKind, "a|b")), "一致");
+  assert.equal(applyTransform(def, parsePath(postIs.path), 0.5), true);
+  assert.equal(applyTransform(def, parsePath(postNot.path), 0.5), false);
+  assert.deepEqual(parsePath("0.a|b"), { source: "0", key: "a|b", test: undefined });
+  assert.throws(() => late.map(n => n), /定義関数の中で同期的に呼びます/);
+});
+
+test("defineContext:target は ~番号.名前 になり、定義関数外や不正な契約は例外", () => {
+  const ctx = createContext<{ open(id: string): void; close(): void }>("library");
+  const def = defOf((): StanzaDefinition => {
+    const lib = defineContext(ctx);
+    assert.equal(lib.close.target, "~0.close");
+    assert.equal(lib.open.target, "~0.open");
+    assert.throws(() => defineContext({} as never), /createContext/);
+    return { view: p() };
+  });
+  assert.equal(def.contexts[0], ctx);
+  assert.throws(() => defineContext(ctx), /定義関数の中で/);
 });

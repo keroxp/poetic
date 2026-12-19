@@ -1,8 +1,9 @@
 // スタンザのインスタンスを起動する(状態、ストア、子、最初の描画、connect)。
 
-import type { Def } from "../define.ts";
+import type { ContextContract, Def } from "../define.ts";
 import { connectInstance } from "./connect.ts";
 import { type Instance, defs, instances } from "./context.ts";
+import { resolveContext } from "./di.ts";
 import { inputsOf, resolveDeps } from "./deps.ts";
 import { observeLive } from "./live.ts";
 import { createState } from "./state.ts";
@@ -12,7 +13,15 @@ import { sendCommand } from "./command.ts";
 import { renderInitial, update } from "./update.ts";
 import { fail } from "./error.ts";
 
-export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: Record<string, unknown> | undefined, parent?: Instance): Instance {
+export function start(
+  def: Def,
+  root: Element,
+  parentSignal: AbortSignal,
+  deps: Record<string, unknown> | undefined,
+  parent?: Instance,
+  contexts?: Map<ContextContract<any>, unknown>,
+): Instance {
+  const inherited = parent?.contexts ?? contexts;
   const own = new AbortController();
   const inst: Instance = {
     def, root, deps, parent,
@@ -22,6 +31,8 @@ export function start(def: Def, root: Element, parentSignal: AbortSignal, deps: 
     rendering: false, dirty: false,
     derived: def.derives.map(() => ({ last: undefined, listeners: new Set() })), inputs: undefined,
     stores: def.stores,
+    contexts: inherited,
+    contextValues: def.contexts.map(contract => resolveContext(def.id, contract, inherited)),
     stop: () => own.abort(),
   };
   inst.states = def.states.map(s => createState(def.id, s.initial, () => update(inst), inst.signal));

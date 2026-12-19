@@ -2,6 +2,7 @@
 // createRoot と mount の中で投げられた例外は、ここに来ずに呼び出し元に投げる。
 
 import type { ChannelWrite } from "../channel.ts";
+import type { ContextEntry } from "../define.ts";
 
 /** 例外が起きた場所。start は一覧の行や条件で後から置いたスタンザの起動(connect を含む)、command は命令の受け手の関数 */
 export type ErrorPhase = "render" | "subscribe" | "event" | "channel" | "start" | "command";
@@ -13,6 +14,8 @@ export interface ErrorInfo {
 export interface RootOptions {
   /** 文書の <html> に値を写すチャネル。 */
   channels?: readonly ChannelWrite[];
+  /** ルート配下のすべての mount とその子孫へ提供する静的な依存。 */
+  context?: readonly ContextEntry<any>[];
   /**
    * 知らせの中(状態やストアが変わったあとの描き直し、subscribe の関数、宣言したイベントの操作、外の値からのチャネルの書き込み、
    * 後から置いたスタンザの起動)で投げられた例外を受け取る。渡さなければ reportError(なければ console.error)に送る。

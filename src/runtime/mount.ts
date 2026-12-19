@@ -1,8 +1,9 @@
 // ルートの handle.mount:既存の DOM の要素の中に、スタンザを 1 つ置く。
 
-import { type Def, type LiveValue, type StanzaComponent, type StanzaProps, collectDefs, defOf, isLive } from "../define.ts";
+import { type ContextContract, type ContextEntry, type Def, type LiveValue, type StanzaComponent, type StanzaProps, collectDefs, defOf, isLive } from "../define.ts";
 import { renderStanza, toDOM } from "../render.ts";
 import { type Instance, app, defs } from "./context.ts";
+import { buildContextMap } from "./di.ts";
 import { listenAt, listenFor } from "./events.ts";
 import { install } from "./install.ts";
 import { observeLive } from "./live.ts";
@@ -15,6 +16,8 @@ import { ensureWatch, runtimeWrite } from "./watch.ts";
 export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | LiveValue<N[K]> };
 export interface MountOptions<N> {
   props?: MountProps<N>;
+  /** このマウントとその子孫へ提供する静的な依存(ルートの提供値を上書きできる) */
+  context?: readonly ContextEntry<any>[];
   /** 中断したら外す */
   signal?: AbortSignal;
 }
@@ -37,9 +40,16 @@ const mountTemplates = new Map<Def, DocumentFragment>();
  * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
  * ルートが止まったら一緒に止まる
  */
-export function place<S extends StanzaComponent>(stanza: S, element: Element, options: MountOptions<StanzaProps<S>>, rootSignal: AbortSignal): Mounted {
+export function place<S extends StanzaComponent>(
+  stanza: S,
+  element: Element,
+  options: MountOptions<StanzaProps<S>>,
+  rootSignal: AbortSignal,
+  rootContexts?: Map<ContextContract<any>, unknown>,
+): Mounted {
   const def = defOf(stanza, false);
   checkPlacement(def, element);
+  const contexts = buildContextMap(options.context, rootContexts);
   ensureWatch();
   collectDefs(def, defs);
   let template = mountTemplates.get(def);
@@ -79,7 +89,7 @@ export function place<S extends StanzaComponent>(stanza: S, element: Element, op
       }
       Object.freeze(deps);
     }
-    if (!signal.aborted) inst = start(def, root, signal, deps);
+    if (!signal.aborted) inst = start(def, root, signal, deps, undefined, contexts);
   } catch (error) {
     own.abort();
     throw error;

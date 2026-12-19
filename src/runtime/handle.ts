@@ -1,6 +1,7 @@
 /// <reference path="../trusted-types.d.ts" />
 // 島(Island)の生の要素と、要素の取っ手(見た目を作らない操作だけを持つ)。
 
+import { FIXED_VALUE_TYPES } from "../dom-names.ts";
 import type { ElementHandle } from "../define.ts";
 import { nativeSetHTML, setSanitizedHTML } from "./island-html.ts";
 
@@ -36,9 +37,6 @@ export function rawOf(value: unknown): Node | null {
   if (!raw) throw new TypeError("要素の取っ手ではありません");
   return raw;
 }
-
-/** 取っ手で value の書き込みを制限する type。file は選択の解除だけを許す */
-const FIXED_VALUE_TYPES = new Set(["checkbox", "radio", "hidden", "button", "submit", "reset", "image", "file"]);
 
 /** 見た目を作らない操作だけを持つ取っ手。属性・テキスト・構造・スタイルには触れない。 */
 export function handleOf(el: Element): ElementHandle {

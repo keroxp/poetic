@@ -41,6 +41,7 @@ function useIn(inst: Instance, handle: unknown): never {
     case "state": return inst.states[info.index]!.view as never;
     case "actions": return inst.actions[info.index] as never;
     case "needs": return inst.deps as never;
+    case "context": return inst.contextValues[info.index] as never;
     case "store": {
       const entry = inst.stores[info.index]!;
       // ストアの状態が残っても、購読は読んでいるスタンザと一緒に止める。
