@@ -30,7 +30,7 @@ RULES.md 1 章の 4 つ(JS は構造を作らない、表示は状態だけで�
   - Vite のプラグインはない。JSX は tsconfig の `jsxImportSource: "poetic"`(ファイル単位ならプラグマ `/** @jsxImportSource poetic */`)で変換する。React の TSX とは、プラグマを使えば同じプロジェクトに置ける。
   - 支えるのは Vite 8 以上だけ。Vite 7 の esbuild は JSX の設定を読まない。
   - 代わりに失ったもの:JS が動く前の HTML(SSR)と、束の小ささ(`view` のマークアップと CSS の文字列が束に残る)。
-- **DOM は文字列を経ずに作る。**描画は中間の木を返し、`createElement` / `createElementNS` で組み立てる。HTML を解析しないので、Trusted Types のポリシーが要らない(`innerHTML` を使うのは島の `setTrustedHTML` だけ)。
+- **DOM は文字列を経ずに作る。**描画は中間の木を返し、`createElement` / `createElementNS` で組み立てる。HTML を解析しないので、Trusted Types のポリシーが要らない(島への書き込みは `setHTML`(Sanitizer 既定の消し方。ブラウザの `Element.setHTML`、なければ簡易な消し方)と `setTrustedHTML`(既定は同じ消し方)だけ)。
 - **ID は置いた順に振る。**ファイルのパスから決めない。
 - **`view` は定義の時点で決まる木**(`view: html(<div>…</div>)`)。関数にはしない。描画のたびに呼ばれるように読めてしまい、道具を中で呼べる穴にもなるため。
 - **描き直しは同期。**アクションから戻った時点で、DOM と `subscribe` は最新になっている。予約(マイクロタスク)をやめたのは、書き手が `queueMicrotask` で順番を合わせていたため。

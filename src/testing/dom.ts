@@ -78,7 +78,7 @@ const GLOBALS = [
   "window", "document", "Node", "Element", "HTMLElement", "HTMLTemplateElement", "HTMLInputElement", "HTMLTextAreaElement",
   "HTMLSelectElement", "HTMLDialogElement", "HTMLButtonElement", "DocumentFragment", "Document", "Text", "Comment", "Range",
   "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "InputEvent", "FocusEvent", "PointerEvent",
-  "MutationObserver", "CSS", "CSSStyleSheet", "getComputedStyle",
+  "MutationObserver", "DOMParser", "CSS", "CSSStyleSheet", "getComputedStyle",
 ] as const;
 
 for (const name of GLOBALS) {

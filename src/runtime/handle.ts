@@ -2,14 +2,24 @@
 // 島(Island)の生の要素と、要素の取っ手(見た目を作らない操作だけを持つ)。
 
 import type { ElementHandle } from "../define.ts";
+import { nativeSetHTML, setSanitizedHTML } from "./island-html.ts";
 
 // ---- 島 ----
 
-/** 島の生の要素に setTrustedHTML を足して返す。型(IslandElement)は innerHTML などの書き込みを禁じ、書き込みをここに集める。 */
+/** 島の生の要素に setHTML と setTrustedHTML を足して返す。型(IslandElement)は innerHTML などの書き込みを禁じ、書き込みをここに集める。 */
 export function islandOf(el: Element): Element {
   if (!Object.hasOwn(el, "setTrustedHTML")) {
-    Object.defineProperty(el, "setTrustedHTML", {
-      value(html: TrustedHTML) { (this as { innerHTML: string | TrustedHTML }).innerHTML = html; },
+    const native = nativeSetHTML(el);
+    Object.defineProperties(el, {
+      // 文字列を受ける口。常に Sanitizer 既定の消し方を通る
+      setHTML: { value(html: string) { setSanitizedHTML(this as Element, String(html), native); } },
+      // TrustedHTML を受ける口。既定は setHTML と同じ消し方。{ sanitize: false } のときだけそのまま入れる
+      setTrustedHTML: {
+        value(html: TrustedHTML, options?: { sanitize?: boolean }) {
+          if (options?.sanitize === false) (this as { innerHTML: string | TrustedHTML }).innerHTML = html;
+          else setSanitizedHTML(this as Element, String(html), native);
+        },
+      },
     });
   }
   return el;
