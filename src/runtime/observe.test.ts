@@ -160,23 +160,6 @@ test("connect 内で use(store) / use(state) と組み合わせて使え、stop 
     },
   });
   const log: string[] = [];
-  const S = (): StanzaDefinition => {
-    const shared = defineStore(store);
-    const [local, actions] = defineState({ step: 0 }, { next: st => ({ step: st.step + 1 }) });
-    return {
-      view: html(null as never),
-      connect: ({ use, signal }) => {
-        watch(use(shared), s => s.tab, tab => {
-          log.push(`tab:${tab}`);
-          if (tab === "bad") throw new Error("bad tab");
-        }, { signal, immediate: true });
-        watch(use(local), s => s.step, step => log.push(`step:${step}`), { signal });
-        signal.addEventListener("abort", () => log.push("abort"), { once: true });
-        void actions;
-      },
-    };
-  };
-  // S の view は要素が 1 つ必要
   const Panel = (): StanzaDefinition => {
     const shared = defineStore(store);
     const [local, actions] = defineState({ step: 0 }, { next: st => ({ step: st.step + 1 }) });
@@ -191,7 +174,6 @@ test("connect 内で use(store) / use(state) と組み合わせて使え、stop 
       },
     };
   };
-  void S;
   const place = host();
   const mounted = track(mount(Panel, place));
   assert.deepEqual(log, ["tab:a"]);

@@ -202,9 +202,13 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
 
 // ---- watch、defineContext、Binding.map / when ----
 const sampleCtx = createContext<{ open(id: string): void; reset(): void; label: string }>("sample");
+const primitiveCtx = createContext<string>("locale", { default: "ja" });
 const sampleStore = createStore({ initial: { tab: "a", n: 1 }, actions: {} });
 export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): StanzaDefinition => {
   const ctx = defineContext(sampleCtx);
+  const locale = defineContext(primitiveCtx);
+  // @ts-expect-error プリミティブ型の context はプロトタイプメソッドを ActionRef として露出しない
+  void locale.trim;
   const ratioText = props.bind.ratio.map(r => Math.round(r * 100));
   const emptyCheck = props.bind.active.when("", null);
   const trueCheck = props.bind.active.when("true");

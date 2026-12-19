@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type StanzaDefinition, type Props, html, defineState, defineEach } from "../index.ts";
+import { type StanzaDefinition, type Props, css, html, defineName, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -543,4 +543,92 @@ test("Binding.map / when は属性・テキスト・present・子 props・行の
   click(place.querySelector("#pick2")!);
   assert.equal(lis[0]!.hasAttribute("data-selected"), false);
   assert.equal(lis[1]!.getAttribute("data-selected"), "");
+});
+
+test("defineEach 行内の select value は row.each の動的 option 追加にも追従する", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState(
+      {
+        groups: [
+          { id: "g1", picked: "b", options: [{ id: "a", label: "A" }] },
+        ],
+      },
+      {
+        arrive: st => ({
+          groups: st.groups.map(g => ({ ...g, options: [...g.options, { id: "b", label: "B" }] })),
+        }),
+      },
+    );
+    const groups = defineEach(state, st => st.groups, g => g.id);
+    return { view: html(jsx("div", { children: [
+      jsx("div", { class: "groups", children: groups.map(group => jsx("label", { children: [
+        jsx("select", {
+          value: group.bind.picked,
+          children: group.each(g => g.options, o => o.id).map(o => jsx("option", { value: o.bind.id, children: o.bind.label })),
+        }),
+      ] })) }),
+      jsx("button", { id: "arrive", onClick: actions.arrive }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const select = place.querySelector("select") as HTMLSelectElement;
+  assert.equal(select.value, "");
+  click(place.querySelector("#arrive")!);
+  assert.equal(select.value, "b");
+});
+
+test("select 配下で present により option が後から追加されても value が再同期される", () => {
+  const S = (): StanzaDefinition => {
+    const [state, actions] = defineState({ v: "b", hasB: false }, { showB: st => ({ ...st, hasB: true }) });
+    return { view: html(jsx("div", { children: [
+      jsx("select", { value: state.bind.v, children: [
+        jsx("option", { value: "a", children: "A" }),
+        jsx("option", { present: state.bind.hasB, value: "b", children: "B" }),
+      ] }),
+      jsx("button", { onClick: actions.showB }),
+    ] })) };
+  };
+  const place = host();
+  track(mount(S, place));
+  const select = place.querySelector("select") as HTMLSelectElement;
+  assert.equal(select.value, "");
+  click(place.querySelector("button")!);
+  assert.equal(select.value, "b");
+});
+
+test("select / textarea に value={undefined} を渡しても無害に無視される", () => {
+  const S = (): StanzaDefinition => ({
+    view: html(jsx("div", { children: [
+      jsx("select", { value: undefined, children: jsx("option", { value: "a", children: "A" }) }),
+      jsx("textarea", { value: undefined }),
+    ] })),
+  });
+  const place = host();
+  assert.doesNotThrow(() => track(mount(S, place)));
+});
+
+test("Binding.map / when は ActionRef.with と style カスタムプロパティにも使える", () => {
+  const log: number[] = [];
+  const S = (): StanzaDefinition => {
+    const x = defineName("x");
+    const [state, actions] = defineState({ n: 2, on: false }, {
+      record: (st, value: number) => { log.push(value); return { ...st, on: !st.on }; },
+    });
+    return {
+      view: html(jsx("div", { children: [
+        jsx("span", { style: { [`--${x}`]: state.bind.on.when(1, 0) } }),
+        jsx("button", { onClick: actions.record.with(state.bind.n.map(n => n * 10)), children: "go" }),
+      ] })),
+      style: css`@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }`,
+    };
+  };
+  const place = host();
+  track(mount(S, place));
+  const span = place.querySelector("span") as HTMLElement;
+  const prop = span.style[0]!;
+  assert.equal(span.style.getPropertyValue(prop), "0");
+  click(place.querySelector("button")!);
+  assert.deepEqual(log, [20]);
+  assert.equal(span.style.getPropertyValue(prop), "1");
 });

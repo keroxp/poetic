@@ -538,6 +538,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       continue;
     }
     if (name === "value" && (node.tag === "select" || node.tag === "textarea")) {
+      if (value === undefined) continue;
       if (!(value instanceof Binding)) {
         const hint = node.tag === "select" ? "初期選択は <option selected={…}> に書きます" : "初期値は <textarea>{init}</textarea> に書きます";
         throw new Error(`${owner.id}: <${node.tag}> の value には束縛(state.bind.x など)を渡します。${hint}`);

@@ -89,13 +89,13 @@ RULES.md 1 章の 4 つ(JS は構造を作らない、表示は状態だけで�
 - **`use(ref)` は生の要素ではなく取っ手を返す。**生の要素を渡せば、型の上で「DOM を自由に書いてよい」と認めることになる。実際に、それで違反が書かれた。`querySelector` と `parentElement` も持たせない。
 - **フォーカスの移動も `connect` で書く。**描画がするのは属性とテキストを書くことだけにする(宣言的なフォーカスの束縛はなくした)。
 - **島(`Island`)の中はランタイムの外。**外のライブラリ(CodeMirror)や `contenteditable` が DOM を作る。不変条件を全体では緩めず、例外をマークアップに書いた 1 つの要素の中に閉じ込める。島は条件で置く要素の中には置けない。型の守りは `unsafeElement` までで、そこから先はライブラリが受け持つ。
-- **フォームの値はブラウザが持つ(非制御)。**`value` / `checked` / `selected` / `<textarea>` の中身は束縛できない。打鍵ごとに書き戻すと、入力中の値と IME の変換を壊すため。初期値は `defineInitial` で入れ、入れ直すときは取っ手に書く。
+- **フォームの値はブラウザが持つ。**初期値だけ入れるときは `defineInitial`、状態と揃えたいときは `<input>` の `value` / `checked`、`<select>` の `value`、`<textarea>` の中身 / `value` を束縛できる。ランタイムは DOM の現在値と異なる場合だけプロパティを書き換える(差分プロパティ同期)ので、入力中の値や選択範囲を無用に壊さない。`<option>` の `selected` は引き続き初期値か定数だけ。
 - **開発中の見張り。**`MutationObserver` で、描き直し以外の DOM の変化をスタンザごとに数える(`window.__stanza.violations`)。知らせるのはスタンザの中の変化だけで、島の中は数えない。本番の束には入らない。
 
 ## 10. 共有:ストア、チャネル、props、Slot
 
 - **props はハンドル。**定義関数の `props` は値ではないので、値でマークアップを分岐できない。渡せるのは、束縛、アクション・命令・タスクの操作、定数。
-- **ストアは `createStore({ initial, actions })` が状態を持ち、`defineStore` で読む。**モジュールに 1 つで、どの深さからでも読める。部分木ごとの Context は持たない。共有の仕組みが 2 つになり、購読も粗くなるため。数の多い行は、ストアを読まずに props で受け取る。
+- **ストアは `createStore({ initial, actions })` が状態を持ち、`defineStore` で読む。**モジュールに 1 つで、どの深さからでも読める。再描画を伴う部分木ごとのリアクティブな Context は持たない(共有状態の仕組みが 2 つになり、購読も粗くなるため)。一方で、操作やサービスのような静的な依存を props リレーやグローバル変数なしで配るために、マウント時に 1 回だけ解決する `createContext` / `defineContext`(再描画なし)を `createRoot({ context })` と `mount(…, { context })` で提供する。数の多い行は、ストアを読まずに props で受け取る。
 - **チャネルは、CSS が読むための状態の写し。**`<html>` の `data-*` と CSS 変数に書く。
   - `<html>` に書くのは、どのスタンザからでも祖先として読めるため。要素ごとのチャネルは、入れ子になると「近い祖先の値」を CSS で選べない。
   - 書き手は 1 つで、`createRoot({ channels: [ch.from(ストアか LiveValue, map)] })` に書く。インスタンスごとのチャネルは作らない。行や子の見た目の状態は、自分の根の `data-*` に書き、ほかからは `:has()` で読む。
@@ -129,10 +129,10 @@ RULES.md 1 章の 4 つ(JS は構造を作らない、表示は状態だけで�
 
 | しないこと | 理由 | 代わり |
 | --- | --- | --- |
-| 束縛に式を書く、イベントにその場の関数を書く | 位置は DOM の印に名前で書くので、閉包を持てない | `defineDerived`、操作の名前と `.with` |
-| 制御されたフォーム | 入力中の値と IME を壊す | `defineInitial` と `connect` |
+| 任意の式を JSX に書く、イベントにその場の関数を書く | 位置は DOM の印に名前で書くので、閉包を持てない | `defineDerived`、単一束縛の `.map` / `.when`、操作の名前と `.with` |
+| 毎打鍵で DOM へ強制書き戻しする制御フォーム | 入力中の値と IME を壊す | `defineInitial` または差分プロパティ同期(`value` / `checked` の束縛) |
 | props の値でマークアップを変える、置くスタンザを実行時に決める、JSX を値として渡す | テンプレートを定義ごとに 1 つ、先に作るため | `present` を並べる、`Slot` |
-| 部分木ごとのストア(Context) | 共有の仕組みが 2 つになる | モジュールのストア、props |
+| 再描画を起こす部分木ごとのストア(リアクティブ Context) | 共有状態の仕組みが 2 つになる | モジュールのストア、props、静的依存には `createContext` / `defineContext` |
 | 状態の書き換えを検出する | 費用に見合わない | 置き換える型の約束 |
 
 ## 14. ランタイムの構成
@@ -144,7 +144,7 @@ RULES.md 1 章の 4 つ(JS は構造を作らない、表示は状態だけで�
 | 起動 | `root`(`createRoot`、失敗の巻き戻し)、`support`(対応ブラウザの入口の判定)、`mount`、`start`(インスタンスの起動) |
 | 描き直し | `batch`、`update`、`table`(束縛の表と索引)、`bind`、`each`、`when`、`values`、`initial` |
 | 境界 | `ownership`(持ち主の判定)、`events`(委譲)、`install`(テンプレートと CSS)、`channel-write` |
-| 書き手の口 | `connect`、`handle`(取っ手と島)、`rows-live`、`operation`、`deps`、`state`、`store`、`task`、`live`、`command` |
+| 書き手の口 | `connect`、`handle`(取っ手と島)、`rows-live`、`operation`、`deps`、`state`、`store`、`task`、`live`、`command`、`di`(`createContext` / `defineContext` の解決)、`observe`(明示的セレクタ購読 `watch`) |
 | 開発時・例外・共有 | `watch`(見張り)、`error`(`onError`)、`context`(型と文書に 1 つの状態) |
 
 テストは、モジュール `X.ts` に対して `X.test.ts` を置く。ほかのテストから移したものは `X.<由来>.test.ts` と名付ける。専用のテストを持たないモジュールは、`modules.test.ts` の表に、代わりに確かめるテストを書く。DOM の要るテストは `src/testing/dom.ts`(happy-dom)を最初に import する。

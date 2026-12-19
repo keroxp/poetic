@@ -457,10 +457,10 @@ export function createContext<T>(name: string, options?: { default: T }): Contex
   return new ContextContract<T>(name, options);
 }
 
-/** defineContext の戻り値。connect / defineHandler では use(ctx) で実体を引き、関数の欄は JSX のイベントにも直接書ける。 */
-export type ContextHandle<T> = Live<T> & { readonly kind: "context" } & {
-  readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never;
-};
+/** defineContext の戻り値。connect / defineHandler では use(ctx) で実体を引き、オブジェクト型の関数の欄は JSX のイベントにも直接書ける。 */
+export type ContextHandle<T> = Live<T> & { readonly kind: "context" } & ([T] extends [object]
+  ? { readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never }
+  : {});
 
 /** connect で use(command) すると受け取る実体 */
 export interface CommandLive<A> {

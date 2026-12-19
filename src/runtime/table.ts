@@ -203,31 +203,28 @@ function linkEq(inst: Instance, rec: Rec, other: ParsedPath, known?: RowAt) {
 }
 
 function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst, rec.el), known?: { parsed: ParsedPath; other: ParsedPath | undefined; at: RowAt }) {
+  rec.unit = unit;
+  unit.recs.add(rec);
   if (known) {
     // 行の段取り(rowPlan)から:場所は解いてあり、行も分かっている
-    rec.unit = unit;
-    unit.recs.add(rec);
     rec.parsed = known.parsed;
     linkPath(inst, rec, known.parsed, true, known.at);
     if (known.other) { linkEq(inst, rec, known.other, known.at); rec.row = undefined; }
-    if (pending) inst.table.pending[rec.kind].add(rec);
-    return;
-  }
-  rec.unit = unit;
-  unit.recs.add(rec);
-  const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
-  const single = paths.length === 1;
-  for (const path of paths) {
-    const parsed = parsePath(path);
-    if (rec.kind !== "child") rec.parsed = parsed;
-    linkPath(inst, rec, parsed, single);
-    if (parsed.test?.bind !== undefined) {
-      const other = parsePath(parsed.test.bind);
-      if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
-      else linkEq(inst, rec, other);
+  } else {
+    const paths = rec.kind === "child" ? childPaths(rec.el) : [rec.path];
+    const single = paths.length === 1;
+    for (const path of paths) {
+      const parsed = parsePath(path);
+      if (rec.kind !== "child") rec.parsed = parsed;
+      linkPath(inst, rec, parsed, single);
+      if (parsed.test?.bind !== undefined) {
+        const other = parsePath(parsed.test.bind);
+        if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
+        else linkEq(inst, rec, other);
+      }
     }
+    if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
   }
-  if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
   if (rec.kind === "bind" && rec.el.localName === "select" && rec.name === "value") inst.table.selects.add(rec);
   if (pending) inst.table.pending[rec.kind].add(rec);
 }
