@@ -2,34 +2,6 @@ import { type StanzaDefinition, html, Island, type IslandElement, css, type Prop
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
-/**
- * DOMParser に渡す文字列用の内部ポリシー。入力をそのまま通すだけで、外には出さない。
- * Trusted Types を強制する配信(require-trusted-types-for 'script')でも、サニタイザー自身が動くようにするためにある。
- */
-// ビルド時(window のない環境)でも読み込めるようにしてある
-const trustedTypes = typeof window === "undefined" ? undefined : window.trustedTypes;
-const parsePolicy = trustedTypes?.createPolicy("rich-text-parse", { createHTML: input => input });
-
-/** 保存した HTML から、スクリプトになりうるものを外した文字列にする */
-function sanitizeText(html: string): string {
-  const input = parsePolicy ? parsePolicy.createHTML(`<body>${html}</body>`) : `<body>${html}</body>`;
-  const doc = new DOMParser().parseFromString(input as string, "text/html");
-  for (const el of doc.body.querySelectorAll("script, style, iframe, object, embed, link, meta")) el.remove();
-  for (const el of doc.body.querySelectorAll("*")) {
-    for (const attr of [...el.attributes]) {
-      if (attr.name.startsWith("on") || /^\s*javascript:/i.test(attr.value)) el.removeAttribute(attr.name);
-    }
-  }
-  return doc.body.innerHTML;
-}
-
-/** 島に入れる HTML。サニタイズした結果だけを TrustedHTML にする(島への書き込みは setTrustedHTML だけ) */
-const sanitizePolicy = trustedTypes?.createPolicy("rich-text-sanitize", { createHTML: sanitizeText });
-function sanitize(html: string): TrustedHTML {
-  // Trusted Types のないブラウザでは、サニタイズした文字列がそのまま innerHTML に入る
-  return sanitizePolicy ? sanitizePolicy.createHTML(html) : sanitizeText(html) as unknown as TrustedHTML;
-}
-
 const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s/g, "")].length;
 
 /**
@@ -77,15 +49,17 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
       const current = use(state);
       const act = use(actions);
 
+      let shown = "";   // 島に最後に入れた(または保存した)本文。同じなら入れ直さない
       const load = (html: string) => {
-        el.setTrustedHTML(sanitize(html));
+        shown = html;
+        el.setHTML(html);   // スクリプトになりうるものは、ランタイムが消す
         act.clean(countChars(el));
       };
       load(use(props).body);
 
       // 外 → 島:保存した本文が変わったら(保存した値の読み込みなど)、未保存の変更がなければ入れ直す
       use(saved).subscribe(({ body: next }) => {
-        if (!current.get().dirty && sanitizeText(next) !== el.innerHTML) load(next);
+        if (!current.get().dirty && next !== shown) load(next);
       }, { signal });
 
       // 島 → 外:中身は島に置いたまま、文字数と書式だけを状態に入れる
@@ -114,7 +88,8 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
 
       // 確定:島の中身を読んで、依存の関数で親の状態に入れる
       const doSave = () => {
-        commit(sanitizeText(el.innerHTML));
+        shown = el.innerHTML;
+        commit(shown);   // 読むのは素のまま。読み込むときに setHTML が消す
         act.clean(countChars(el));
       };
       use(save).addEventListener("click", doSave, { signal });
@@ -143,8 +118,8 @@ export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
     `,
     connect: ({ use, signal }) => {
       const el = use(out);
-      el.setTrustedHTML(sanitize(use(props).body));
-      use(view).subscribe(({ body }) => { el.setTrustedHTML(sanitize(body)); }, { signal });
+      el.setHTML(use(props).body);
+      use(view).subscribe(({ body }) => { el.setHTML(body); }, { signal });
     },
   };
 };

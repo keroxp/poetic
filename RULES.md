@@ -459,9 +459,9 @@ return {
   ),
   connect: ({ use, signal }) => {
     const el = use(body);                                   // 生の要素(IslandElement)
-    el.setTrustedHTML(sanitize(use(props).body));             // HTML の書き込みは TrustedHTML だけ
+    el.setHTML(use(props).body);                              // 文字列の HTML は、スクリプトになりうるものを消して入る
     el.addEventListener("input", () => use(actions).edited(count(el)), { signal });
-    use(save).addEventListener("click", () => use(props).commit(sanitizeText(el.innerHTML)), { signal });
+    use(save).addEventListener("click", () => use(props).commit(el.innerHTML), { signal });
   },
 };
 ```
@@ -519,9 +519,12 @@ style: [
   - 範囲は `` css`…` `` と同じで、子のスタンザや島の中に `mount` したスタンザの中身には効かない。`:scope` は書けない(描画エラー)。
   - レイヤーの外なので、導入先の CSS とも詳細度で比べられる。導入先から上書きできるようにしておきたい見た目は `` css`…` `` に書く。
   - 色は CSS 変数(`var(--text)`、チャネルの変数)で渡せば、ページのテーマに追従する。
-- **島への HTML の書き込みは `setTrustedHTML(html: TrustedHTML)` だけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。文字列は `TrustedHTML` に代入できないので、書き込みは型エラーになる。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
-- 保存した HTML などの文字列を島に入れるときは、スクリプトになりうるものを外し、その結果をポリシー(`trustedTypes.createPolicy`)で `TrustedHTML` にして渡す。どの書式を許すかはポリシーが決める(`examples/rich-text`)。
-- 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。サニタイザーが `DOMParser` に渡す文字列も対象になるので、`examples/rich-text` では内部ポリシー `rich-text-parse` を通している。
+- **島への HTML の書き込みは `setHTML(html)` と `setTrustedHTML(html)` の 2 つだけ。**`use(body)` の型(`IslandElement`)では、`innerHTML` と `outerHTML` は読み取り専用で、`insertAdjacentHTML` と `setHTMLUnsafe` は持たない。読む(保存のときに `el.innerHTML` を読む)のはそのまま書ける。`outerHTML` の書き込みは島自体を置き換えて `connect` の前提を壊すので、代わりの API は設けない。
+  - **`setHTML(html: string)`**:文字列を受けて、Sanitizer API の既定と同じく、スクリプトになりうるもの(`script`、フレーム、プラグイン、`on*` などのイベント属性、`javascript:` の URL、`srcdoc`)を消してから入れる。ブラウザに `Element.setHTML` があればそれに任せ(`Sanitizer` があれば「消す要素の一覧だけ」の設定を渡す。許可の一覧は渡さないので、`class` や `img` など安全なものは残る)、なければランタイムの最小の消し方に落とす(`DOMParser` で解析して消し、作った木を移す。`innerHTML` は経ない)。どちらも、ブラウザが必ず消すもの(`script`、`on*` 属性、`javascript:` の URL)に、`iframe`、プラグイン、`base` / `link` / `meta`、`style` などを足して消す。保存した HTML などの文字列は、ふつうこちらで入れる。SVG の細部(`use`、`animate` など)はブラウザの既定の処理に任せるので、ブラウザとフォールバックで残る要素が少し違いうる。ブラウザの版によっても差があるので、残る書式を厳密に揃えたいときは、呼び出し側で足す(今は未対応)。
+  - **保存する値は消していない。**`commit(el.innerHTML)` で保存した HTML には、島に入れたもの以外は消されずに残る。保存した値は、表示するときに必ず `setHTML` を通す。
+  - **`setTrustedHTML(html: TrustedHTML, options?)`**:ポリシー(`trustedTypes.createPolicy`)を通した値を受ける。**既定は `setHTML` と同じ消し方**で、`{ sanitize: false }` を渡したときだけ消さずに入れる(呼び出し側のポリシーが安全を保証するとき)。文字列は `TrustedHTML` に代入できないので、型エラーになる。
+  - Trusted Types を強制する配信(CSP の `require-trusted-types-for 'script'`)でも、`setHTML` のフォールバックは内部ポリシー `poetic-island-parse` で `DOMParser` に渡す。配信側の `trusted-types` の許可リストを絞るときは、この名前を加える(加えないと、ブラウザの `setHTML` がない環境でだけ例外になる)。
+- 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。
 - HTML の文字列を表示するだけでも島を使う(束縛はテキストしか書けない)。
 
 - **単発のクリックやキーは `connect` ではなく、アクションと `onClick` で書く。**依存(`props`)で受け取った関数も `onClick={props.x}` と書ける。DOM の値を読む操作は、その要素を持つスタンザの `connect` のリスナーで書く。
@@ -708,7 +711,7 @@ outline.stop();                      // 止めて DOM から外す
 - **置いたスタンザはルートの `stop()` で一緒に止まる。**
 - **置き先は、どのスタンザも描いていない要素か、島(`Island`)の中だけ。**静的な HTML や既存のコードの要素に置くと、末尾に足す。スタンザが描いた要素(根を含む)の中に置くと例外。
 - テンプレートと CSS は定義ごとに 1 回だけ作り、`mount` のたびに複製する。同じスタンザを何か所にも置ける。
-- テンプレートは `view` の木から `createElement` / `createElementNS` で直接作る(HTML の文字列を経ない)。文字列を解析しないので、Trusted Types のポリシーは要らない。CSP の `require-trusted-types-for 'script'` を付けても、ランタイムの描画は止まらない(止まるのは島への書き込みで、これは `setTrustedHTML` で渡す)。SVG と MathML の要素は名前空間付きで作る。
+- テンプレートは `view` の木から `createElement` / `createElementNS` で直接作る(HTML の文字列を経ない)。文字列を解析しないので、Trusted Types のポリシーは要らない。CSP の `require-trusted-types-for 'script'` を付けても、ランタイムの描画は止まらない(止まるのは島への書き込みで、これは `setHTML` か `setTrustedHTML` で渡す)。SVG と MathML の要素は名前空間付きで作る。
 - `props` には、関数、定数、変わる値(`{ get(), subscribe(listener, { signal }) }`、`StateView` と同じ形)を渡す。変わる値が知らせたら、そのインスタンスを描き直す。型はスタンザの `Props<…>` から決まる。
 - `element` は置いた側(既存のコード)のもの。スタンザはその中に根の要素を足すだけで、外は書かない。開発中の見張りも、スタンザの中だけを見る。
 - `signal` を渡すと、中断したときに外す。`stop()` は何度呼んでもよい。

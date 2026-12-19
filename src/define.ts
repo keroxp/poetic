@@ -297,7 +297,8 @@ export interface IslandProps {
 }
 /**
  * 島の生の要素。HTML を文字列で書き込む口(innerHTML、outerHTML、insertAdjacentHTML、setHTMLUnsafe)は型から外し、
- * innerHTML と outerHTML は読み取り専用にする。書き込みは TrustedHTML だけを受け取る setTrustedHTML に集める。
+ * innerHTML と outerHTML は読み取り専用にする。書き込みは、文字列を受けて必ず消す setHTML と、
+ * TrustedHTML を受ける setTrustedHTML(既定は同じ消し方)に集める。
  * 型で止められるのは、この型を通した書き込みだけ。document.querySelector などで取った生の DOM には効かない。
  */
 export type IslandElement =
@@ -305,8 +306,16 @@ export type IslandElement =
   & {
     readonly innerHTML: string;
     readonly outerHTML: string;
-    /** 島の中身を、ポリシーを通った HTML に入れ替える */
-    setTrustedHTML(html: TrustedHTML): void;
+    /**
+     * 島の中身を HTML の文字列に入れ替える。Sanitizer API の既定と同じく、スクリプトになりうるもの
+     * (script、イベントの属性、javascript: の URL など)を消す。ブラウザに Element.setHTML があればそれを使い、なければ同じ方針の簡易な消し方に落とす
+     */
+    setHTML(html: string): void;
+    /**
+     * 島の中身を、ポリシーを通った HTML に入れ替える。既定は setHTML と同じ消し方で、
+     * 消さずにそのまま入れるには `{ sanitize: false }`(呼び出し側のポリシーが安全を保証するとき)
+     */
+    setTrustedHTML(html: TrustedHTML, options?: { sanitize?: boolean }): void;
   };
 export type IslandRef = RefMarker<"island"> & Live<IslandElement>;
 export const Island = Object.assign(
@@ -601,7 +610,7 @@ export interface ConnectTools extends HandlerTools {
   unsafeElement(handle: ElementHandle): HTMLElement;
   /**
    * 島の生の要素を、HTMLElement を受け取る外のライブラリ(`new EditorView({ parent })`、地図など)に渡す出口。
-   * IslandElement の型の守り(HTML の書き込みは setTrustedHTML だけ)はここで終わり、中で何を書くかはライブラリが受け持つ。
+   * IslandElement の型の守り(HTML の書き込みは setHTML と setTrustedHTML だけ)はここで終わり、中で何を書くかはライブラリが受け持つ。
    * 島の中なので、書いても開発中の見張りは数えない
    */
   unsafeElement(island: IslandElement): HTMLElement;

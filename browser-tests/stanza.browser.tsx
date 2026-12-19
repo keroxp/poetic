@@ -190,3 +190,19 @@ test("イベントの委譲:泡立たない toggle と scroll が届く", async 
   (place.querySelector(".scroller") as HTMLElement).scrollTop = 50;   // scroll は次の描画の更新で起きる
   await vi.waitFor(() => expect(place.querySelector(".s")!.textContent, "scroll を受けた数").not.toBe("0"));
 });
+
+test("島の setHTML は、実ブラウザでも危険なものだけを消し、class と img は残す", () => {
+  let island: { setHTML(html: string): void; setTrustedHTML(html: never, options?: { sanitize?: boolean }): void; innerHTML: string } | undefined;
+  const S = (): StanzaDefinition => {
+    const body = defineRef(Island);
+    return { view: html(<div><Island ref={body} /></div>), connect: ({ use }) => { island = use(body); } };
+  };
+  root.mount(S, host());
+  island!.setHTML(`<p onclick="x()" class="a">本文<script>1</script><a href="java&#9;script:1">a</a><img src="x" onerror="y()"><iframe></iframe><style>p{}</style><svg><a><animate attributeName="href" values="javascript:1"/></a></svg></p>`);
+  // animate 自体は残りうるが、href を書き換える形(attributeName)は残らない(ブラウザは外す。フォールバックは要素ごと消す)
+  expect(island!.innerHTML).not.toMatch(/<script|<iframe|<style|onclick|onerror|attributeName|href="javascript/i);
+  expect(island!.innerHTML).toMatch(/class="a"/);
+  expect(island!.innerHTML).toMatch(/<img src="x">/);
+  island!.setTrustedHTML('<b onclick="x()">t</b>' as never, { sanitize: false });
+  expect(island!.innerHTML).toBe('<b onclick="x()">t</b>');
+});
