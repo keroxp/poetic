@@ -41,11 +41,10 @@ export const Flaky = (): StanzaDefinition => {
 /** 何も起きていないスタンザ。隣が投げても動き続ける。 */
 export const Healthy = (): StanzaDefinition => {
   const [state, actions] = defineState({ count: 0 }, { up: st => ({ ...st, count: st.count + 1 }) });
-  const view = defineDerived(state, st => ({ label: `${st.count} 回` }));
   return {
     view: html(
       <div class="healthy">
-        <button type="button" onClick={actions.up}>数える</button> <span>{view.bind.label}</span>
+        <button type="button" onClick={actions.up}>数える</button> <span>{state.bind.count.map(n => `${n} 回`)}</span>
       </div>
     ),
   };
@@ -55,11 +54,11 @@ export const Healthy = (): StanzaDefinition => {
 export const ErrorLog = (): StanzaDefinition => {
   const log = defineStore(errorStore);
   const rows = defineEach(log, st => st.entries, entry => entry.id);
-  const view = defineDerived(log, st => ({ empty: st.entries.length === 0 }));
+  const empty = log.bind.entries.map(entries => entries.length === 0);
   return {
     view: html(
       <div class="log">
-        <p class="empty" hidden={view.bind.empty.not()}>まだ例外はありません。</p>
+        <p class="empty" hidden={empty.not()}>まだ例外はありません。</p>
         <ul>
           {rows.map(row => (
             <li>
@@ -67,7 +66,7 @@ export const ErrorLog = (): StanzaDefinition => {
             </li>
           ))}
         </ul>
-        <button type="button" onClick={log.actions.clear} hidden={view.bind.empty}>記録を消す</button>
+        <button type="button" onClick={log.actions.clear} hidden={empty}>記録を消す</button>
       </div>
     ),
     style: css`

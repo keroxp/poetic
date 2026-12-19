@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived } from "poetic";
+import { type StanzaDefinition, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
@@ -118,8 +118,7 @@ export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
     `,
     connect: ({ use, signal }) => {
       const el = use(out);
-      el.setHTML(use(props).body);
-      use(view).subscribe(({ body }) => { el.setHTML(body); }, { signal });
+      watch(use(view), v => v.body, body => el.setHTML(body), { signal, immediate: true });
     },
   };
 };
@@ -127,13 +126,12 @@ export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
 export const Note = (): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
-  const view = defineDerived(state, st => ({ toggle: st.open ? "編集欄を閉じる" : "編集欄を開く" }));
 
   return {
     view: html(
       <section class="note">
         <div class="bar">
-          <button type="button" onClick={actions.toggle} aria-expanded={state.bind.open}>{view.bind.toggle}</button>
+          <button type="button" onClick={actions.toggle} aria-expanded={state.bind.open}>{state.bind.open.when("編集欄を閉じる", "編集欄を開く")}</button>
         </div>
         <Editor present={state.bind.open} body={state.bind.body} commit={actions.commit} />
         <h2>保存した内容</h2>
@@ -147,7 +145,7 @@ export const Note = (): StanzaDefinition => {
     connect: ({ use, signal }) => {
       const store = persisted<string | null>(localStorage, "stanza.rich-text.body", null);
       use(actions).restore(store.read());
-      use(state).subscribe(st => store.write(st.body), { signal });
+      watch(use(state), st => st.body, body => store.write(body), { signal });
     },
   };
 };

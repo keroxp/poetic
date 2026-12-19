@@ -1,4 +1,5 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, defineEach } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineContext, defineState, defineRef, defineEach, defineHandler } from "poetic";
+import { appearanceContext } from "./appearance.store.ts";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings.model.ts";
 
@@ -30,16 +31,13 @@ export const GeneralPanel = (props: Props<{
   };
 };
 
-interface AppearanceProps extends model.Appearance {
-  setMode(mode: model.Mode): void;
-  setFontSize(size: number): void;
-}
-
-/** 見た目のパネル。ページが持つ配色と文字サイズを編集する。 */
-export const AppearancePanel = (props: Props<AppearanceProps>): StanzaDefinition => {
-  const light = defineRef("input");
-  const dark = defineRef("input");
+/** 見た目のパネル。操作は静的コンテキストから受け取り、フォーム欄は差分プロパティ同期で揃える。 */
+export const AppearancePanel = (props: Props<model.Appearance>): StanzaDefinition => {
+  const appearance = defineContext(appearanceContext);
   const size = defineRef("input");
+  const pickLight = defineHandler(({ use }) => use(appearance).setMode("light"));
+  const pickDark = defineHandler(({ use }) => use(appearance).setMode("dark"));
+  const resize = defineHandler(({ use }) => use(appearance).setFontSize(Number(use(size).value)));
 
   return {
     view: html(
@@ -47,30 +45,16 @@ export const AppearancePanel = (props: Props<AppearanceProps>): StanzaDefinition
         <h2>見た目</h2>
         <fieldset>
           <legend>配色</legend>
-          <label><input type="radio" name="mode" value="light" ref={light} /> 明るい</label>
-          <label><input type="radio" name="mode" value="dark" ref={dark} /> 暗い</label>
+          <label><input type="radio" name="mode" value="light" checked={props.bind.mode.is("light")} onChange={pickLight} /> 明るい</label>
+          <label><input type="radio" name="mode" value="dark" checked={props.bind.mode.is("dark")} onChange={pickDark} /> 暗い</label>
         </fieldset>
-        <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={size} /></label>
+        <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={size} value={props.bind.fontSize} onInput={resize} /></label>
       </section>
     ),
     style: css`
       fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 12px; }
       label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
     `,
-    connect: ({ use, signal }) => {
-      const { mode, fontSize, setMode, setFontSize } = use(props);
-      const lightRadio = use(light);
-      const darkRadio = use(dark);
-      const slider = use(size);
-      // フォームの値はブラウザが持つ状態。開くたびに、いまの設定から入れ直す
-      lightRadio.checked = mode === "light";
-      darkRadio.checked = mode === "dark";
-      slider.value = String(fontSize);
-      for (const radio of [lightRadio, darkRadio]) {
-        radio.addEventListener("change", () => setMode(radio.value as model.Mode), { signal });
-      }
-      slider.addEventListener("input", () => setFontSize(Number(slider.value)), { signal });
-    },
   };
 };
 
@@ -80,13 +64,12 @@ export const AppearancePanel = (props: Props<AppearanceProps>): StanzaDefinition
  */
 export const FontPreview = (): StanzaDefinition => {
   const [state, actions] = defineState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
-  const view = defineDerived(state, st => ({ text: model.SAMPLES[st.sample]!, number: `${st.sample + 1} / ${model.SAMPLES.length}` }));
 
   return {
     view: html(
       <section class="font-preview" aria-label="プレビュー">
-        <p class="sample">{view.bind.text}</p>
-        <p class="meta"><span>{view.bind.number}</span> <button type="button" onClick={actions.next}>別の文にする</button></p>
+        <p class="sample">{state.bind.sample.map(i => model.SAMPLES[i]!)}</p>
+        <p class="meta"><span>{state.bind.sample.map(i => `${i + 1} / ${model.SAMPLES.length}`)}</span> <button type="button" onClick={actions.next}>別の文にする</button></p>
       </section>
     ),
     style: css`

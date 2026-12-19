@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineRef, defineDerived, defineEach, defineStore } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineRef, defineDerived, defineEach, defineStore, defineHandler } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 
@@ -36,14 +36,12 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
  * 行は defineStore しない(300 行がストアの変化のたびに描き直されるのを避ける。一覧が差分で描き直す)
  */
 export const DocRow = (props: Props<RowProps>): StanzaDefinition => {
-  const view = defineDerived(props, p => ({ star: p.starred ? "★" : "☆", tags: p.tags.join(", ") }));
-
   return {
     view: html(
       <li class="row" data-selected={props.bind.selected}>
-        <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
+        <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{props.bind.starred.when("★", "☆")}</button>
         <button type="button" class="title" onClick={props.select.with(props.bind.id)}>{props.bind.title}</button>
-        <span class="tags">{view.bind.tags}</span>
+        <span class="tags">{props.bind.tags.map(tags => tags.join(", "))}</span>
       </li>
     ),
     style: css`
@@ -85,13 +83,11 @@ export const DocList = (): StanzaDefinition => {
 
 /** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
 export const Meta = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
-  const view = defineDerived(props, d => ({ tags: d.doc.tags.join(", "), star: d.doc.starred ? "付いている" : "なし" }));
-
   return {
     view: html(
       <dl class="meta">
-        <dt>タグ</dt><dd>{view.bind.tags}</dd>
-        <dt>印</dt><dd>{view.bind.star}</dd>
+        <dt>タグ</dt><dd>{props.bind.doc.bind.tags.map(tags => tags.join(", "))}</dd>
+        <dt>印</dt><dd>{props.bind.doc.bind.starred.when("付いている", "なし")}</dd>
         <dt>更新</dt><dd>{props.bind.doc.bind.updated}</dd>
       </dl>
     ),
@@ -103,17 +99,21 @@ export const Meta = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
   };
 };
 
-/** 選んだ文書の編集。文書をオブジェクトごと受け取り、題名の変更はストアに送る。選び直したら、入力欄の値を入れ替える(派生の値を購読) */
+/** 選んだ文書の編集。入力欄の value は差分プロパティ同期で揃え、確定時にストアへ送る */
 export const DocEditor = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
   const lib = defineStore(libraryStore);
-  const current = defineDerived(props, d => ({ id: d.doc.id, title: d.doc.title }));
   const input = defineRef("input");
+  const commit = defineHandler(({ use }) => {
+    const { id, title } = use(props).doc;
+    const next = use(input).value;
+    if (next !== title) use(lib).actions.rename({ id, title: next });
+  });
 
   return {
     view: html(
       <div class="editor">
         <h2>{props.bind.doc.bind.title}</h2>
-        <label>題名 <input ref={input} /></label>
+        <label>題名 <input ref={input} value={props.bind.doc.bind.title} onChange={commit} /></label>
         <Meta doc={props.bind.doc} />
       </div>
     ),
@@ -121,17 +121,6 @@ export const DocEditor = (props: Props<{ doc: model.Doc }>): StanzaDefinition =>
       h2 { margin: 0 0 8px; font-size: 18px; }
       input { font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 4px; }
     `,
-    connect: ({ use, signal }) => {
-      const field = use(input);
-      const view = use(current);
-      field.value = view.get().title;
-      // 文書を選び直したとき(と、題名が確定したとき)に入れ替える。打っている途中には呼ばれない
-      view.subscribe(next => { if (field.value !== next.title) field.value = next.title; }, { signal });
-      field.addEventListener("change", () => {
-        const { id, title } = view.get();
-        if (field.value !== title) use(lib).actions.rename({ id, title: field.value });
-      }, { signal });
-    },
   };
 };
 

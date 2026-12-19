@@ -11,10 +11,11 @@
     import { createRoot } from "poetic";
     import { App } from "./app.tsx";
     import { settingsChannel } from "./settings.channel.ts";
-    import { appearanceStore } from "./appearance.store.ts";
+    import { appearanceContext, appearanceStore } from "./appearance.store.ts";
 
     const root = createRoot({
       channels: [settingsChannel.from(appearanceStore, st => ({ mode: st.mode, fontSize: st.fontSize }))],
+      context: [appearanceContext.provide(appearanceStore.actions)],
     });
     root.mount(App, document.body);
   </script>
