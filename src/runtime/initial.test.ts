@@ -142,20 +142,12 @@ test("use(init).get() は、いまの元から初期値を計算し直した値�
   assert.equal(got.row("ない"), undefined);
 });
 
-test("フォームの値への束縛と、置けない場所の初期値は、置くときに例外になる", () => {
+test("option の selected の束縛と、置けない場所の初期値は、置くときに例外になる", () => {
   const cases: [string, () => StanzaDefinition, RegExp][] = [
-    ["checked の束縛", () => {
-      const [state] = defineState({ on: true }, {});
-      return { view: html(jsx("input", { type: "checkbox", checked: state.bind.on })) };
-    }, /<input> の checked は束縛できません/],
     ["selected の束縛", () => {
       const [state] = defineState({ on: true }, {});
       return { view: html(jsx("select", { children: jsx("option", { selected: state.bind.on, children: "a" }) })) };
     }, /<option> の selected は束縛できません/],
-    ["textarea の中身の束縛", () => {
-      const [state] = defineState({ text: "a" }, {});
-      return { view: html(jsx("textarea", { children: state.bind.text })) };
-    }, /<textarea> の中身は束縛できません/],
     ["ほかの属性の初期値", () => {
       const [state] = defineState({ text: "a" }, {});
       const init = defineInitial(state, st => st.text);

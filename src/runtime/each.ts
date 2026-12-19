@@ -317,7 +317,12 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
       cursor = el;
     }
     site.unstarted.push(...created.filter(el => el.hasAttribute("data-stanza")));
-    if (created.length) runWhens(inst);   // 新しい行の中の条件
+    if (created.length) {
+      runWhens(inst);   // 新しい行の中の条件
+      if (inst.table.selects.size) {
+        for (const sel of inst.table.selects) if (!sel.dead && sel.el.contains(container)) inst.table.pending.bind.add(sel);
+      }
+    }
     site.applied = keys;   // 例外で止まったら、次の描き直しでやり直す(作った行は表に載っている)
   }
   // 行がスタンザなら、キーごとにインスタンスを作る(作ったあとは、束縛が変わったときに記録が描き直す)。起動できた行だけ待ちから外す

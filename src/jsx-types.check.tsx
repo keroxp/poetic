@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { createRoot, html, css, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
+import { createContext, createRoot, createStore, defineContext, html, css, watch, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
 
 export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -159,8 +159,8 @@ void (() => {
   root.mount(Selected, document.body, { props: { count: 1 } });
 });
 
-// ---- フォームの値は束縛できず、定数か defineInitial の初期値だけ(W18) ----
-export const FormInitials = (props: Props<{ title: string; done: boolean; n: number }>): StanzaDefinition => {
+// ---- フォームの値は defineInitial の初期値も束縛(差分プロパティ同期)も書ける。option.selected は初期値か定数だけ ----
+export const FormInitials = (props: Props<{ title: string; done: boolean; n: number; fit: "cover" | "contain" }>): StanzaDefinition => {
   const [state] = defineState({ on: false, items: [{ id: "a", text: "x" }] }, {});
   const title = defineInitial(props, p => p.title);
   const done = defineInitial(props, p => p.done);
@@ -178,14 +178,15 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
         <select><option selected={done}>a</option></select>
         <textarea>{title}</textarea>
         <textarea>定数</textarea>
-        {/* @ts-expect-error input の value は束縛できない */}
         <input value={props.bind.title} />
-        {/* @ts-expect-error checked は束縛できない */}
         <input type="checkbox" checked={props.bind.done} />
+        <select value={props.bind.fit}><option value="cover">c</option><option value="contain">i</option></select>
+        <textarea>{props.bind.title}</textarea>
+        <textarea value={props.bind.title} />
         {/* @ts-expect-error option の selected は束縛できない */}
         <select><option selected={props.bind.done}>a</option></select>
-        {/* @ts-expect-error textarea の中身は束縛できない */}
-        <textarea>{props.bind.title}</textarea>
+        {/* @ts-expect-error select の value に定数は書けない */}
+        <select value="cover"><option value="cover">c</option></select>
         {/* @ts-expect-error checked に文字列の初期値は書けない */}
         <input type="checkbox" checked={title} />
         {/* @ts-expect-error 初期値はほかの属性には書けない */}
@@ -196,6 +197,42 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
         <meter value={props.bind.n} />
       </form>
     ),
+  };
+};
+
+// ---- watch、defineContext、Binding.map / when ----
+const sampleCtx = createContext<{ open(id: string): void; reset(): void; label: string }>("sample");
+const sampleStore = createStore({ initial: { tab: "a", n: 1 }, actions: {} });
+export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): StanzaDefinition => {
+  const ctx = defineContext(sampleCtx);
+  const ratioText = props.bind.ratio.map(r => Math.round(r * 100));
+  const emptyCheck = props.bind.active.when("", null);
+  const trueCheck = props.bind.active.when("true");
+  const label = props.bind.active.when("on", "off");
+  // @ts-expect-error when は boolean の束縛にだけ付けられる
+  void props.bind.ratio.when("a", "b");
+  return {
+    view: html(
+      <div data-active={emptyCheck} data-on={trueCheck} aria-label={label} data-ratio={ratioText}>
+        <button type="button" onClick={ctx.open.with(props.bind.id)}>open</button>
+        <button type="button" onClick={ctx.reset}>reset</button>
+        {/* @ts-expect-error 引数の要る context 関数は .with なしで onClick に書けない */}
+        <button type="button" onClick={ctx.open}>bad</button>
+      </div>
+    ),
+    connect: ({ use, signal }) => {
+      const value: string = use(ctx).label;
+      void value;
+      watch(sampleStore, s => s.tab, (next, prev) => {
+        const p: string = prev;
+        void next; void p;
+      }, { signal });
+      watch(sampleStore, s => s.tab, (next, prev) => {
+        // @ts-expect-error immediate: true では prev は undefined になりうる
+        const p: string = prev;
+        void next; void p;
+      }, { signal, immediate: true });
+    },
   };
 };
 

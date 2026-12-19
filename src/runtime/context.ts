@@ -1,7 +1,7 @@
 // ランタイムが共有する型と、文書に 1 つの状態(インスタンスの表、定義の表、文書全体の後片付け)。
 // どのモジュールからも引かれる土台なので、ほかのモジュールの関数は持たない。
 
-import type { Def, StateView } from "../define.ts";
+import type { ContextContract, Def, StateView } from "../define.ts";
 import type { Table } from "./table.ts";
 
 export interface Instance {
@@ -48,6 +48,10 @@ export interface Instance {
   inputs: unknown[] | undefined;
   /** defineStore したストアの実体(番号は def.stores と同じ) */
   stores: StoreEntry[];
+  /** このインスタンスが子孫へ引き継ぐ静的コンテキストの表 */
+  contexts: Map<ContextContract<any>, unknown> | undefined;
+  /** defineContext した依存の実体(番号は def.contexts と同じ。マウント時に 1 回だけ解決する) */
+  contextValues: unknown[];
   stop(): void;
 }
 
@@ -93,7 +97,7 @@ export interface StateCell<S> extends StateView<S> {
   prepareNotification(): (() => void) | undefined;
 }
 
-export interface NeedSpec { action?: string; need?: string; store?: string; arg?: string; state?: number; bind?: string; value?: unknown }
+export interface NeedSpec { action?: string; need?: string; store?: string; context?: string; arg?: string; state?: number; bind?: string; value?: unknown }
 
 
 /** 定義(ID → 定義)。boot と mount で、出会った順に ID を振る。 */

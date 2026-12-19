@@ -32,7 +32,11 @@ function allowedSrcset(text: string, allowImageData: boolean): boolean {
   return true;
 }
 
-/** 属性の値を文字列にする。未設定の値と許可されない URL は属性を省く。 */
+/**
+ * 属性の値を文字列にする。未設定の値(null / undefined)と許可されない URL は属性を省く。
+ * 真偽値は aria-* / data-* では "true" / "false"、それ以外の属性では属性の有無("" / null)にする。
+ * data-* / aria-* で「true のときだけ付ける」などが要るときは Binding.when("", null) / when("true", null) を使う。
+ */
 export function attrText(tag: string, name: string, value: unknown): string | null {
   if (value === null || value === undefined) return null;
   const attribute = name.toLowerCase();

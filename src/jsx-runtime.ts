@@ -96,11 +96,17 @@ export const jsxs = jsx;
 /** 属性に書ける値。実行時の値(関数、オブジェクト)は書けない。 */
 type AttrValue = string | number | boolean | null | undefined | Binding<string | number | boolean | null | undefined>;
 
-/** フォームの値の属性(INITIAL_ATTRS)に書ける値:定数か defineInitial の初期値。束縛は書けない */
-type InitialValue<K> = K extends "value" ? string | number | null | undefined | InitialMarker<string | number | null | undefined>
+/** フォームの値の属性(INITIAL_ATTRS)に書ける値。input の value / checked は束縛も書け、option の selected は初期値か定数だけ */
+type InitialValue<T, K> = T extends "input"
+  ? K extends "value" ? string | number | null | undefined | InitialMarker<string | number | null | undefined> | Binding<string | number | null | undefined>
+  : boolean | null | undefined | InitialMarker<boolean | null | undefined> | Binding<boolean | null | undefined>
   : boolean | null | undefined | InitialMarker<boolean | null | undefined>;
-/** <textarea> の中身:定数の文字列か defineInitial の初期値。束縛は書けない */
-type TextareaChildren = string | number | InitialMarker<string | number | null | undefined> | readonly (string | number)[];
+/** <textarea> の中身:定数の文字列、defineInitial の初期値、または束縛(差分プロパティ同期) */
+type TextareaChildren = string | number | InitialMarker<string | number | null | undefined> | Binding<string | number | null | undefined> | readonly (string | number)[];
+/** <select> / <textarea> の value は束縛(差分プロパティ同期)で書く */
+type FormValueProp<T extends string> = T extends "select" | "textarea"
+  ? { value?: Binding<string | number | null | undefined> }
+  : {};
 
 /** style に書けるもの:カスタムプロパティ(`--x`)の数値かその束縛 */
 type StyleVars = { readonly [name: `--${string}`]: number | null | undefined | Binding<number | null | undefined> };
@@ -129,8 +135,8 @@ type AttrName<T extends string> = (typeof GLOBAL_ATTRS)[number] | (T extends key
  * ハイフンを含む名前(data-*、aria-*)は TypeScript の JSX が照合しないので、どれでも書ける。
  */
 type HtmlAttributes<T extends string> = {
-  [K in AttrName<T>]?: T extends keyof typeof INITIAL_ATTRS ? K extends (typeof INITIAL_ATTRS)[T][number] ? InitialValue<K> : AttrValue : AttrValue;
-} & EventProps & PoeticProps<T>;
+  [K in AttrName<T>]?: T extends keyof typeof INITIAL_ATTRS ? K extends (typeof INITIAL_ATTRS)[T][number] ? InitialValue<T, K> : AttrValue : AttrValue;
+} & FormValueProp<T> & EventProps & PoeticProps<T>;
 
 /** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる) */
 type OtherAttributes = {
