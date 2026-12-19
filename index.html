@@ -19,7 +19,7 @@
 <body>
   <main>
     <h1>stanza</h1>
-    <p class="lead">HTML・CSS・振る舞いを 1 つの TSX にまとめ、ビルドで静的な HTML にする UI の単位。書き方は RULES.md を参照。</p>
+    <p class="lead">HTML・CSS・振る舞いを 1 つの TSX にまとめ、ブラウザで定義ごとに 1 回だけテンプレートにする UI の単位。書き方は RULES.md を参照。</p>
     <ol>
       <li><a class="card" href="examples/sidebar/"><strong>サイドバー</strong><span>幅と開閉をチャネルで CSS に渡す。ドラッグの幅は確定時に保存。</span></a></li>
       <li><a class="card" href="examples/keyed-list/"><strong>ID で持つリスト</strong><span>行をキーで使い回し、選択・フォーカス・入力中の値を保つ。</span></a></li>
@@ -35,6 +35,8 @@
       <li><a class="card" href="examples/animations/"><strong>アニメーションの名前</strong><span>useName:@keyframes と @property の大域の名前を、スタンザどうしで衝突させない。</span></a></li>
       <li><a class="card" href="examples/tasks/"><strong>非同期の操作</strong><span>useTask(replace / queue / drop)と、名前付きの引数 .with({ … })。</span></a></li>
       <li><a class="card" href="examples/code-editor/"><strong>コードエディタ(CodeMirror)</strong><span>外のライブラリを島に置く。分割したエディタの「アクティブなエディタ」をストアで共有する。</span></a></li>
+      <li><a class="card" href="examples/events/"><strong>イベントの扱い</strong><span>.on({ prevent, bubble }):送信やリンクの遷移を止め、入れ子の宣言に配る。</span></a></li>
+      <li><a class="card" href="examples/error-boundary/"><strong>例外の境界</strong><span>onError:起動後の例外をスタンザごとに閉じ込め、隣は動き続ける。</span></a></li>
     </ol>
   </main>
 </body>
