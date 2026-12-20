@@ -17,18 +17,18 @@ export const Settings = (props: Props<model.Appearance & {
   return {
     view: html(
       <div class="settings">
-        <button type="button" onClick={actions.open}>設定を開く</button>
+        <button type="button" onclick={actions.open}>設定を開く</button>
         <dialog aria-label="設定" ref={dialog}>
           <nav class="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={view.bind.isGeneral} onClick={actions.showGeneral}>一般</button>
-            <button type="button" role="tab" aria-selected={view.bind.isAppearance} onClick={actions.showAppearance}>見た目</button>
-            <button type="button" role="tab" aria-selected={view.bind.isShortcuts} onClick={actions.showShortcuts}>ショートカット</button>
+            <button type="button" role="tab" aria-selected={view.bind.isGeneral} onclick={actions.showGeneral}>一般</button>
+            <button type="button" role="tab" aria-selected={view.bind.isAppearance} onclick={actions.showAppearance}>見た目</button>
+            <button type="button" role="tab" aria-selected={view.bind.isShortcuts} onclick={actions.showShortcuts}>ショートカット</button>
           </nav>
           <GeneralPanel present={view.bind.generalOpen} visits={state.bind.generalVisits} visit={actions.visitGeneral} />
           <AppearancePanel present={view.bind.appearanceOpen} mode={props.bind.mode} fontSize={props.bind.fontSize} setMode={props.setMode} setFontSize={props.setFontSize} />
           <FontPreview present={view.bind.appearanceOpen} />
           <ShortcutsPanel present={view.bind.shortcutsOpen} shortcuts={state.bind.shortcuts} setCombo={actions.setCombo} />
-          <footer><button type="button" onClick={actions.close}>閉じる</button></footer>
+          <footer><button type="button" onclick={actions.close}>閉じる</button></footer>
         </dialog>
       </div>
     ),

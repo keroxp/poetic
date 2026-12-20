@@ -29,7 +29,7 @@ export const SectionList = (): StanzaDefinition => {
           return (
             <section class="section" data-open={section.bind.open}>
               <header>
-                <button type="button" class="fold" aria-expanded={section.bind.open} onClick={actions.toggleOpen.with(section.bind.id)}>
+                <button type="button" class="fold" aria-expanded={section.bind.open} onclick={actions.toggleOpen.with(section.bind.id)}>
                   <span class="title">{section.bind.title}</span>
                   <span class="count">{section.bind.count}</span>
                 </button>
@@ -39,19 +39,19 @@ export const SectionList = (): StanzaDefinition => {
               <ul class="tasks">
                 {tasks.map(task => (
                   <li class="task" data-done={task.bind.done} data-active={task.bind.id.is(state.bind.current)}>
-                    <button type="button" class="check" aria-label="済みにする" aria-pressed={task.bind.done} onClick={actions.toggleDone.with(task.bind.id)}>✓</button>
-                    <button type="button" class="main" ref={main} onClick={actions.select.with(task.bind.id)}>
+                    <button type="button" class="check" aria-label="済みにする" aria-pressed={task.bind.done} onclick={actions.toggleDone.with(task.bind.id)}>✓</button>
+                    <button type="button" class="main" ref={main} onclick={actions.select.with(task.bind.id)}>
                       <span class="task-title">{task.bind.title}</span>
                       {/* 内側の行から、外側の行の欄を読む */}
                       <span class="where">{section.bind.title}</span>
                     </button>
                     <span class="tags">
                       {task.each(t => t.tags, tag => tag.id).map(tag => (
-                        <button type="button" class="tag" data-hit={tag.bind.label.is(state.bind.tag)} onClick={actions.pickTag.with(tag.bind.label)}>{tag.bind.label}</button>
+                        <button type="button" class="tag" data-hit={tag.bind.label.is(state.bind.tag)} onclick={actions.pickTag.with(tag.bind.label)}>{tag.bind.label}</button>
                       ))}
                     </span>
                     {/* 外側の行と内側の行の値を、まとめて引数に渡す */}
-                    <button type="button" class="send" aria-label="次のセクションへ送る" onClick={actions.sendNext.with({ section: section.bind.id, task: task.bind.id })}>→</button>
+                    <button type="button" class="send" aria-label="次のセクションへ送る" onclick={actions.sendNext.with({ section: section.bind.id, task: task.bind.id })}>→</button>
                   </li>
                 ))}
               </ul>

@@ -32,14 +32,14 @@ export const NoteList = (): StanzaDefinition => {
                 type="button"
                 class="row-main"
                 ref={main}
-                onClick={actions.select.with(row.bind.id)}
-                onDblClick={actions.startRename.with(row.bind.id)}
+                onclick={actions.select.with(row.bind.id)}
+                ondblclick={actions.startRename.with(row.bind.id)}
               >
                 <span class="row-title">{row.bind.title}</span>
                 <span class="row-meta">{row.bind.meta}</span>
               </button>
               <input class="rename" aria-label="新しい名前" ref={rename} />
-              <button type="button" class="star" aria-label="星を付ける" aria-pressed={row.bind.starred} onClick={actions.toggleStar.with(row.bind.id)}>★</button>
+              <button type="button" class="star" aria-label="星を付ける" aria-pressed={row.bind.starred} onclick={actions.toggleStar.with(row.bind.id)}>★</button>
             </li>
           ))}
         </ul>

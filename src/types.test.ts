@@ -9,11 +9,11 @@ type Div = JSX.IntrinsicElements["div"];
 type Label = JSX.IntrinsicElements["label"];
 type Custom = JSX.IntrinsicElements["x-custom"];
 
-test("JSX の属性:React の名前(className、htmlFor、小文字の on*、key)は型エラー。class、for、onClick は通る", () => {
+test("JSX の属性:React の名前(className、htmlFor、onClick などの camelCase、key)は型エラー。class、for、onclick は通る", () => {
   // 実行時は呼ばない(型だけ)
   void (() => {
-    const actions = { go: null as unknown as Div["onClick"] };
-    const ok: Div = { class: "a", onClick: actions.go, id: "a" };   // data-* / aria-* は JSX でだけ照合されない(jsx-types.check.tsx)
+    const actions = { go: null as unknown as Div["onclick"] };
+    const ok: Div = { class: "a", onclick: actions.go, id: "a" };   // data-* / aria-* は JSX でだけ照合されない(jsx-types.check.tsx)
     const okLabel: Label = { for: "a" };
     void ok; void okLabel;
 
@@ -21,10 +21,10 @@ test("JSX の属性:React の名前(className、htmlFor、小文字の on*、key
     const a: Div = { className: "a" };
     // @ts-expect-error htmlFor ではなく for
     const b: Label = { htmlFor: "a" };
-    // @ts-expect-error 小文字の on*(文字列を実行するイベント属性)は書けない
+    // @ts-expect-error onclick の値は文字列を実行する属性になるので、文字列は書けない
     const c: Div = { onclick: "alert(1)" };
-    // @ts-expect-error 小文字の on* は ActionRef でも書けない
-    const d: Div = { onclick: actions.go };
+    // @ts-expect-error React の名前(onClick)は書けない。onclick と書く
+    const d: Div = { onClick: actions.go };
     // @ts-expect-error key は書けない(一覧のキーは defineEach で決める)
     const e: Div = { key: "a" };
     // @ts-expect-error 知らないタグでも同じ

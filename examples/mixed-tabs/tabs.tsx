@@ -57,7 +57,7 @@ export const ImageView = (props: Props<ImageNeeds>): StanzaDefinition => {
       <figure class="image" data-zoomed={props.bind.zoomed}>
         <img src={props.bind.src} alt={props.bind.title} />
         <figcaption>
-          <button type="button" onClick={props.toggle}>拡大 / 縮小(z)</button>
+          <button type="button" onclick={props.toggle}>拡大 / 縮小(z)</button>
           <span class="count">切り替えた回数: <b>{props.bind.toggles}</b></span>
         </figcaption>
       </figure>
@@ -90,8 +90,8 @@ export const SettingsView = (props: Props<FontProps>): StanzaDefinition => {
     view: html(
       <div class="settings">
         <p>文字の大きさ: <b>{props.bind.fontSize}</b>px</p>
-        <button type="button" onClick={props.fontDown}>小さく</button>
-        <button type="button" onClick={props.fontUp}>大きく</button>
+        <button type="button" onclick={props.fontDown}>小さく</button>
+        <button type="button" onclick={props.fontUp}>大きく</button>
       </div>
     ),
     style: css`
@@ -139,17 +139,17 @@ export const Workspace = (props: Props<FontProps>): StanzaDefinition => {
     view: html(
       <div class="workspace">
         <div class="toolbar">
-          <button type="button" onClick={actions.addDoc}>文書を開く</button>
-          <button type="button" onClick={actions.addImage}>画像を開く</button>
-          <button type="button" onClick={actions.openSettings}>設定</button>
-          <button type="button" onClick={actions.toggleKind} disabled={view.bind.cannotToggle}>文書 ⇄ 画像</button>
+          <button type="button" onclick={actions.addDoc}>文書を開く</button>
+          <button type="button" onclick={actions.addImage}>画像を開く</button>
+          <button type="button" onclick={actions.openSettings}>設定</button>
+          <button type="button" onclick={actions.toggleKind} disabled={view.bind.cannotToggle}>文書 ⇄ 画像</button>
           <span class="count"><span>{view.bind.count}</span> 個</span>
         </div>
         <ul class="strip" role="tablist">
           {strip.map(row => (
             <li data-kind={row.bind.kind} aria-selected={row.bind.selected}>
-              <button type="button" role="tab" class="title" onClick={actions.select.with(row.bind.id)}>{row.bind.title}</button>
-              <button type="button" class="close" aria-label="閉じる" onClick={actions.close.with(row.bind.id)}>×</button>
+              <button type="button" role="tab" class="title" onclick={actions.select.with(row.bind.id)}>{row.bind.title}</button>
+              <button type="button" class="close" aria-label="閉じる" onclick={actions.close.with(row.bind.id)}>×</button>
             </li>
           ))}
         </ul>

@@ -105,14 +105,14 @@ export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
   return {
     view: html(
       // focusin は島の中(CodeMirror の contenteditable)から泡立ってくるので、委譲の宣言で受けられる
-      <section class="pane" data-current={props.bind.current} onFocusIn={props.focus.with(props.bind.id)}>
+      <section class="pane" data-current={props.bind.current} onfocusin={props.focus.with(props.bind.id)}>
         <header>
           <span class="title">{props.bind.title}</span>
           <span class="mark" aria-label="未保存">{view.bind.mark}</span>
           <button type="button" ref={save} disabled={props.bind.dirty.not()}>保存</button>
-          <button type="button" onClick={props.revert.with(props.bind.id)} disabled={props.bind.dirty.not()}>戻す</button>
-          <button type="button" onClick={props.moveLeft.with(props.bind.id)} disabled={props.bind.first} aria-label="左へ">←</button>
-          <button type="button" onClick={props.close.with(props.bind.id)} disabled={props.bind.only} aria-label="閉じる">×</button>
+          <button type="button" onclick={props.revert.with(props.bind.id)} disabled={props.bind.dirty.not()}>戻す</button>
+          <button type="button" onclick={props.moveLeft.with(props.bind.id)} disabled={props.bind.first} aria-label="左へ">←</button>
+          <button type="button" onclick={props.close.with(props.bind.id)} disabled={props.bind.only} aria-label="閉じる">×</button>
         </header>
         <Island ref={body} class="body" />
       </section>
@@ -216,14 +216,14 @@ export const FormatBar = (): StanzaDefinition => {
   return {
     view: html(
       <div class="format" role="toolbar" aria-label="書式">
-        <button type="button" onClick={boldCommand.send} disabled={ed.bind.readOnly}><b>B</b></button>
-        <button type="button" onClick={headingCommand.send} disabled={ed.bind.readOnly}>見出し</button>
-        <button type="button" onClick={undoCommand.send} disabled={ed.bind.readOnly}>取り消し</button>
-        <button type="button" onClick={ed.actions.replace.with({ id: ed.bind.activeId, text: "# 差し替えた本文\n\nストアから入れ直した。\n" })} disabled={ed.bind.readOnly}>差し替え</button>
-        <button type="button" onClick={ed.actions.toggleReadOnly} aria-pressed={ed.bind.readOnly}>読み取り専用</button>
+        <button type="button" onclick={boldCommand.send} disabled={ed.bind.readOnly}><b>B</b></button>
+        <button type="button" onclick={headingCommand.send} disabled={ed.bind.readOnly}>見出し</button>
+        <button type="button" onclick={undoCommand.send} disabled={ed.bind.readOnly}>取り消し</button>
+        <button type="button" onclick={ed.actions.replace.with({ id: ed.bind.activeId, text: "# 差し替えた本文\n\nストアから入れ直した。\n" })} disabled={ed.bind.readOnly}>差し替え</button>
+        <button type="button" onclick={ed.actions.toggleReadOnly} aria-pressed={ed.bind.readOnly}>読み取り専用</button>
         <span class="sep"></span>
-        <button type="button" onClick={ed.actions.split}>分割</button>
-        <button type="button" onClick={ed.actions.toggleScratch} aria-pressed={ed.bind.scratchOpen}>下書き</button>
+        <button type="button" onclick={ed.actions.split}>分割</button>
+        <button type="button" onclick={ed.actions.toggleScratch} aria-pressed={ed.bind.scratchOpen}>下書き</button>
       </div>
     ),
     style: css`
@@ -269,7 +269,7 @@ export const Outline = (): StanzaDefinition => {
         <p hidden={view.bind.empty.not()}>見出しはありません</p>
         <ul>
           {headings.map(row => (
-            <li data-depth={row.bind.depth}><button type="button" onClick={jumpCommand.send.with(row.bind.line)}>{row.bind.text}</button></li>
+            <li data-depth={row.bind.depth}><button type="button" onclick={jumpCommand.send.with(row.bind.line)}>{row.bind.text}</button></li>
           ))}
         </ul>
       </nav>

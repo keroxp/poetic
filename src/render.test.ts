@@ -199,7 +199,7 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
     const [state, actions] = defineState({ id: "a", mode: "pin" as "pin" | "preview" }, {
       open: (st, arg: { id: string; mode: "pin" | "preview"; count?: number }) => ({ ...st, id: arg.id, mode: arg.mode }),
     });
-    return { view: html(jsx("button", { onClick: actions.open.with({ id: state.bind.id, mode: "preview", count: 2 }) })) };
+    return { view: html(jsx("button", { onclick: actions.open.with({ id: state.bind.id, mode: "preview", count: 2 }) })) };
   };
   const out = place(S);
   const encoded = /data-on="click:0\.open=([^"]+)"/.exec(out)![1]!;
@@ -208,7 +208,7 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
 
   assert.throws(() => defOf((): StanzaDefinition => {
     const [, actions] = defineState({}, { go: (st, _: { x: object }) => st });
-    return { view: html(jsx("button", { onClick: actions.go.with({ x: {} as never }) })) };
+    return { view: html(jsx("button", { onclick: actions.go.with({ x: {} as never }) })) };
   }), /書けるのは、束縛か、文字列・数値・真偽値・null/);
 
   const CheckActionFields = (): StanzaDefinition => {
@@ -226,7 +226,7 @@ test("defineState を複数書いて同じ名前のアクションがあって�
   const S = (): StanzaDefinition => {
     const [, a] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const [, b] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
-    return { view: html(jsx("div", { children: [jsx("button", { onClick: a.toggle }), jsx("button", { onClick: b.toggle })] })) };
+    return { view: html(jsx("div", { children: [jsx("button", { onclick: a.toggle }), jsx("button", { onclick: b.toggle })] })) };
   };
   const out = place(S);
   assert.match(out, /data-on="click:0\.toggle"/);
@@ -239,8 +239,8 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
     const load = defineTask(async (id: string) => `body of ${id}`, { mode: "replace", done: actions.loaded });
     const send = defineTask(async () => 1, { mode: "drop" });
     return { view: html(jsx("div", { children: [
-      jsx("button", { onClick: load.run.with(state.bind.id), disabled: load.bind.pending }),
-      jsx("button", { onClick: send.run }),
+      jsx("button", { onclick: load.run.with(state.bind.id), disabled: load.bind.pending }),
+      jsx("button", { onclick: send.run }),
       jsx("p", { children: load.bind.error }),
     ] })) };
   };
@@ -286,12 +286,12 @@ test("ストア:どの深さのスタンザも defineStore で束縛と操作を
       jsx("span", { children: ed.bind.title }),
       jsx("b", { present: ed.bind.dirty, children: "未保存" }),
       jsx("i", { children: view.bind.count }),
-      jsx("button", { onClick: ed.actions.save }),
-      jsx("ul", { children: rows.map(row => jsx("li", { onClick: ed.actions.open.with(row.bind.id), children: row.bind.text })) }),
+      jsx("button", { onclick: ed.actions.save }),
+      jsx("ul", { children: rows.map(row => jsx("li", { onclick: ed.actions.open.with(row.bind.id), children: row.bind.text })) }),
     ] })) };
   };
   const Button = (props: PropsHandle<{ go: () => void }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.go })) };
+    return { view: html(jsx("button", { onclick: props.go })) };
   };
   const Middle = (): StanzaDefinition => {
     const ed = defineStore(editor);

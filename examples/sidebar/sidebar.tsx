@@ -37,8 +37,8 @@ export const Sidebar = (props: Props<SidebarProps>): StanzaDefinition => {
           tabindex={0}
           title="ドラッグで幅を変更(ダブルクリックで元に戻す、←→キーでも変更)"
           ref={resizer}
-          onKeyDown={nudge}
-          onDblClick={props.resetWidth}
+          onkeydown={nudge}
+          ondblclick={props.resetWidth}
         />
       </aside>
     ),
@@ -89,8 +89,8 @@ export const Toolbar = (props: Props<{
   return {
     view: html(
       <div class="actions">
-        <button type="button" aria-pressed={props.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" onClick={props.toggle}>サイドバー</button>
-        <button type="button" onClick={props.reset}>保存した状態を消す</button>
+        <button type="button" aria-pressed={props.bind.open} title="サイドバーを開閉(⌘B / Ctrl+B)" onclick={props.toggle}>サイドバー</button>
+        <button type="button" onclick={props.reset}>保存した状態を消す</button>
       </div>
     ),
     style: css`:scope { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }`,

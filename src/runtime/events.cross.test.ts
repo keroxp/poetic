@@ -19,10 +19,10 @@ test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)�
     });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.log }),
-      jsx("i", { class: "enter", onMouseEnter: actions.seen.with({ name: "mouseenter" }) }),
-      jsx("i", { class: "penter", onPointerEnter: actions.seen.with({ name: "pointerenter" }) }),
-      jsx("details", { class: "tg", onToggle: actions.seen.with({ name: "toggle" }) }),
-      jsx("input", { class: "inv", onInvalid: actions.seen.with({ name: "invalid" }) }),
+      jsx("i", { class: "enter", onmouseenter: actions.seen.with({ name: "mouseenter" }) }),
+      jsx("i", { class: "penter", onpointerenter: actions.seen.with({ name: "pointerenter" }) }),
+      jsx("details", { class: "tg", ontoggle: actions.seen.with({ name: "toggle" }) }),
+      jsx("input", { class: "inv", oninvalid: actions.seen.with({ name: "invalid" }) }),
     ] })) };
   };
   const place = host();

@@ -67,35 +67,28 @@ export const ELEMENT_ATTRS = {
 } as const satisfies Partial<Record<keyof HTMLElementTagNameMap, readonly string[]>>;
 
 /**
- * イベントの書き方(on の後ろ)→ DOM のイベント名。on の後ろは、DOM の名前を語の切れ目で大文字にしたもの(onKeyDown、onDblClick)。
- * 1 つのイベントに書き方は 1 つ。React の名前(onDoubleClick)は書けない
+ * イベント名(DOM のイベント名そのまま、小文字)。JSX には on + イベント名(onclick、onkeydown、ondblclick)と書く。
+ * 書く名前は DOM の onclick プロパティと同じだが、値は文字列ではなく Actions / defineHandler のハンドルで、実行時には使わない。
+ * 1 つのイベントに書き方は 1 つ。React の名前(onClick、onDoubleClick)は書けない
  */
-export const EVENTS = {
-  Abort: "abort", AnimationCancel: "animationcancel", AnimationEnd: "animationend", AnimationIteration: "animationiteration", AnimationStart: "animationstart",
-  AuxClick: "auxclick", BeforeInput: "beforeinput", BeforeMatch: "beforematch", BeforeToggle: "beforetoggle", Blur: "blur", Cancel: "cancel",
-  CanPlay: "canplay", CanPlayThrough: "canplaythrough", Change: "change", Click: "click", Close: "close", Command: "command",
-  CompositionEnd: "compositionend", CompositionStart: "compositionstart", CompositionUpdate: "compositionupdate",
-  ContextLost: "contextlost", ContextMenu: "contextmenu", ContextRestored: "contextrestored", Copy: "copy", CueChange: "cuechange", Cut: "cut",
-  DblClick: "dblclick", Drag: "drag", DragEnd: "dragend", DragEnter: "dragenter", DragLeave: "dragleave", DragOver: "dragover", DragStart: "dragstart",
-  Drop: "drop", DurationChange: "durationchange", Emptied: "emptied", Ended: "ended", Error: "error", Focus: "focus", FocusIn: "focusin",
-  FocusOut: "focusout", FormData: "formdata", FullscreenChange: "fullscreenchange", FullscreenError: "fullscreenerror",
-  GotPointerCapture: "gotpointercapture", Input: "input", Invalid: "invalid", KeyDown: "keydown", KeyPress: "keypress", KeyUp: "keyup",
-  Load: "load", LoadedData: "loadeddata", LoadedMetadata: "loadedmetadata", LoadStart: "loadstart", LostPointerCapture: "lostpointercapture",
-  MouseDown: "mousedown", MouseEnter: "mouseenter", MouseLeave: "mouseleave", MouseMove: "mousemove", MouseOut: "mouseout",
-  MouseOver: "mouseover", MouseUp: "mouseup", Paste: "paste", Pause: "pause", Play: "play", Playing: "playing",
-  PointerCancel: "pointercancel", PointerDown: "pointerdown", PointerEnter: "pointerenter", PointerLeave: "pointerleave",
-  PointerMove: "pointermove", PointerOut: "pointerout", PointerOver: "pointerover", PointerRawUpdate: "pointerrawupdate", PointerUp: "pointerup",
-  Progress: "progress", RateChange: "ratechange", Reset: "reset", Resize: "resize", Scroll: "scroll", ScrollEnd: "scrollend",
-  SecurityPolicyViolation: "securitypolicyviolation", Seeked: "seeked", Seeking: "seeking", Select: "select",
-  SelectionChange: "selectionchange", SelectStart: "selectstart", SlotChange: "slotchange", Stalled: "stalled", Submit: "submit",
-  Suspend: "suspend", TimeUpdate: "timeupdate", Toggle: "toggle", TouchCancel: "touchcancel", TouchEnd: "touchend", TouchMove: "touchmove",
-  TouchStart: "touchstart", TransitionCancel: "transitioncancel", TransitionEnd: "transitionend", TransitionRun: "transitionrun",
-  TransitionStart: "transitionstart", VolumeChange: "volumechange", Waiting: "waiting", Wheel: "wheel",
-} as const satisfies Record<string, keyof HTMLElementEventMap>;
+export const EVENTS = [
+  "abort", "animationcancel", "animationend", "animationiteration", "animationstart", "auxclick", "beforeinput", "beforematch", "beforetoggle",
+  "blur", "cancel", "canplay", "canplaythrough", "change", "click", "close", "command", "compositionend", "compositionstart", "compositionupdate",
+  "contextlost", "contextmenu", "contextrestored", "copy", "cuechange", "cut", "dblclick", "drag", "dragend", "dragenter", "dragleave", "dragover",
+  "dragstart", "drop", "durationchange", "emptied", "ended", "error", "focus", "focusin", "focusout", "formdata", "fullscreenchange",
+  "fullscreenerror", "gotpointercapture", "input", "invalid", "keydown", "keypress", "keyup", "load", "loadeddata", "loadedmetadata", "loadstart",
+  "lostpointercapture", "mousedown", "mouseenter", "mouseleave", "mousemove", "mouseout", "mouseover", "mouseup", "paste", "pause", "play",
+  "playing", "pointercancel", "pointerdown", "pointerenter", "pointerleave", "pointermove", "pointerout", "pointerover", "pointerrawupdate",
+  "pointerup", "progress", "ratechange", "reset", "resize", "scroll", "scrollend", "securitypolicyviolation", "seeked", "seeking", "select",
+  "selectionchange", "selectstart", "slotchange", "stalled", "submit", "suspend", "timeupdate", "toggle", "touchcancel", "touchend", "touchmove",
+  "touchstart", "transitioncancel", "transitionend", "transitionrun", "transitionstart", "volumechange", "waiting", "wheel",
+] as const satisfies readonly (keyof HTMLElementEventMap)[];
 
-/** onX={…} の X(EVENTS のキー)から DOM のイベント名。書けない名前なら undefined */
-export function eventName(prop: string): string | undefined {
-  return Object.hasOwn(EVENTS, prop) ? EVENTS[prop as keyof typeof EVENTS] : undefined;
+const EVENT_SET: ReadonlySet<string> = new Set(EVENTS);
+
+/** onX={…} の on の後ろ(小文字)から DOM のイベント名。書けない名前なら undefined */
+export function eventName(name: string): string | undefined {
+  return EVENT_SET.has(name) ? name : undefined;
 }
 
 /** React の書き方 → HTML の書き方(実行時のエラーの文面に使う) */
@@ -104,7 +97,7 @@ export const REACT_NAMES: Readonly<Record<string, string>> = {
   contentEditable: "contenteditable", spellCheck: "spellcheck", autoFocus: "autofocus", autoComplete: "autocomplete",
   colSpan: "colspan", rowSpan: "rowspan", crossOrigin: "crossorigin", encType: "enctype", noValidate: "novalidate",
   inputMode: "inputmode", enterKeyHint: "enterkeyhint", accessKey: "accesskey", srcSet: "srcset", dateTime: "datetime",
-  onDoubleClick: "onDblClick",
+  onDoubleClick: "ondblclick",
 };
 
 /**

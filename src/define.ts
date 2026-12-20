@@ -197,7 +197,7 @@ function parseFresh(path: string): ParsedPath {
 
 /** 宣言したイベントの扱い(.on)。どちらも既定は false */
 export interface EventOptions {
-  /** 操作の前に event.preventDefault() する(<form onSubmit> の遷移、リンクの移動を止める) */
+  /** 操作の前に event.preventDefault() する(<form onsubmit> の遷移、リンクの移動を止める) */
   prevent?: boolean;
   /** 操作の後も、外側の要素に宣言した同じ種類のイベントへ配り続ける。既定では、いちばん内側の宣言だけが動く */
   bubble?: boolean;
@@ -253,7 +253,7 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
   }
   /**
    * イベントの扱いを付けた変種を作る。定義関数の中で作り、マークアップのイベントに書く。
-   * `const submit = actions.save.on({ prevent: true })` → `<form onSubmit={submit}>`。`.with(…)` と組み合わせられる(順は問わない)。
+   * `const submit = actions.save.on({ prevent: true })` → `<form onsubmit={submit}>`。`.with(…)` と組み合わせられる(順は問わない)。
    * 扱いはイベントを宣言した要素で効く。子に props で渡すことはできない(子の側で .on する)
    */
   on(options: EventOptions): ActionRef<Args> {
@@ -262,8 +262,8 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
   }
   /**
    * 引数を 1 つ取る操作に、値を渡す。値はイベントのときに引く。
-   * - 束縛:`onClick={actions.select.with(row.bind.id)}`
-   * - 名前付きの値:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}`。欄ごとに束縛か定数(文字列、数値、真偽値、null)を書き、
+   * - 束縛:`onclick={actions.select.with(row.bind.id)}`
+   * - 名前付きの値:`onclick={actions.open.with({ id: row.bind.id, mode: "pin" })}`。欄ごとに束縛か定数(文字列、数値、真偽値、null)を書き、
    *   操作は 1 つのオブジェクトで受け取る(`open: (st, { id, mode }) => …`)。複数の値の要る操作はこの形にする
    */
   with<T>(this: ActionRef<[T]>, arg: Binding<T> | NamedArg<T>): ActionRef<[]> {
@@ -346,6 +346,8 @@ export interface IslandProps {
   ref: IslandRef;
   children?: never;
   [attribute: string]: string | number | boolean | undefined | IslandRef;
+  /** イベント属性は書けない(onclick="…" は文字列がそのまま実行される)。on で始まる名前は型でも実行時でも拒否する */
+  [event: `on${string}`]: never;
 }
 /**
  * 島の生の要素。HTML を文字列で書き込む口(innerHTML、outerHTML、insertAdjacentHTML、setHTMLUnsafe)は型から外し、
@@ -472,7 +474,7 @@ export interface CommandLive<A> {
 /** defineCommand の戻り値 */
 export type CommandHandle<A> = Live<CommandLive<A>> & {
   readonly kind: "command";
-  /** マークアップに書く送信:`onClick={bold.send}`、引数があれば `onClick={jump.send.with({ line: row.bind.line })}` */
+  /** マークアップに書く送信:`onclick={bold.send}`、引数があれば `onclick={jump.send.with({ line: row.bind.line })}` */
   readonly send: ActionRef<TaskArgs<A>>;
 };
 
@@ -524,7 +526,7 @@ export interface TaskLive<A> extends StateView<TaskStatus> {
 export type TaskHandle<A> = Live<TaskLive<A>> & {
   readonly kind: "task";
   readonly bind: { readonly [K in keyof TaskStatus]: Binding<TaskStatus[K]> };
-  /** マークアップに書く操作:`onClick={save.run}`、引数があれば `onClick={load.run.with(row.bind.id)}` */
+  /** マークアップに書く操作:`onclick={save.run}`、引数があれば `onclick={load.run.with(row.bind.id)}` */
   readonly run: ActionRef<TaskArgs<A>>;
 };
 /**
@@ -612,7 +614,7 @@ export type RefHandle<T extends string> = RefMarker<T> & Live<HandleOf<ElementOf
 
 /**
  * 置き場所で受け取る依存。connect で use(props) すると実体になる。
- * 関数の依存は、マークアップでも操作として書ける(onClick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
+ * 関数の依存は、マークアップでも操作として書ける(onclick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
  */
 export type PropsHandle<T> = Live<T> & { readonly kind: "needs" } & {
   readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never;
@@ -770,13 +772,13 @@ export interface StanzaTools {
    */
   defineStore<S extends object, A extends StoreActions<A>>(store: Store<S, A>): StoreHandle<S, A>;
   /**
-   * 命令(createCommand の契約)を送る・受ける欄を定義する。送るのはマークアップの `onClick={bold.send}` か
+   * 命令(createCommand の契約)を送る・受ける欄を定義する。送るのはマークアップの `onclick={bold.send}` か
    * connect の `use(bold).send()`、受けるのは connect の `use(bold).handle(fn, { signal })`
    */
   defineCommand<A>(command: CommandContract<A>): CommandHandle<A>;
   /**
    * 静的な依存(createContext の契約)を読む欄を定義する。値は createRoot({ context }) / mount(…, { context }) / 既定値から
-   * マウント時に 1 回だけ解決され、再描画は起こさない。use(ctx) で実体を、関数の欄は onClick={ctx.open.with(…)} のように書ける
+   * マウント時に 1 回だけ解決され、再描画は起こさない。use(ctx) で実体を、関数の欄は onclick={ctx.open.with(…)} のように書ける
    */
   defineContext<T>(context: ContextContract<T>): ContextHandle<T>;
 }

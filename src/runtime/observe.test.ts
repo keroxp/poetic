@@ -164,7 +164,7 @@ test("connect 内で use(store) / use(state) と組み合わせて使え、stop 
     const shared = defineStore(store);
     const [local, actions] = defineState({ step: 0 }, { next: st => ({ step: st.step + 1 }) });
     return {
-      view: html({ kind: "element", tag: "button", props: { onClick: actions.next }, children: [] } as never),
+      view: html({ kind: "element", tag: "button", props: { onclick: actions.next }, children: [] } as never),
       connect: ({ use, signal }) => {
         watch(use(shared), s => s.tab, tab => {
           log.push(`tab:${tab}`);

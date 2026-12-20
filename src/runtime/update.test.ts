@@ -35,7 +35,7 @@ function pingPong(limit: number) {
     const rows = defineEach(state, st => [{ id: String(st.n) }], r => r.id);
     return { view: html(jsx("div", { children: [
       jsx("i", { children: state.bind.n }),
-      jsx("button", { onClick: actions.next, children: "x" }),
+      jsx("button", { onclick: actions.next, children: "x" }),
       jsx("p", { children: rows.map(() => jsx(Kid, { next: actions.next })) }),
     ] })) };
   };
@@ -48,7 +48,7 @@ test("subscribe の中で状態を有限回変え続けても、最後の値ま�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.set.with({ n: 1 }), children: "go" }),
+        jsx("button", { onclick: actions.set.with({ n: 1 }), children: "go" }),
       ] })),
       connect: ({ use, signal }) => {
         const act = use(actions);
@@ -88,7 +88,7 @@ test("描き直しの最中に何度も変わっても、subscribe は描き終�
     return {
       view: html(jsx("div", { children: [
         jsx("i", { children: state.bind.n }),
-        jsx("button", { onClick: actions.next, children: "x" }),
+        jsx("button", { onclick: actions.next, children: "x" }),
         jsx("p", { children: rows.map(() => jsx(Kid, { next: actions.next })) }),
       ] })),
       connect: ({ use, signal }) => {
@@ -119,7 +119,7 @@ test("subscribe の中で状態を変え続けると、「変わり続けてい�
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
+      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc, children: "+" })] })),
       connect: ({ use, signal }) => { use(state).subscribe(() => use(actions).inc(), { signal }); },
     };
   };

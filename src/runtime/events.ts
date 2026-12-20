@@ -155,4 +155,4 @@ const NON_BUBBLING = new Set<string>([
   "mouseenter", "mouseleave", "pause", "play", "playing", "pointerenter", "pointerleave",
   "progress", "ratechange", "resize", "scroll", "scrollend", "seeked", "seeking",
   "stalled", "suspend", "timeupdate", "toggle", "volumechange", "waiting",
-] satisfies readonly (typeof EVENTS)[keyof typeof EVENTS][]);
+] satisfies readonly (typeof EVENTS)[number][]);

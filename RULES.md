@@ -52,7 +52,7 @@ export const ThemeSwitch = (props: Props<{
   return {
     view: html(
       <div class="theme-switch">
-        <button type="button" aria-pressed={props.bind.dark} onClick={props.toggle} ref={button}>暗くする</button>
+        <button type="button" aria-pressed={props.bind.dark} onclick={props.toggle} ref={button}>暗くする</button>
       </div>
     ),
     style: css`
@@ -96,13 +96,13 @@ export const ThemeSwitch = (props: Props<{
 | `defineRef` | `const button = defineRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`defineRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
 | `props` | `const Title = (props: Props<{ title: string }>): StanzaDefinition => { … };` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `defineEach` | `const rows = defineEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`defineEach(props, p => p.rows, r => r.id)`) |
-| `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onClick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
+| `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onclick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `defineStore` | `const editor = defineStore(editorStore)` | 共有ストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`defineEach` / `defineDerived` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` で束縛する(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(描き直した後、浅く比べて変わったときに呼ばれる) |
 | `defineInitial` | `const title = defineInitial(props, p => p.title)` | フォームの欄の初期値を宣言する。`<input value={title} />`、`checked={…}`、`<option selected={…}>`、`<textarea>{title}</textarea>` にそのまま書く。要素を置いたときに 1 回だけ入れ、後は追わない(8 章「フォームの値」)。元は状態・props・ストアか、`defineEach` の一覧(行ごとの初期値。その `rows.map(…)` の中にだけ書ける) |
-| `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onClick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
-| `defineContext` | `const lib = defineContext(libraryContext)` | 静的な依存(`createContext` の契約)を読む欄を定義する(8 章「依存」)。値は `createRoot({ context })` や `mount(…, { context })`、既定値からマウント時に 1 回だけ解決され、再描画は起こさない。`use(lib)` で実体を引き、関数の欄は `onClick={lib.open.with(…)}` のように直接書ける |
-| `defineHandler` | `const open = defineHandler<MouseEvent>(({ use }, event) => …)` | DOM イベントを受け取る。宣言したスタンザの `onClick={open}` などに書く(5 章) |
+| `defineCommand` | `const bold = defineCommand(boldCommand)` | 命令(`createCommand` の契約)を送る・受ける欄を定義する(8 章「島へ命令を送る」)。送るのは `onclick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
+| `defineContext` | `const lib = defineContext(libraryContext)` | 静的な依存(`createContext` の契約)を読む欄を定義する(8 章「依存」)。値は `createRoot({ context })` や `mount(…, { context })`、既定値からマウント時に 1 回だけ解決され、再描画は起こさない。`use(lib)` で実体を引き、関数の欄は `onclick={lib.open.with(…)}` のように直接書ける |
+| `defineHandler` | `const open = defineHandler<MouseEvent>(({ use }, event) => …)` | DOM イベントを受け取る。宣言したスタンザの `onclick={open}` などに書く(5 章) |
 | `defineName` | `const spin = defineName("spin")` | 大域の名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
 
 返す欄:
@@ -129,7 +129,7 @@ const load = defineTask(async (id: string, { signal }) => fetchDoc(id, signal), 
 
 view: html(
   <>
-    <button type="button" onClick={load.run.with(row.bind.id)}>開く</button>
+    <button type="button" onclick={load.run.with(row.bind.id)}>開く</button>
     <p hidden={load.bind.pending.not()}>読み込み中…</p>
     <p hidden={load.bind.error.is(null)}>{load.bind.error}</p>
   </>
@@ -153,15 +153,15 @@ view: html(
 | ハンドル | 宣言として(`view` の中など) | 実体として(`use(handle)` の戻り値) |
 |---|---|---|
 | `state` | `state.bind.open`(属性の値に書く) | `get()`、`subscribe(fn, { signal })`。読むだけで、`set` はない。`subscribe` は登録したときには呼ばれないので、今の値が要るなら `get()` で読む |
-| `actions` | `actions.toggle`(`onClick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
+| `actions` | `actions.toggle`(`onclick` などに書く) | `toggle()`、`resize(320)`(呼び出し) |
 | `button`(`defineRef`) | `ref={button}`(タグ名が一致する要素にだけ書ける。違えば型エラー) | 要素の取っ手(生の要素ではない。8 章) |
 | `rows`(`defineEach`) | `rows.map(row => …)` | `element(key)`、`ref(key, rename)`、`keyOf(event, rename?)` |
-| `save`(`defineTask`) | `save.run`、`save.run.with(…)`(`onClick` などに書く)、`save.bind.pending` / `save.bind.error` | `run(arg)`(終わったら解決する Promise)、`get()`、`subscribe(fn, { signal })` |
+| `save`(`defineTask`) | `save.run`、`save.run.with(…)`(`onclick` などに書く)、`save.bind.pending` / `save.bind.error` | `run(arg)`(終わったら解決する Promise)、`get()`、`subscribe(fn, { signal })` |
 | `view`(`defineDerived`) | `view.bind.x` | `get()`、`subscribe(fn, { signal })` |
 | `title`(`defineInitial`) | `value={title}`、`checked={…}`、`selected={…}`、`<textarea>{title}</textarea>` | `get()`(いまの元から計算し直した値。欄に入っている値ではない)。行ごとなら `get(key)` |
 | `editor`(`defineStore`) | `editor.bind.x`、`editor.actions.save` | `get()`、`subscribe(fn, { signal })`、`actions` |
-| `bold`(`defineCommand`) | `bold.send`、`bold.send.with(…)`(`onClick` などに書く) | `send(arg)`、`handle(fn, { signal })` |
-| `lib`(`defineContext`) | `lib.open`、`lib.open.with(…)`(`onClick` などに書く) | マウント時に解決された値そのもの |
+| `bold`(`defineCommand`) | `bold.send`、`bold.send.with(…)`(`onclick` などに書く) | `send(arg)`、`handle(fn, { signal })` |
+| `lib`(`defineContext`) | `lib.open`、`lib.open.with(…)`(`onclick` などに書く) | マウント時に解決された値そのもの |
 | `props` | `props.bind.title`(値の束縛)、`props.select`(受け取った操作) | 親から渡された値 |
 
 `use` は `connect` と `defineHandler` のコールバックの第 1 引数で受け取る。定義関数の中で `state.get()` のような実体の操作はできない。
@@ -182,7 +182,7 @@ view: html(
 - `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` 欄に、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストも束縛も描画エラー)。中身は HTML のエスケープが効かない生のテキストで、値を束縛すると閉じタグで要素を抜けられる。見た目は `style` 欄に、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
-- **イベント**:`onClick={actions.toggle}` のように引数なしの操作、または `defineHandler` で宣言したハンドラを書く。**引数の要る操作はそのままでは書けない**(`onClick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onClick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onClick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onClick={props.select.with(props.bind.path)}`。入力の値、現在時刻、乱数などは `defineHandler` や `connect` の中で読み、操作に渡す。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名を語の切れ目で大文字にしたもの(`onClick`、`onDblClick`、`onKeyDown`、`onPointerDown`、`onFocusIn`)。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前は型エラーで、実行時も例外(`onClik`、`onKeydown`、React の `onDoubleClick`)。泡立たないイベント(`onFocus`、`onBlur`、`onMouseEnter` など)も書ける(ランタイムが捕獲段階で受ける)。
+- **イベント**:`onclick={actions.toggle}` のように引数なしの操作、または `defineHandler` で宣言したハンドラを書く。**引数の要る操作はそのままでは書けない**(`onclick={actions.resize}` は型エラー)。引数が 1 つで、その値が束縛にあるなら `.with(…)` で渡す:`onclick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要る操作は、名前付きの 1 つの値で受け取る**:`onclick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、操作は `open: (st, { id, mode }) => …`。欄ごとに束縛か定数(文字列・数値・真偽値・`null`)を書け、型は操作の引数の欄で縛られる。置き場所で受け取った関数(`props`)も同じように書ける:`onclick={props.select.with(props.bind.path)}`。入力の値、現在時刻、乱数などは `defineHandler` や `connect` の中で読み、操作に渡す。操作を分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名そのまま(小文字:`onclick`、`ondblclick`、`onkeydown`、`onpointerdown`、`onfocusin`)。DOM の `onclick` プロパティと同じ名前だが、値は文字列ではなく操作かハンドラのハンドルで、文字列(`onclick="alert(1)"`)は例外になる。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前(`onclik`)は実行時の例外(型は HTML 要素の属性なら型エラー。SVG とカスタム要素の書き間違いは実行時だけ)。React の書き方(`onClick`、`onKeyDown`、`onDoubleClick`、`onCLICK` のような大文字小文字の混在)は型でも実行時でも例外で、小文字の名前を案内する。`Island` には `on` で始まる属性を一切書けない。泡立たないイベント(`onfocus`、`onblur`、`onmouseenter` など)も書ける(ランタイムが捕獲段階で受ける)。
 - **DOM イベントの情報が要るときは `defineHandler` を使う。** 行のスタンザでクリック回数を読み、親にその行の ID と固定するかどうかを渡す例。
 
 ```tsx
@@ -196,12 +196,12 @@ export const NoteRow = (props: Props<{
     const p = use(props);
     p.open(p.note.id, event.detail >= 2);
   });
-  return { view: html(<button onClick={open}>{props.bind.note.bind.title}</button>) };
+  return { view: html(<button onclick={open}>{props.bind.note.bind.title}</button>) };
 };
 ```
 
   - 関数はイベントの配達時に呼ばれる。`use` はそのインスタンスの現在の props、状態、ストア、取っ手を引く。`signal` はスタンザが止まると中断される。定義関数の変数は全インスタンスで共有されるため、行ごとの状態は `defineState` などに置く。
-  - `onKeyDown` なら `KeyboardEvent`、`onDrop` なら `DragEvent` を指定できる。型を省略すると既定は `Event`。JSX は対応する DOM イベントを受け取れるか検査する。[サイドバーの例](examples/sidebar/sidebar.tsx)では左右キーだけ `preventDefault()` して幅を変える。
+  - `onkeydown` なら `KeyboardEvent`、`ondrop` なら `DragEvent` を指定できる。型を省略すると既定は `Event`。JSX は対応する DOM イベントを受け取れるか検査する。[サイドバーの例](examples/sidebar/sidebar.tsx)では左右キーだけ `preventDefault()` して幅を変える。
   - 第 2 引数は元の DOM イベント。`currentTarget` は委譲先のマウント要素。宣言した要素は `use(ref)`、一覧のキーは `use(rows).keyOf(event)` で引ける。`preventDefault()` と `stopPropagation()` は `await` より前に呼ぶ。`stopPropagation()` は外側の宣言への配達も止める。委譲先に届く前に実行済みのリスナーには効かない。
   - ハンドラは自分の JSX のイベントにだけ書く。関数を JSX に直接書いたり、ハンドラを子に渡したり、`.with(…)` や `use(open)` で呼んだりはできない。単純な通知には `props.toggle` や `actions.select.with(row.bind.id)`、別のスタンザへの命令には `defineCommand`、文書全体の購読や後片付けには `connect` を使う。
 - **イベントの扱いを固定するには、操作かハンドラに `.on(…)` を付ける。**
@@ -211,16 +211,16 @@ const [state, actions] = defineState(…);
 const submit = actions.save.on({ prevent: true });    // 操作の前に preventDefault(フォームの遷移を止める)
 const pick = actions.select.on({ bubble: true });      // 外側の同じ種類の宣言にも配る
 view: html(<div>
-  <form onSubmit={submit}>…</form>
-  <li onClick={pick.with(row.bind.id)}>…</li>
+  <form onsubmit={submit}>…</form>
+  <li onclick={pick.with(row.bind.id)}>…</li>
 </div>)
 ```
 
   - `prevent` と `bubble` だけを書ける(真偽値)。操作では `.with(…)` と順を問わず組める。同じ操作に 2 回 `.on` は書けない。
-  - **同じ種類のイベントを入れ子で宣言したら、既定ではいちばん内側の宣言だけが動く**(行の `onClick` と、その中のボタンの `onClick` なら、ボタンを押すとボタンだけ)。内側に `bubble: true` を付けると、外側の宣言にも配る。DOM の泡立ちそのもの(`connect` で付けたリスナー)は止めない。
+  - **同じ種類のイベントを入れ子で宣言したら、既定ではいちばん内側の宣言だけが動く**(行の `onclick` と、その中のボタンの `onclick` なら、ボタンを押すとボタンだけ)。内側に `bubble: true` を付けると、外側の宣言にも配る。DOM の泡立ちそのもの(`connect` で付けたリスナー)は止めない。
   - 扱いは宣言した要素で効く。`.on` を付けた操作は子の props に渡せない(描画エラー。子の側で `.on` する)。
 - **委譲は `mount` の置き場所に付く。**置き場所の外の祖先が `stopPropagation` しても、宣言したイベントは動く。Shadow DOM の中に `mount` しても動く。`connect` で要素に付けたリスナーは、委譲より先に動く。
-- **島の中のライブラリが処理済みにした(`preventDefault` した)イベントは、島の外の宣言に配らない。**CodeMirror が Enter や ⌘S を処理したとき、島の祖先の `onKeyDown` は動かない。処理済みでないイベント(`focusin` など)は今まで通り届く。島の外では、`connect` が `preventDefault` したイベントにも宣言したイベントが動く。
+- **島の中のライブラリが処理済みにした(`preventDefault` した)イベントは、島の外の宣言に配らない。**CodeMirror が Enter や ⌘S を処理したとき、島の祖先の `onkeydown` は動かない。処理済みでないイベント(`focusin` など)は今まで通り届く。島の外では、`connect` が `preventDefault` したイベントにも宣言したイベントが動く。
 - **参照**:`ref={button}`。`defineRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
   - **属性の有無や `"true"` だけを出したいとき**:CSS が `[data-active]` や `[aria-invalid="true"]` を見るなら、真偽値の束縛に `.when(…)` を付ける:`data-active={flag.when("")}`(`true` なら `""`、`false` なら `null` で属性を外す)、`aria-invalid={invalid.when("true")}`(`true` なら `"true"`、`false` なら `null`)、`aria-label={open.when("隠す", "表示")}`。
@@ -435,7 +435,7 @@ style: css`
 - **フォームの値はブラウザが持つ。**入力中の値を状態に写す必要はなく、始めるときに `defineInitial` で入れて確定時に読むことも、状態から差分プロパティ同期で束縛することもできる。
   - **束縛(差分プロパティ同期)**:`<input value={state.bind.text} />`、`<input type="checkbox" checked={state.bind.enabled} />`、`<select value={state.bind.fit}>…</select>`、`<textarea>{state.bind.body}</textarea>`(または `<textarea value={state.bind.body} />`)と束縛できる。ランタイムは DOM の現在値(`value` / `checked`)と異なる場合だけプロパティを書き換える。`<select>` の `value` は `<option>` の更新後に揃える。`<option>` の `selected` は引き続き束縛できない(定数か `defineInitial`)。
   - **初期値は `defineInitial` で入れる。**`const title = defineInitial(props, p => p.title)` と宣言し、`<input value={title} />` と書く。要素を置いたとき(起動、一覧の行を足したとき、`present` で置いたとき)に 1 回だけ計算して、属性(フォームの reset で戻る値)といまの値の両方に入れる。元が後で変わっても書き直さない。束縛の表には載らない。
-  - チェックボックスのように、クリックで状態も変える欄は、初期値を `defineInitial` で入れ、`onChange` で操作を呼ぶ(欄と状態が一緒に変わる)。状態が別の所から変わって欄を合わせたいときは、`connect` で取っ手に書く(`use(field).checked = …`)。
+  - チェックボックスのように、クリックで状態も変える欄は、初期値を `defineInitial` で入れ、`onchange` で操作を呼ぶ(欄と状態が一緒に変わる)。状態が別の所から変わって欄を合わせたいときは、`connect` で取っ手に書く(`use(field).checked = …`)。
   - 入れ直す(取り消し、別の文書を開いた)ときは、`connect` で `use(title).get()` を読んで取っ手に書く。
   - **入力中の値から計算した表示**(文字数、頻出語)は、`input` のリスナーで `value` を読んで計算し、**結果だけ**を操作で状態に入れてよい。値そのものは状態に入れない。
   - 数の決まった入力欄(エディタ A と B)は、`defineRef("textarea")` を欄の数だけ書く。初めの値が定数なら、マークアップにそのまま書いてよい(`<textarea>{model.texts.a}</textarea>`)。
@@ -486,8 +486,8 @@ export const jump = createCommand<number>("jump");   // 引数の型
 const b = defineCommand(bold);
 const j = defineCommand(jump);
 view: html(<nav>
-  <button onClick={b.send}>B</button>
-  <button onClick={j.send.with(row.bind.line)}>{row.bind.text}</button>
+  <button onclick={b.send}>B</button>
+  <button onclick={j.send.with(row.bind.line)}>{row.bind.text}</button>
 </nav>)
 
 // 受ける側(エディタ)。宛先は受ける側が決める
@@ -530,7 +530,7 @@ style: [
 - 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは置かない)。
 - HTML の文字列を表示するだけでも島を使う(束縛はテキストしか書けない)。
 
-- **単発のクリックやキーは `connect` ではなく、アクションと `onClick` で書く。**依存(`props`)で受け取った関数も `onClick={props.x}` と書ける。DOM の値を読む操作は、その要素を持つスタンザの `connect` のリスナーで書く。
+- **単発のクリックやキーは `connect` ではなく、アクションと `onclick` で書く。**依存(`props`)で受け取った関数も `onclick={props.x}` と書ける。DOM の値を読む操作は、その要素を持つスタンザの `connect` のリスナーで書く。
 - 起動時は、すでに置かれた子を起動し、自分の最初の描画を終えてから `connect` を呼ぶ。一覧や条件で追加された子は、配置されたときに起動する。
 
 ### 依存:`props` と置き場所の属性
@@ -540,7 +540,7 @@ import { html, type Props, type StanzaDefinition } from "poetic";
 
 export const Header = (props: Props<{ title: string; close: () => void }>): StanzaDefinition => {
   return {
-    view: html(<header><h2>{props.bind.title}</h2><button onClick={props.close}>閉じる</button></header>),
+    view: html(<header><h2>{props.bind.title}</h2><button onclick={props.close}>閉じる</button></header>),
   };
 };
 ```
@@ -589,7 +589,7 @@ export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition =
   return {
     view: html(
       <section data-open={state.bind.open}>
-        <button type="button" onClick={actions.toggle}>{props.bind.title}</button>
+        <button type="button" onclick={actions.toggle}>{props.bind.title}</button>
         <Slot class="body" />
       </section>
     ),
@@ -602,7 +602,7 @@ view: html(
   <div>
     <Collapsible title="カウンター">
       <p>回数:<b>{state.bind.count}</b></p>
-      <button type="button" onClick={actions.inc}>+1</button>
+      <button type="button" onclick={actions.inc}>+1</button>
       <Counter value={state.bind.count} reset={actions.reset} />
     </Collapsible>
   </div>
@@ -641,7 +641,7 @@ connect: ({ use, signal }) => {
 - 分けるときは、状態を共通の親に置き、`settings={state}` と `setMode={actions.setMode}` で子に渡す。
 - 子が表示に使う値は、状態ごとではなく値の束縛で渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
 - **明示的セレクタ購読(`watch`)**:状態やストアの一部だけを見張りたいときは `watch(use(panel), st => st.tab, (next, prev) => …, { signal, immediate: true })` を使う(既定は `Object.is` で比較し、`equals` で比較関数を指定できる)。暗黙の自動依存追跡は行わない。
-- **静的な依存注入(`createContext` / `defineContext`)**:複数のスタンザや深い子孫で共有する操作・サービスは、`createContext<T>("name")` で契約を作り、`createRoot({ context: [ctx.provide(value)] })` または `mount(App, el, { context: [ctx.provide(value)] })` で提供する。各スタンザは `const svc = defineContext(ctx)` で宣言し、`connect` / `defineHandler` では `use(svc)` で実体を、JSX のイベントでは `onClick={svc.open.with(…)}` のように関数の欄を直接使える。マウント時に 1 回だけ解決され、再描画は起こさない。既定値が要るなら `createContext("name", { default: value })`。
+- **静的な依存注入(`createContext` / `defineContext`)**:複数のスタンザや深い子孫で共有する操作・サービスは、`createContext<T>("name")` で契約を作り、`createRoot({ context: [ctx.provide(value)] })` または `mount(App, el, { context: [ctx.provide(value)] })` で提供する。各スタンザは `const svc = defineContext(ctx)` で宣言し、`connect` / `defineHandler` では `use(svc)` で実体を、JSX のイベントでは `onclick={svc.open.with(…)}` のように関数の欄を直接使える。マウント時に 1 回だけ解決され、再描画は起こさない。既定値が要るなら `createContext("name", { default: value })`。
 - **文書全体の値は、共有ストアで配る**(9 章の「ストア」)。使うスタンザが `defineStore` で読み、間のスタンザは何も中継しない。同じストアを参照すると同じ状態を読む。
 - 局所的な受け渡し(一覧 → 行、パネル → 中身)は、置き場所の依存で渡す。間にあるスタンザは、受け取った依存をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`defineEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザを枠(children)にできないかを考える。children の中身は書いた側のものなので、枠は何も中継しなくてよい。
@@ -687,7 +687,7 @@ createRoot({ onError: (error, { stanza, phase }) => report(error, { stanza, phas
 - **閉じ込める所(`phase`)。**
   - `render`:状態・ストア・props・外の値が変わったあとの描き直し(派生や一覧の関数、重複したキーなど)。そのスタンザの描き直しは例外の所で止まり、DOM は描きかけのまま残る。状態は進んでいる。止まった束縛は、次に描き直すときにやり直す。同じストアを読むほかのスタンザと、状態の `subscribe` の関数には、そのまま知らせる。
   - `subscribe`:`subscribe` の関数。投げても残りの関数は呼ばれる。`use(store).subscribe` の関数の例外は、読んだスタンザのものとして知らせる。
-  - `event`:宣言したイベント(`onClick` など)の操作と、`defineHandler` の関数が投げた例外や返した Promise の拒否。途中でルートが交代しても、イベントを受けた時点のルートの `onError` に知らせる。アクションの関数が投げたら、状態は変わらない。
+  - `event`:宣言したイベント(`onclick` など)の操作と、`defineHandler` の関数が投げた例外や返した Promise の拒否。途中でルートが交代しても、イベントを受けた時点のルートの `onError` に知らせる。アクションの関数が投げたら、状態は変わらない。
   - `channel`:ルートのチャネルを更新する関数。
   - `start`:一覧の行、条件(`present`)、差し込み口の中身として後から置いたスタンザの起動(`connect` を含む)。その子の要素は置いたまま動かさず、親の描き直しでは起動し直さない。行や条件が外して置き直すと、起動し直す。
   - `command`:命令(`defineCommand`)を受けた関数。投げても残りの受け手は呼ばれる。受けたスタンザの例外として知らせる。
@@ -750,7 +750,7 @@ export const StatusBar = (): StanzaDefinition => {
     view: html(
       <footer>
         <span>{view.bind.label}</span>
-        <button onClick={editor.actions.save} disabled={editor.bind.dirty.not()}>保存</button>
+        <button onclick={editor.actions.save} disabled={editor.bind.dirty.not()}>保存</button>
       </footer>
     ),
   };

@@ -32,8 +32,8 @@ function make(mode?: Mode) {
     }, { mode, done: actions.done, fail: actions.fail });
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { id: "run", onClick: task.run.with({ v: "x" }), children: "run" }),
-        jsx("button", { id: "bare", onClick: task.run, children: "bare" }),
+        jsx("button", { id: "run", onclick: task.run.with({ v: "x" }), children: "run" }),
+        jsx("button", { id: "bare", onclick: task.run, children: "bare" }),
         jsx("output", { id: "pending", children: task.bind.pending }),
         jsx("output", { id: "error", children: task.bind.error }),
         jsx("output", { id: "result", children: state.bind.result }),
@@ -310,7 +310,7 @@ test("queue:止めた後は、待っていた実行の fn は呼ばれない", a
   await Promise.all([p1, p2]);
 });
 
-test("onClick={task.run.with({ … })} で、値を引数に実行される", async () => {
+test("onclick={task.run.with({ … })} で、値を引数に実行される", async () => {
   const t = make();
   click(t.place.querySelector("#run")!);
   assert.equal(t.calls.length, 1);
@@ -322,7 +322,7 @@ test("onClick={task.run.with({ … })} で、値を引数に実行される", as
   assert.equal(t.text("pending"), "false");
 });
 
-test("onClick={task.run}(.with なし)で実行できる", async () => {
+test("onclick={task.run}(.with なし)で実行できる", async () => {
   const t = make();
   click(t.place.querySelector("#bare")!);
   assert.equal(t.calls.length, 1);
@@ -334,7 +334,7 @@ test("onClick={task.run}(.with なし)で実行できる", async () => {
 test("task.run.with に束縛でも欄のオブジェクトでもない値を渡すと例外", () => {
   assert.throws(() => mount((): StanzaDefinition => {
     const t = defineTask(async (_: string) => 1);
-    return { view: html(jsx("button", { onClick: t.run.with("x" as never) })) };
+    return { view: html(jsx("button", { onclick: t.run.with("x" as never) })) };
   }, host()), /with には束縛か、欄ごとの値のオブジェクト/);
 });
 
@@ -345,8 +345,8 @@ test("束縛の値(state.bind)を .with で引数に渡せ、押した時点の�
     const load = defineTask(async (id: string) => { seen.push(id); return id; });
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { id: "go", onClick: load.run.with(state.bind.id), children: "go" }),
-        jsx("button", { id: "set", onClick: actions.setId.with({ id: "b" }), children: "set" }),
+        jsx("button", { id: "go", onclick: load.run.with(state.bind.id), children: "go" }),
+        jsx("button", { id: "set", onclick: actions.setId.with({ id: "b" }), children: "set" }),
       ] })),
     };
   };
@@ -463,8 +463,8 @@ test("1 つのスタンザに defineTask が 2 つあっても、pending / error
     const b = defineTask(async () => gates.b!.promise);
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { id: "ra", onClick: a.run, children: "a" }),
-        jsx("button", { id: "rb", onClick: b.run, children: "b" }),
+        jsx("button", { id: "ra", onclick: a.run, children: "a" }),
+        jsx("button", { id: "rb", onclick: b.run, children: "b" }),
         jsx("output", { id: "pa", children: a.bind.pending }),
         jsx("output", { id: "pb", children: b.bind.pending }),
         jsx("output", { id: "ea", children: a.bind.error }),

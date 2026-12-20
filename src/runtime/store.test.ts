@@ -22,7 +22,7 @@ const reader = (store: ReturnType<typeof counter>) => (): StanzaDefinition => {
   return {
     view: html(jsx("section", { children: [
       jsx("output", { children: view.bind.label }),
-      jsx("button", { onClick: state.actions.bump, children: "+" }),
+      jsx("button", { onclick: state.actions.bump, children: "+" }),
       jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) }),
     ] })),
   };

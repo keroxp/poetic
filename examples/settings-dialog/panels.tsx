@@ -86,7 +86,7 @@ export const FontPreview = (): StanzaDefinition => {
     view: html(
       <section class="font-preview" aria-label="プレビュー">
         <p class="sample">{view.bind.text}</p>
-        <p class="meta"><span>{view.bind.number}</span> <button type="button" onClick={actions.next}>別の文にする</button></p>
+        <p class="meta"><span>{view.bind.number}</span> <button type="button" onclick={actions.next}>別の文にする</button></p>
       </section>
     ),
     style: css`
@@ -117,7 +117,7 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition =>
         <span class="keys" role="group" aria-label={props.bind.combo}>
           {keys.map(key => <kbd title={key.bind.name}>{key.bind.label}</kbd>)}
         </span>
-        <button type="button" onClick={actions.start}>変更</button>
+        <button type="button" onclick={actions.start}>変更</button>
         <span class="hint">キーを押してください(Esc で取り消し)</span>
       </li>
     ),

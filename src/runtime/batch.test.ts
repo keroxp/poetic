@@ -98,9 +98,9 @@ test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶた�
       outer: st => { order.push(`outer:${st.n}@${document.querySelector("output")?.textContent}`); return { n: st.n + 1 }; },
     });
     return {
-      view: html(jsx("section", { onClick: actions.outer, children: [
+      view: html(jsx("section", { onclick: actions.outer, children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.inner.on({ bubble: true }), children: "+" }),
+        jsx("button", { onclick: actions.inner.on({ bubble: true }), children: "+" }),
       ] })),
       connect: ({ use }) => use(state).subscribe(st => order.push(`notify:${st.n}`)),
     };
@@ -127,7 +127,7 @@ test("命令の受け手の中でも、アクションを呼んだ次の行か�
     return {
       view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: [
         jsx("input", { ref: field }),
-        jsx("button", { onClick: cmd.send.with({ id: row.bind.id, next: row.bind.id }), children: "×" }),
+        jsx("button", { onclick: cmd.send.with({ id: row.bind.id, next: row.bind.id }), children: "×" }),
       ] })) })),
       connect: ({ use, signal }) => {
         const live = use(actions);

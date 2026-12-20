@@ -23,7 +23,7 @@ function reported(fn: () => void): string[] {
 
 const Labeled = (props: Props<{ label: string; go: () => void }>): StanzaDefinition => {
   return {
-    view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onClick: props.go, children: "go" })] })),
+    view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onclick: props.go, children: "go" })] })),
   };
 };
 

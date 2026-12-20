@@ -13,7 +13,7 @@ export const Spinner = (): StanzaDefinition => {
     view: html(
       <section class="spinner" data-running={state.bind.running}>
         <div class="ring" />
-        <button type="button" onClick={actions.toggle}>止める / 動かす</button>
+        <button type="button" onclick={actions.toggle}>止める / 動かす</button>
       </section>
     ),
     style: css`
@@ -40,7 +40,7 @@ export const Pulse = (): StanzaDefinition => {
     view: html(
       <section class="pulse" data-running={state.bind.running}>
         <div class="dot" />
-        <button type="button" onClick={actions.toggle}>止める / 動かす</button>
+        <button type="button" onclick={actions.toggle}>止める / 動かす</button>
       </section>
     ),
     style: css`

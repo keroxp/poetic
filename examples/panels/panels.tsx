@@ -11,7 +11,7 @@ export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition =
   return {
     view: html(
       <section class="collapsible" data-open={state.bind.open}>
-        <button type="button" aria-expanded={state.bind.open} onClick={actions.toggle}>{props.bind.title}</button>
+        <button type="button" aria-expanded={state.bind.open} onclick={actions.toggle}>{props.bind.title}</button>
         <Slot class="body" />
       </section>
     ),
@@ -48,7 +48,7 @@ export const Counter = (props: Props<{ value: number; reset: () => void }>): Sta
     view: html(
       <div class="counter">
         <output>{props.bind.value}</output>
-        <button type="button" onClick={props.reset}>0 に戻す</button>
+        <button type="button" onclick={props.reset}>0 に戻す</button>
       </div>
     ),
     style: css`
@@ -72,7 +72,7 @@ export const Board = (): StanzaDefinition => {
       <div class="board">
         <Collapsible title="カウンター">
           <p class="line">押した回数:<b>{state.bind.count}</b></p>
-          <button type="button" class="inc" onClick={actions.inc}>+1</button>
+          <button type="button" class="inc" onclick={actions.inc}>+1</button>
           <Counter value={state.bind.count} reset={actions.reset} />
         </Collapsible>
 
@@ -80,11 +80,11 @@ export const Board = (): StanzaDefinition => {
           <ul class="notes">
             {notes.map(row => (
               <li data-done={row.bind.done}>
-                <button type="button" onClick={actions.toggleNote.with(row.bind.id)}>{row.bind.text}</button>
+                <button type="button" onclick={actions.toggleNote.with(row.bind.id)}>{row.bind.text}</button>
               </li>
             ))}
           </ul>
-          <button type="button" class="add" onClick={actions.add}>メモを追加</button>
+          <button type="button" class="add" onclick={actions.add}>メモを追加</button>
         </Collapsible>
 
         <Collapsible title="入れ子の枠">
@@ -94,7 +94,7 @@ export const Board = (): StanzaDefinition => {
           </Collapsible>
         </Collapsible>
 
-        <label class="tips"><input type="checkbox" checked={showTips} onChange={actions.toggleTips} /> ヒントを出す(枠ごと出し入れする)</label>
+        <label class="tips"><input type="checkbox" checked={showTips} onchange={actions.toggleTips} /> ヒントを出す(枠ごと出し入れする)</label>
         <Card present={state.bind.showTips} heading="ヒント">
           <p class="line">いまの回数は <b>{state.bind.count}</b>。閉じても状態は Board にあるので、開き直しても同じ値です。</p>
           <Counter value={state.bind.count} reset={actions.reset} />

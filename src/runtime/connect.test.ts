@@ -16,7 +16,7 @@ function recording() {
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
+      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc, children: "+" })] })),
       connect: ({ signal, unsafeElement, use }) => {
         log.calls++;
         log.signal = signal;
@@ -132,7 +132,7 @@ test("条件で置く子は、条件が true になったときに connect さ�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return {
-      view: html(jsx("div", { children: [jsx("button", { onClick: actions.toggle }), jsx(Child, { present: state.bind.open })] })),
+      view: html(jsx("div", { children: [jsx("button", { onclick: actions.toggle }), jsx(Child, { present: state.bind.open })] })),
       connect: () => { log.push("parent"); },
     };
   };
@@ -341,7 +341,7 @@ test("connect を抜けた後(イベントのリスナーの中)でも use で�
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const b = defineRef("button");
     return {
-      view: html(jsx("button", { ref: b, onClick: actions.inc, children: state.bind.n })),
+      view: html(jsx("button", { ref: b, onclick: actions.inc, children: state.bind.n })),
       connect: ({ use, signal }) => {
         use(b).addEventListener("click", () => { seen.push(use(state).get().n); }, { signal });
       },

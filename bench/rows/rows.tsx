@@ -52,7 +52,7 @@ function richList(api: { current?: Api }) {
               <input type="checkbox" checked={done} />
               <span class="title">{row.bind.title}</span>
               <span class="meta">{row.bind.meta}</span>
-              <button type="button" onClick={actions.pick.with(row.bind.id)}>選ぶ</button>
+              <button type="button" onclick={actions.pick.with(row.bind.id)}>選ぶ</button>
             </li>
           ))}
         </ul>
@@ -71,7 +71,7 @@ const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): 
         <span class="title">{props.bind.title}</span>
         <span class="meta">{props.bind.meta}</span>
         <output>{state.bind.n}</output>
-        <button type="button" onClick={actions.inc}>+</button>
+        <button type="button" onclick={actions.inc}>+</button>
       </li>
     ),
   };

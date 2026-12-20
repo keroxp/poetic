@@ -8,12 +8,12 @@ import { userCode } from "./watch.ts";
 import { guard } from "./error.ts";
 
 /** 状態。set するとその場で描き直し(update)、描き終えてから subscribe の関数を呼ぶ。 */
-export function createState<S extends object>(owner: string, initial: S, onChange: () => void, ownerSignal?: AbortSignal): StateCell<S> {
+export function createState<S extends object>(owner: string, initial: S, onchange: () => void, ownerSignal?: AbortSignal): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();
   const observers = new Set<() => void>();
   const invalidate = () => {
-    onChange();
+    onchange();
     for (const observer of observers) observer();
   };
   const cell: StateCell<S> = {
@@ -25,7 +25,7 @@ export function createState<S extends object>(owner: string, initial: S, onChang
       value = next;
       cell.changed = true;
       if (observers.size) batch(invalidate);
-      else onChange();
+      else onchange();
     },
     subscribe: (listener, options) => subscribeTo(listeners, listener, options),
     observe(listener, options) {

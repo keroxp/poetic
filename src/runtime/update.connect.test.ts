@@ -15,7 +15,7 @@ const idOf = (m: { element: Element }): string => m.element.getAttribute("data-s
 test("renders:スタンザごとに、最初の描画と、状態が変わるたびの描き直しを数える", async () => {
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    return { view: html(jsx("button", { onClick: actions.inc, children: state.bind.n })) };
+    return { view: html(jsx("button", { onclick: actions.inc, children: state.bind.n })) };
   };
   const mounted = track(mount(S, host()));
   await flush();
@@ -30,7 +30,7 @@ test("renders:スタンザごとに、最初の描画と、状態が変わるた
 test("renders:同じ値への再設定(同じ参照を返すアクション)は描き直さず、数も増えない", async () => {
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { keep: st => st });
-    return { view: html(jsx("button", { onClick: actions.keep, children: state.bind.n })) };
+    return { view: html(jsx("button", { onclick: actions.keep, children: state.bind.n })) };
   };
   const mounted = track(mount(S, host()));
   assertDev();
@@ -47,7 +47,7 @@ test("renders:親が描き直しても、束縛の値が変わらない子は描
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0, label: "L" }, { inc: st => ({ ...st, n: st.n + 1 }) });
     return {
-      view: html(jsx("div", { children: [jsx("button", { onClick: actions.inc, children: state.bind.n }), jsx(Child, { label: state.bind.label })] })),
+      view: html(jsx("div", { children: [jsx("button", { onclick: actions.inc, children: state.bind.n }), jsx(Child, { label: state.bind.label })] })),
     };
   };
   const place = host();

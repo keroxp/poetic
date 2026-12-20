@@ -19,8 +19,8 @@ export const TreeNode = (props: Props<NodeProps>): StanzaDefinition => {
     view: html(
       <li class="node" role="treeitem" data-kind={item.bind.kind} data-open={state.bind.open} aria-selected={item.bind.selected}>
         <div class="line">
-          <button type="button" class="twisty" aria-label="開閉" onClick={actions.toggle}>▸</button>
-          <button type="button" class="name" onClick={props.select.with(item.bind.path)}>{item.bind.name}</button>
+          <button type="button" class="twisty" aria-label="開閉" onclick={actions.toggle}>▸</button>
+          <button type="button" class="name" onclick={props.select.with(item.bind.path)}>{item.bind.name}</button>
         </div>
         <ul present={state.bind.open} role="group" class="children">
           {children.map(row => <TreeNode item={row.value} select={props.select} />)}
@@ -52,9 +52,9 @@ export const FileTree = (): StanzaDefinition => {
     view: html(
       <div class="file-tree">
         <div class="toolbar">
-          <button type="button" onClick={actions.addFile}>ファイルを追加</button>
-          <button type="button" onClick={actions.addFolder}>フォルダを追加</button>
-          <button type="button" onClick={actions.remove} disabled={view.bind.cannotRemove}>削除</button>
+          <button type="button" onclick={actions.addFile}>ファイルを追加</button>
+          <button type="button" onclick={actions.addFolder}>フォルダを追加</button>
+          <button type="button" onclick={actions.remove} disabled={view.bind.cannotRemove}>削除</button>
         </div>
         <ul role="tree" class="tree" aria-label="ファイル">
           {top.map(row => <TreeNode item={row.value} select={actions.select} />)}

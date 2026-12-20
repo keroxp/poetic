@@ -133,7 +133,7 @@ export const Note = (): StanzaDefinition => {
     view: html(
       <section class="note">
         <div class="bar">
-          <button type="button" onClick={actions.toggle} aria-expanded={state.bind.open}>{view.bind.toggle}</button>
+          <button type="button" onclick={actions.toggle} aria-expanded={state.bind.open}>{view.bind.toggle}</button>
         </div>
         <Editor present={state.bind.open} body={state.bind.body} commit={actions.commit} />
         <h2>保存した内容</h2>

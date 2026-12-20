@@ -15,9 +15,9 @@ test("ストアの値と操作を props で渡し、子で一覧・条件・イ�
   const List = (props: Props<{ items: { id: string }[]; open: boolean; toggle(): void; add(id: string): void }>): StanzaDefinition => {
     const rows = defineEach(props, st => st.items, item => item.id);
     return { view: html(jsx("div", { children: [
-      jsx("button", { onClick: props.toggle }),
+      jsx("button", { onclick: props.toggle }),
       jsx("ul", { present: props.bind.open, children: rows.map(row =>
-        jsx("li", { onClick: props.add.with(row.bind.id), children: row.bind.id })) }),
+        jsx("li", { onclick: props.add.with(row.bind.id), children: row.bind.id })) }),
     ] })) };
   };
   const App = (): StanzaDefinition => {

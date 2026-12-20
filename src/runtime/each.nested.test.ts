@@ -47,7 +47,7 @@ function sections(initial: Group[]) {
                   children: [
                     jsx("span", { class: "label", children: i.bind.label }),
                     jsx("small", { children: g.bind.title }),
-                    jsx("button", { onClick: actions.pick.with({ group: g.bind.id, item: i.bind.id }), children: "pick" }),
+                    jsx("button", { onclick: actions.pick.with({ group: g.bind.id, item: i.bind.id }), children: "pick" }),
                   ],
                 })),
               }),

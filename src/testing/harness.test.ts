@@ -14,7 +14,7 @@ const Counter = (): StanzaDefinition => {
   return {
     view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
-      jsx("button", { onClick: actions.inc, children: "+1" }),
+      jsx("button", { onclick: actions.inc, children: "+1" }),
     ] })),
   };
 };
@@ -126,7 +126,7 @@ test("作成済みのストアはテスト用 mount でも購読できる", () =
   const store = createStore({ initial: { n: 5 }, actions: { bump: st => ({ n: st.n + 1 }) } });
   const Show = (): StanzaDefinition => {
     const count = defineStore(store);
-    return { view: html(jsx("button", { children: count.bind.n, onClick: count.actions.bump })) };
+    return { view: html(jsx("button", { children: count.bind.n, onclick: count.actions.bump })) };
   };
   const m = track(mount(Show, host()));
   assert.equal(m.element.textContent, "5");

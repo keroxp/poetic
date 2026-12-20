@@ -6,7 +6,7 @@ import { jsx } from "../jsx-runtime.ts";
 
 const Counter = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
-  return { view: html(jsx("button", { onClick: actions.bump, children: state.bind.n })) };
+  return { view: html(jsx("button", { onclick: actions.bump, children: state.bind.n })) };
 };
 
 test("createRoot はコンポーネントなしで起動し、同じルートから複数の場所に置ける", () => {

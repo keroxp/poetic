@@ -52,9 +52,9 @@ export const Workspace = (): StanzaDefinition => {
     view: html(
       <div class="workspace">
         <div class="toolbar">
-          <button type="button" onClick={actions.split}>分割</button>
-          <button type="button" onClick={actions.closeFocused} disabled={view.bind.cannotClose}>閉じる</button>
-          <button type="button" onClick={actions.moveLeft} disabled={view.bind.cannotMoveLeft}>← 移動</button>
+          <button type="button" onclick={actions.split}>分割</button>
+          <button type="button" onclick={actions.closeFocused} disabled={view.bind.cannotClose}>閉じる</button>
+          <button type="button" onclick={actions.moveLeft} disabled={view.bind.cannotMoveLeft}>← 移動</button>
           <button type="button" ref={upper}>大文字に</button>
           <button type="button" ref={count}>文字数</button>
           <span class="status">{state.bind.status}</span>
@@ -65,9 +65,9 @@ export const Workspace = (): StanzaDefinition => {
               <header>
                 <span class="title">{row.bind.title}</span>
                 <span class="position">#<span>{row.bind.position}</span></span>
-                <button type="button" onClick={actions.toggleWrap.with(row.bind.id)}>折り返し</button>
+                <button type="button" onclick={actions.toggleWrap.with(row.bind.id)}>折り返し</button>
               </header>
-              <textarea ref={area} aria-label="本文" onFocus={actions.focus.with(row.bind.id)}></textarea>
+              <textarea ref={area} aria-label="本文" onfocus={actions.focus.with(row.bind.id)}></textarea>
             </section>
           ))}
         </div>

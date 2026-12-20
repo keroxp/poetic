@@ -50,8 +50,8 @@ function stanzaList(initial: Item[]) {
         children: [
           jsx("b", { children: props.bind.label }),
           jsx("output", { children: state.bind.n }),
-          jsx("button", { "data-role": "inc", onClick: actions.inc, children: "+" }),
-          jsx("button", { "data-role": "pick", onClick: props.pick.with(props.bind.id), children: "pick" }),
+          jsx("button", { "data-role": "inc", onclick: actions.inc, children: "+" }),
+          jsx("button", { "data-role": "pick", onclick: props.pick.with(props.bind.id), children: "pick" }),
         ],
       })),
       connect: ({ signal, use }) => {
@@ -94,7 +94,7 @@ function treeApp(initial: Node[]) {
     return {
       view: html(jsx("li", {
         children: [
-          jsx("button", { "data-role": "toggle", onClick: actions.toggle, children: "toggle" }),
+          jsx("button", { "data-role": "toggle", onclick: actions.toggle, children: "toggle" }),
           jsx("span", { children: props.bind.item.bind.name }),
           jsx("ul", { present: state.bind.open, children: children.map(row => jsx(TreeNode, { item: row.value })) }),
         ],
@@ -489,7 +489,7 @@ test("止めると、全行の signal が中断される", () => {
   assert.deepEqual(calls.aborted.sort(), ["a", "b"]);
 });
 
-test("onClick={props.pick.with(props.bind.id)} は、押した行のキーで呼ばれる", () => {
+test("onclick={props.pick.with(props.bind.id)} は、押した行のキーで呼ばれる", () => {
   const { List, control, calls } = stanzaList([item("a"), item("b"), item("c")]);
   const m = track(mount(List, host()));
   click(buttonOf(lis(m.element)[1]!, "pick"));
@@ -502,7 +502,7 @@ test("onClick={props.pick.with(props.bind.id)} は、押した行のキーで呼
   assert.deepEqual(calls.picked, ["b", "c", "z", "a"]);
 });
 
-test("要素の行の onClick={actions.x.with(row.bind.id)} は、押した行の値で呼ばれる", () => {
+test("要素の行の onclick={actions.x.with(row.bind.id)} は、押した行の値で呼ばれる", () => {
   const picked: string[] = [];
   const control = { set: (_items: Item[]) => {} };
   const Picker = (): StanzaDefinition => {
@@ -512,7 +512,7 @@ test("要素の行の onClick={actions.x.with(row.bind.id)} は、押した行�
     });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
-      view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: jsx("button", { onClick: actions.pick.with(row.bind.id), children: row.bind.label }) })) })),
+      view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: jsx("button", { onclick: actions.pick.with(row.bind.id), children: row.bind.label }) })) })),
       connect: ({ use }) => { const live = use(actions); control.set = items => live.set(items); },
     };
   };

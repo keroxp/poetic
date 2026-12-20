@@ -18,8 +18,8 @@ function svgUse(initial: string) {
     return {
       view: html(jsx("div", { children: [
         jsx("svg", { children: jsx("use", { "xlink:href": state.bind.href }) }),
-        jsx("button", { class: "a", onClick: actions.set.with({ href: "#b" }), children: "b" }),
-        jsx("button", { class: "bad", onClick: actions.set.with({ href: "javascript:alert(1)" }), children: "bad" }),
+        jsx("button", { class: "a", onclick: actions.set.with({ href: "#b" }), children: "b" }),
+        jsx("button", { class: "bad", onclick: actions.set.with({ href: "javascript:alert(1)" }), children: "bad" }),
       ] })),
     };
   };
@@ -102,7 +102,7 @@ test("同じキーの行で SVG の use を残したまま参照先を替え、n
       jsx("span", { children: keys.map(key => jsx("kbd", { children:
         jsx("svg", { children: jsx("use", { href: key.bind.icon }) }),
       })) }),
-      jsx("button", { onClick: actions.next }),
+      jsx("button", { onclick: actions.next }),
     ] })) };
   };
   const { element } = track(mount(S, host()));

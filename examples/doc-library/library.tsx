@@ -11,8 +11,8 @@ export const Header = (): StanzaDefinition => {
       <div class="lib-header">
         <span><b>{sum.bind.count}</b> 件</span>
         <span>★ <b>{sum.bind.starred}</b></span>
-        <button type="button" onClick={lib.actions.add}>追加</button>
-        <button type="button" onClick={lib.actions.toggleStarredOnly}>{sum.bind.filterLabel}</button>
+        <button type="button" onclick={lib.actions.add}>追加</button>
+        <button type="button" onclick={lib.actions.toggleStarredOnly}>{sum.bind.filterLabel}</button>
       </div>
     ),
     style: css`
@@ -41,8 +41,8 @@ export const DocRow = (props: Props<RowProps>): StanzaDefinition => {
   return {
     view: html(
       <li class="row" data-selected={props.bind.selected}>
-        <button type="button" class="star" aria-label="印" onClick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
-        <button type="button" class="title" onClick={props.select.with(props.bind.id)}>{props.bind.title}</button>
+        <button type="button" class="star" aria-label="印" onclick={props.toggleStar.with(props.bind.id)}>{view.bind.star}</button>
+        <button type="button" class="title" onclick={props.select.with(props.bind.id)}>{props.bind.title}</button>
         <span class="tags">{view.bind.tags}</span>
       </li>
     ),

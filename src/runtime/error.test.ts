@@ -78,7 +78,7 @@ test("use(store).subscribe した関数が投げても、操作の呼び出し�
 test("宣言したイベントの操作が投げたら onError に送り、ブラウザのイベントの配送には返さない", () => {
   const Btn = (): StanzaDefinition => {
     const [, actions] = defineState({ n: 0 }, { boom: (): { n: number } => { throw new Error("reducer"); } });
-    return { view: html(jsx("button", { onClick: actions.boom })) };
+    return { view: html(jsx("button", { onclick: actions.boom })) };
   };
   const got = collectErrors();
   const m = track(mount(Btn, host()));
