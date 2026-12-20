@@ -1095,6 +1095,22 @@ test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き�
   assert.throws(() => place(withValue(() => {})), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/);
 });
 
+test("SVG、MathML、カスタム要素でも、文字列のイベント属性と camelCase は例外で、onclick= は出力されない", () => {
+  for (const tag of ["svg", "math", "x-el"]) {
+    assert.throws(() => place(plain(jsx(tag, { onclick: "alert(1)" }))), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onerror: "alert(1)" }))), /onerror には Actions のハンドルか defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onfoo: "x" }))), /onfoo というイベントはありません/, tag);
+    assert.throws(() => place(plain(jsx(tag, { ONCLICK: "alert(1)" }))), /ONCLICK は書けません。DOM の名前のまま onclick と書きます/, tag);
+    const S = (): StanzaDefinition => {
+      const [, actions] = defineState({}, { go: (s: any) => s });
+      return { view: html(jsx(tag, { onclick: actions.go })) };
+    };
+    const out = place(S);
+    assert.match(out, /data-on="click:/, tag);
+    assert.doesNotMatch(out, /\sonclick=/i, tag);
+  }
+});
+
 test("React の属性名(className、htmlFor、readOnly、tabIndex など)は例外で、HTML の名前を案内する", () => {
   for (const [name, html_] of [["className", "class"], ["htmlFor", "for"], ["readOnly", "readonly"], ["tabIndex", "tabindex"]] as const) {
     assert.throws(() => place(plain(jsx("input", { [name]: "x" }))), new RegExp(`${name} は書けません。${html_} と書きます`), name);

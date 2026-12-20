@@ -521,7 +521,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       attrs.set("data-ref", value.name);
       continue;
     }
-    // React の名前は、知らない属性として黙って書かれる(className → classname 属性)。型と同じく止める
+    // React の名前は、知らない属性として黙って書かれる(className → classname 属性)。型と同じく止める(onDoubleClick など on* は上で扱う)
     if (Object.hasOwn(REACT_NAMES, name)) throw new Error(`${owner.id}: ${name} は書けません。${REACT_NAMES[name]} と書きます`);
     if (name.startsWith("on")) {
       const type = eventName(name.slice(2));
