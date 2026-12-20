@@ -778,5 +778,8 @@ pnpm test           # ライブラリのテスト
 ```
 
 - 開発サーバー(`pnpm run serve`)でページを操作し、コンソールに `[stanza] … 描き直し以外で DOM が変わりました` が出ないこと。数は `window.__stanza.violations` で見られる。
+- テンプレートは `import { checkView } from "poetic/test"` で検査する。`checkView(App)` は定義関数を評価し、`connect` を呼ばずに描画の制約を確かめる。[src/check.test.ts](src/check.test.ts) は Vite で例の TSX を読み込み、公開しているスタンザを検査している。
+- Node の `--test` は `.tsx` を読めない(JSX を変換しない)。Node で動かすテストは `.model.ts` などの `.ts` を import する。
+- Poetic 自体のテスト(happy-dom の道具、実際のブラウザでのテスト)は [TESTING.md](TESTING.md)。
 
 型エラーや描画エラー(定義を初めて描くとき、`createRoot` / `mount` で投げる例外)を、`as any`、`@ts-ignore`、`as unknown as` で黙らせてはいけない。取っ手に操作がないからといって、`unsafeElement` や `event.target` で書いてもいけない。規則に合う書き方に直す。

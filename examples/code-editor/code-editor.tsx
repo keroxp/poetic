@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState, defineCommand } from "poetic";
+import { type StanzaDefinition, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState, defineCommand, watch } from "poetic";
 import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, undo } from "@codemirror/commands";
@@ -98,7 +98,6 @@ export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
   const headingCommand = defineCommand(commands.heading);
   const undoCommand = defineCommand(commands.undoEdit);
   const jumpCommand = defineCommand(commands.jump);
-  const view = defineDerived(props, p => ({ mark: p.dirty ? "●" : "" }));
   const save = defineRef("button");
   const body = defineRef(Island);
 
@@ -108,7 +107,7 @@ export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
       <section class="pane" data-current={props.bind.current} onfocusin={props.focus.with(props.bind.id)}>
         <header>
           <span class="title">{props.bind.title}</span>
-          <span class="mark" aria-label="未保存">{view.bind.mark}</span>
+          <span class="mark" aria-label="未保存">{props.bind.dirty.when("●", "")}</span>
           <button type="button" ref={save} disabled={props.bind.dirty.not()}>保存</button>
           <button type="button" onclick={props.revert.with(props.bind.id)} disabled={props.bind.dirty.not()}>戻す</button>
           <button type="button" onclick={props.moveLeft.with(props.bind.id)} disabled={props.bind.first} aria-label="左へ">←</button>
@@ -159,14 +158,13 @@ export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
       use(save).addEventListener("click", () => doSave(editor), { signal });
 
       // 状態 → エディタ
-      let last = { revision: p.revision, readOnly: p.readOnly };
-      use(sync).subscribe(({ revision, readOnly: ro }) => {
-        if (revision !== last.revision) {
-          // 保存した本文を入れ直す(戻す、差し替える)。updateListener が結果を入れ直す
-          editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: p.saved } });
-        }
-        if (ro !== last.readOnly) editor.dispatch({ effects: readOnly.reconfigure(readOnlyExtension(ro)) });
-        last = { revision, readOnly: ro };
+      const synced = use(sync);
+      watch(synced, s => s.revision, () => {
+        // 保存した本文を入れ直す(戻す、差し替える)。updateListener が結果を入れ直す
+        editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: p.saved } });
+      }, { signal });
+      watch(synced, s => s.readOnly, ro => {
+        editor.dispatch({ effects: readOnly.reconfigure(readOnlyExtension(ro)) });
       }, { signal });
 
       // 命令:全エディタが受け、自分がアクティブなときだけ実行する(宛先は受ける側が決める)

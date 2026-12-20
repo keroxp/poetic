@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineEach } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineRef, defineEach, watch } from "poetic";
 import * as model from "./notes.model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
@@ -19,7 +19,7 @@ export const NoteList = (): StanzaDefinition => {
           <button type="button" ref={add}>追加</button>
           <button type="button" ref={shuffle}>ランダムに更新日を変える</button>
           <label for="sort">並び順</label>
-          <select id="sort" ref={sort}>
+          <select id="sort" ref={sort} value={state.bind.sort}>
             <option value="updated">更新日の新しい順</option>
             <option value="title">タイトル順</option>
             <option value="starred">星付きを先に</option>
@@ -94,14 +94,11 @@ export const NoteList = (): StanzaDefinition => {
       sortSelect.addEventListener("change", () => live.setSort(sortSelect.value as model.Sort), { signal });
 
       // 名前の変更が始まったら、入力欄に今の名前を入れて選択する
-      let editing: string | null = null;
-      current.subscribe(st => {
-        if (st.editing === editing) return;
-        editing = st.editing;
+      watch(current, st => st.editing, editing => {
         if (!editing) return;
         const input = lines.ref(editing, rename);
         if (!input) return;
-        input.value = st.notes.find(note => note.id === editing)?.title ?? "";
+        input.value = current.get().notes.find(note => note.id === editing)?.title ?? "";
         input.focus();
         input.select();
       }, { signal });

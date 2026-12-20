@@ -1,5 +1,5 @@
 // 対応ブラウザの下限を、入口(createRoot)で調べる(W20)。
-// 下限は README.md と RULES.md に書いた版:Chrome / Edge 120、Firefox 146、Safari 17.4(決めた根拠は notes/design.md)。
+// 下限は RULES.md に書いた版:Chrome / Edge 120、Firefox 146、Safari 17.4(決めた根拠は notes/design.md)。
 // 版は読まず、必須の機能が使えるかを調べる(古いブラウザは、黙って効かない CSS や未定義の関数で壊れるより、ここで分かる例外にする)。
 // @layer(Chrome 99、Firefox 97、Safari 15.4)と @property(Chrome 85、Firefox 128、Safari 16.4)は @scope より古いので、@scope が使えれば使える
 // (調べない。テスト用の DOM 実装 happy-dom も、この 2 つは構築可能なシートに残さない)。

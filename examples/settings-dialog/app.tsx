@@ -14,7 +14,7 @@ export const App = (): StanzaDefinition => {
           <p>選んだタブのパネルだけを表示します。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
-          <Settings mode={appearance.bind.mode} fontSize={appearance.bind.fontSize} setMode={appearance.actions.setMode} setFontSize={appearance.actions.setFontSize} />
+          <Settings mode={appearance.bind.mode} fontSize={appearance.bind.fontSize} />
           <article class="preview">
             <h2>本文</h2>
             <p>設定の「見た目」で変えた配色と文字の大きさが、この本文にも反映されます。</p>

@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived } from "poetic";
+import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.tsx";
 import * as model from "./settings.model.ts";
 
@@ -6,10 +6,7 @@ import * as model from "./settings.model.ts";
  * 開いているタブのパネルだけを置き、再表示するときに使う状態は設定側が持つ。
  * 配色と文字の大きさはページから受け取る。
  */
-export const Settings = (props: Props<model.Appearance & {
-  setMode: (mode: model.Mode) => void;
-  setFontSize: (size: number) => void;
-}>): StanzaDefinition => {
+export const Settings = (props: Props<model.Appearance>): StanzaDefinition => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const dialog = defineRef("dialog");
@@ -25,7 +22,7 @@ export const Settings = (props: Props<model.Appearance & {
             <button type="button" role="tab" aria-selected={view.bind.isShortcuts} onclick={actions.showShortcuts}>ショートカット</button>
           </nav>
           <GeneralPanel present={view.bind.generalOpen} visits={state.bind.generalVisits} visit={actions.visitGeneral} />
-          <AppearancePanel present={view.bind.appearanceOpen} mode={props.bind.mode} fontSize={props.bind.fontSize} setMode={props.setMode} setFontSize={props.setFontSize} />
+          <AppearancePanel present={view.bind.appearanceOpen} mode={props.bind.mode} fontSize={props.bind.fontSize} />
           <FontPreview present={view.bind.appearanceOpen} />
           <ShortcutsPanel present={view.bind.shortcutsOpen} shortcuts={state.bind.shortcuts} setCombo={actions.setCombo} />
           <footer><button type="button" onclick={actions.close}>閉じる</button></footer>
@@ -44,9 +41,9 @@ export const Settings = (props: Props<model.Appearance & {
       const current = use(state);
       const live = use(actions);
       // 開閉はブラウザの <dialog> に任せ、状態と揃える。Esc で閉じたときも状態に戻す
-      current.subscribe(st => {
-        if (st.open && !box.open) box.showModal();
-        if (!st.open && box.open) box.close();
+      watch(current, st => st.open, open => {
+        if (open && !box.open) box.showModal();
+        if (!open && box.open) box.close();
       }, { signal });
       box.addEventListener("close", () => live.close(), { signal });
     },

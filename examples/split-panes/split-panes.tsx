@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial, defineName } from "poetic";
+import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial, defineName, watch } from "poetic";
 import * as model from "./panes.model.ts";
 
 /**
@@ -109,11 +109,8 @@ export const SplitPanes = (): StanzaDefinition => {
       const current = use(state);
       const lines = use(dividers);
       const paneRows = use(panes);
-      let active = current.get().active;
       // 描き直した後で、操作対象になったペインの入力欄にフォーカスを移す
-      current.subscribe(st => {
-        if (st.active === active) return;
-        active = st.active;
+      watch(current, st => st.active, active => {
         paneRows.ref(String(active), field)?.focus();
       }, { signal });
 
