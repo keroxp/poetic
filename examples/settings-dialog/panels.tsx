@@ -45,10 +45,10 @@ export const AppearancePanel = (props: Props<model.Appearance>): StanzaDefinitio
         <h2>見た目</h2>
         <fieldset>
           <legend>配色</legend>
-          <label><input type="radio" name="mode" value="light" checked={props.bind.mode.is("light")} onChange={pickLight} /> 明るい</label>
-          <label><input type="radio" name="mode" value="dark" checked={props.bind.mode.is("dark")} onChange={pickDark} /> 暗い</label>
+          <label><input type="radio" name="mode" value="light" checked={props.bind.mode.is("light")} onchange={pickLight} /> 明るい</label>
+          <label><input type="radio" name="mode" value="dark" checked={props.bind.mode.is("dark")} onchange={pickDark} /> 暗い</label>
         </fieldset>
-        <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={size} value={props.bind.fontSize} onInput={resize} /></label>
+        <label>文字の大きさ <input type="range" min="12" max="24" step="1" ref={size} value={props.bind.fontSize} oninput={resize} /></label>
       </section>
     ),
     style: css`
@@ -69,7 +69,7 @@ export const FontPreview = (): StanzaDefinition => {
     view: html(
       <section class="font-preview" aria-label="プレビュー">
         <p class="sample">{state.bind.sample.map(i => model.SAMPLES[i]!)}</p>
-        <p class="meta"><span>{state.bind.sample.map(i => `${i + 1} / ${model.SAMPLES.length}`)}</span> <button type="button" onClick={actions.next}>別の文にする</button></p>
+        <p class="meta"><span>{state.bind.sample.map(i => `${i + 1} / ${model.SAMPLES.length}`)}</span> <button type="button" onclick={actions.next}>別の文にする</button></p>
       </section>
     ),
     style: css`
@@ -100,7 +100,7 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition =>
         <span class="keys" role="group" aria-label={props.bind.combo}>
           {keys.map(key => <kbd title={key.bind.name}>{key.bind.label}</kbd>)}
         </span>
-        <button type="button" onClick={actions.start}>変更</button>
+        <button type="button" onclick={actions.start}>変更</button>
         <span class="hint">キーを押してください(Esc で取り消し)</span>
       </li>
     ),

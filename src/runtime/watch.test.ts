@@ -120,9 +120,9 @@ test("見張り:ランタイム自身の描き直し(束縛、属性、行の追
     return {
       view: html(jsx("div", { "data-active": state.bind.on, children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { id: "inc", onClick: actions.inc }),
-        jsx("button", { id: "more", onClick: actions.more }),
-        jsx("button", { id: "less", onClick: actions.less }),
+        jsx("button", { id: "inc", onclick: actions.inc }),
+        jsx("button", { id: "more", onclick: actions.more }),
+        jsx("button", { id: "less", onclick: actions.less }),
         jsx("ul", { children: rows.map(() => jsx("li", { children: "行" })) }),
       ] })),
     };
@@ -316,7 +316,7 @@ test("見張り:描き直しの中で動く子の connect の書き込みは数�
     const [state, actions] = defineState({ open: false, n: 0 }, { go: st => ({ open: true, n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { onClick: actions.go, children: state.bind.n }),
+        jsx("button", { onclick: actions.go, children: state.bind.n }),
         jsx(Child, { present: state.bind.open }),
       ] })),
     };
@@ -339,7 +339,7 @@ test("見張り:subscribe のリスナーの中の書き込みも数える", asy
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const p = defineRef("p");
     return {
-      view: html(jsx("div", { children: [jsx("button", { onClick: actions.inc }), jsx("p", { ref: p, children: state.bind.n })] })),
+      view: html(jsx("div", { children: [jsx("button", { onclick: actions.inc }), jsx("p", { ref: p, children: state.bind.n })] })),
       connect: ({ use, unsafeElement, signal }) => {
         use(state).subscribe(() => { unsafeElement(use(p)).setAttribute("data-sub", "1"); }, { signal });
       },

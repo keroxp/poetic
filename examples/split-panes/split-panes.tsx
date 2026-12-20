@@ -28,9 +28,9 @@ export const SplitPanes = (): StanzaDefinition => {
     view: html(
       <div class="split-panes">
         <div class="toolbar">
-          <button type="button" onClick={actions.splitRow}>右に分割</button>
-          <button type="button" onClick={actions.splitColumn}>下に分割</button>
-          <button type="button" onClick={actions.close}>操作対象を閉じる</button>
+          <button type="button" onclick={actions.splitRow}>右に分割</button>
+          <button type="button" onclick={actions.splitColumn}>下に分割</button>
+          <button type="button" onclick={actions.close}>操作対象を閉じる</button>
           <output>ペイン要素を作った回数: <span>{stats.bind.created}</span> / 既存のペインを外して付け直した回数: <span>{stats.bind.detached}</span></output>
         </div>
         <div class="area" ref={area}>
@@ -40,8 +40,8 @@ export const SplitPanes = (): StanzaDefinition => {
                 class="pane"
                 style={place(pane)}
                 data-active={pane.bind.active}
-                onFocusIn={actions.setActive.with(pane.bind.id)}
-                onPointerDown={actions.setActive.with(pane.bind.id)}
+                onfocusin={actions.setActive.with(pane.bind.id)}
+                onpointerdown={actions.setActive.with(pane.bind.id)}
               >
                 <div class="pane-header"><span>{pane.bind.label}</span></div>
                 <textarea ref={field} aria-label={pane.bind.label}>{text}</textarea>
@@ -59,7 +59,7 @@ export const SplitPanes = (): StanzaDefinition => {
                 data-direction={divider.bind.direction}
                 data-dragging={divider.bind.dragging}
                 style={place(divider)}
-                onDblClick={actions.resetRatio.with(divider.bind.id)}
+                ondblclick={actions.resetRatio.with(divider.bind.id)}
               />
             ))}
           </div>

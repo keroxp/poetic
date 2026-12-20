@@ -15,7 +15,7 @@ test("アクションが新しい状態を返すと、テキストの束縛が�
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
-      jsx("button", { onClick: actions.inc, children: "+" }),
+      jsx("button", { onclick: actions.inc, children: "+" }),
     ] })) };
   };
   const place = host();
@@ -32,7 +32,7 @@ test("文字列・数値・真偽値の束縛が、テキストに文字列と�
       jsx("i", { children: state.bind.s }),
       jsx("b", { children: state.bind.n }),
       jsx("u", { children: state.bind.b }),
-      jsx("button", { onClick: actions.go, children: "go" }),
+      jsx("button", { onclick: actions.go, children: "go" }),
     ] })) };
   };
   const place = host();
@@ -49,9 +49,9 @@ test("null / undefined をテキストに束縛すると空になる", () => {
     });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.v }),
-      jsx("button", { id: "a", onClick: actions.none, children: "a" }),
-      jsx("button", { id: "b", onClick: actions.undef, children: "b" }),
-      jsx("button", { id: "c", onClick: actions.set, children: "c" }),
+      jsx("button", { id: "a", onclick: actions.none, children: "a" }),
+      jsx("button", { id: "b", onclick: actions.undef, children: "b" }),
+      jsx("button", { id: "c", onclick: actions.set, children: "c" }),
     ] })) };
   };
   const place = host();
@@ -68,7 +68,7 @@ test("null / undefined をテキストに束縛すると空になる", () => {
 test("属性の束縛:値が変わると属性が書き換わる", () => {
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ title: "one", tab: 1 }, { next: () => ({ title: "two", tab: 2 }) });
-    return { view: html(jsx("div", { children: jsx("button", { title: state.bind.title, tabindex: state.bind.tab, onClick: actions.next, children: "x" }) })) };
+    return { view: html(jsx("div", { children: jsx("button", { title: state.bind.title, tabindex: state.bind.tab, onclick: actions.next, children: "x" }) })) };
   };
   const place = host();
   track(mount(S, place));
@@ -85,7 +85,7 @@ test("真偽値属性:true で空の属性が付き、false で外れる", () =>
     const [state, actions] = defineState({ off: false }, { toggle: st => ({ off: !st.off }) });
     return { view: html(jsx("div", { children: [
       jsx("input", { id: "i", disabled: state.bind.off }),
-      jsx("button", { onClick: actions.toggle, children: "t" }),
+      jsx("button", { onclick: actions.toggle, children: "t" }),
     ] })) };
   };
   const place = host();
@@ -105,9 +105,9 @@ test("null / undefined を属性に束縛すると、属性が外れる", () => 
     });
     return { view: html(jsx("div", { children: [
       jsx("p", { title: state.bind.v, children: "p" }),
-      jsx("button", { id: "a", onClick: actions.none, children: "a" }),
-      jsx("button", { id: "b", onClick: actions.undef, children: "b" }),
-      jsx("button", { id: "c", onClick: actions.set, children: "c" }),
+      jsx("button", { id: "a", onclick: actions.none, children: "a" }),
+      jsx("button", { id: "b", onclick: actions.undef, children: "b" }),
+      jsx("button", { id: "c", onclick: actions.set, children: "c" }),
     ] })) };
   };
   const place = host();
@@ -127,8 +127,8 @@ test("aria-* と data-* は真偽値を \"true\" / \"false\" の文字列にし�
     const [state, actions] = defineState({ on: false as boolean | null }, { go: () => ({ on: true }), none: () => ({ on: null }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "aria-pressed": state.bind.on, "data-active": state.bind.on, children: "p" }),
-      jsx("button", { id: "go", onClick: actions.go, children: "g" }),
-      jsx("button", { id: "none", onClick: actions.none, children: "n" }),
+      jsx("button", { id: "go", onclick: actions.go, children: "g" }),
+      jsx("button", { id: "none", onclick: actions.none, children: "n" }),
     ] })) };
   };
   const place = host();
@@ -149,7 +149,7 @@ test("数値の 0 は属性に \"0\" と出る(偽値として外れない)", ()
     const [state, actions] = defineState({ n: 5 }, { zero: () => ({ n: 0 }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "data-n": state.bind.n, children: "p" }),
-      jsx("button", { onClick: actions.zero, children: "z" }),
+      jsx("button", { onclick: actions.zero, children: "z" }),
     ] })) };
   };
   const place = host();
@@ -163,8 +163,8 @@ test("href の束縛は、許可されない URL だと属性が外れる", () =
     const [state, actions] = defineState({ url: "/ok" }, { bad: () => ({ url: "javascript:alert(1)" }), good: () => ({ url: "https://example.com/" }) });
     return { view: html(jsx("div", { children: [
       jsx("a", { href: state.bind.url, children: "a" }),
-      jsx("button", { id: "bad", onClick: actions.bad, children: "b" }),
-      jsx("button", { id: "good", onClick: actions.good, children: "g" }),
+      jsx("button", { id: "bad", onclick: actions.bad, children: "b" }),
+      jsx("button", { id: "good", onclick: actions.good, children: "g" }),
     ] })) };
   };
   const place = host();
@@ -182,7 +182,7 @@ test("引数つきのアクションは .with(束縛) で値を渡せる", () =>
     const [state, actions] = defineState({ n: 1, total: 0 }, { add: (st, by: number) => ({ ...st, total: st.total + by }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.total }),
-      jsx("button", { onClick: actions.add.with(state.bind.n), children: "add" }),
+      jsx("button", { onclick: actions.add.with(state.bind.n), children: "add" }),
     ] })) };
   };
   const place = host();
@@ -197,8 +197,8 @@ test(".is(値) の束縛は、一致で true になり、真偽値属性とテ�
     const [state, actions] = defineState({ kind: "doc" as "doc" | "image" }, { toImage: () => ({ kind: "image" as const }), toDoc: () => ({ kind: "doc" as const }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { id: "isdoc", hidden: state.bind.kind.is("image"), "data-doc": state.bind.kind.is("doc"), children: "p" }),
-      jsx("button", { id: "img", onClick: actions.toImage, children: "i" }),
-      jsx("button", { id: "doc", onClick: actions.toDoc, children: "d" }),
+      jsx("button", { id: "img", onclick: actions.toImage, children: "i" }),
+      jsx("button", { id: "doc", onclick: actions.toDoc, children: "d" }),
     ] })) };
   };
   const place = host();
@@ -219,7 +219,7 @@ test(".not() の束縛は真偽を反転し、.not().not() は元に戻る", () 
     return { view: html(jsx("div", { children: [
       jsx("p", { id: "closed", hidden: state.bind.open.not(), children: "p" }),
       jsx("p", { id: "again", hidden: state.bind.open.not().not(), children: "q" }),
-      jsx("button", { onClick: actions.toggle, children: "t" }),
+      jsx("button", { onclick: actions.toggle, children: "t" }),
     ] })) };
   };
   const place = host();
@@ -248,8 +248,8 @@ test("入れ子のキー:state.bind.a.bind.b で入れ子の値に束縛でき�
     return { view: html(jsx("div", { children: [
       jsx("h1", { children: state.bind.doc.bind.title }),
       jsx("output", { children: state.bind.doc.bind.meta.bind.pages }),
-      jsx("button", { id: "r", onClick: actions.rename, children: "r" }),
-      jsx("button", { id: "g", onClick: actions.grow, children: "g" }),
+      jsx("button", { id: "r", onclick: actions.rename, children: "r" }),
+      jsx("button", { id: "g", onclick: actions.grow, children: "g" }),
     ] })) };
   };
   const place = host();
@@ -275,7 +275,7 @@ test("カスタム要素の focus 属性を束縛してもフォーカスは移�
     const [state, actions] = defineState({ value: "off" }, { activate: () => ({ value: "on" }) });
     return { view: html(jsx("div", { children: [
       jsx("x-field", { tabindex: 0, focus: state.bind.value }),
-      jsx("button", { onClick: actions.activate, children: "on" }),
+      jsx("button", { onclick: actions.activate, children: "on" }),
     ] })) };
   };
   const { element } = track(mount(S, host()));
@@ -291,7 +291,7 @@ test("aria-* / data-* の真偽値が、実行時に true から false に戻る
     const [state, actions] = defineState({ on: true }, { off: () => ({ on: false }) });
     return { view: html(jsx("div", { children: [
       jsx("p", { "aria-expanded": state.bind.on, "data-open": state.bind.on, children: "p" }),
-      jsx("button", { onClick: actions.off, children: "x" }),
+      jsx("button", { onclick: actions.off, children: "x" }),
     ] })) };
   };
   const place = host();
@@ -311,7 +311,7 @@ test("入れ子の束縛が null / undefined になると属性を外し、0 と
     });
     return { view: html(jsx("div", { children: [
       jsx("input", { min: state.bind.doc.bind.min, title: state.bind.doc.bind.title }),
-      jsx("button", { onClick: actions.toggle }),
+      jsx("button", { onclick: actions.toggle }),
     ] })) };
   };
   const { element } = track(mount(S, host()));
@@ -338,9 +338,9 @@ test("フォーム要素の差分プロパティ同期:input value / checked は
       jsx("input", { id: "t", type: "text", value: state.bind.text }),
       jsx("input", { id: "c", type: "checkbox", checked: state.bind.on }),
       jsx("input", { id: "r", type: "range", value: state.bind.n }),
-      jsx("button", { id: "same", onClick: actions.same, children: "same" }),
-      jsx("button", { id: "change", onClick: actions.change, children: "change" }),
-      jsx("button", { id: "clear", onClick: actions.clear, children: "clear" }),
+      jsx("button", { id: "same", onclick: actions.same, children: "same" }),
+      jsx("button", { id: "change", onclick: actions.change, children: "change" }),
+      jsx("button", { id: "clear", onclick: actions.clear, children: "clear" }),
     ] })) };
   };
   const place = host();
@@ -393,8 +393,8 @@ test("checkbox の value は固定属性として同期し、file の value は�
     return { view: html(jsx("div", { children: [
       jsx("input", { id: "cb", type: "checkbox", value: state.bind.id }),
       jsx("input", { id: "f", type: "file", value: state.bind.file }),
-      jsx("button", { id: "next", onClick: actions.next }),
-      jsx("button", { id: "bad", onClick: actions.badFile }),
+      jsx("button", { id: "next", onclick: actions.next }),
+      jsx("button", { id: "bad", onclick: actions.badFile }),
     ] })) };
   };
   const place = host();
@@ -435,10 +435,10 @@ test("select の value と textarea の中身 / value は差分プロパティ�
       jsx("select", { value: state.bind.selected, children: options.map(o => jsx("option", { value: o.bind.id, children: o.bind.label })) }),
       jsx("textarea", { id: "ta1", children: state.bind.body }),
       jsx("textarea", { id: "ta2", value: state.bind.body }),
-      jsx("button", { id: "ab", onClick: actions.addAndPick }),
-      jsx("button", { id: "pl", onClick: actions.pickLater }),
-      jsx("button", { id: "al", onClick: actions.arriveLater }),
-      jsx("button", { id: "eb", onClick: actions.editBody }),
+      jsx("button", { id: "ab", onclick: actions.addAndPick }),
+      jsx("button", { id: "pl", onclick: actions.pickLater }),
+      jsx("button", { id: "al", onclick: actions.arriveLater }),
+      jsx("button", { id: "eb", onclick: actions.editBody }),
     ] })) };
   };
   const place = host();
@@ -508,9 +508,9 @@ test("Binding.map / when は属性・テキスト・present・子 props・行の
         "data-selected": row.bind.id.is(state.bind.cursor).when(""),
         "data-done": row.bind.done.when(""),
       })) }),
-      jsx("button", { id: "bump", onClick: actions.bump }),
-      jsx("button", { id: "toggle", onClick: actions.toggle }),
-      jsx("button", { id: "pick2", onClick: actions.pick2 }),
+      jsx("button", { id: "bump", onclick: actions.bump }),
+      jsx("button", { id: "toggle", onclick: actions.toggle }),
+      jsx("button", { id: "pick2", onclick: actions.pick2 }),
     ] })) };
   };
   const place = host();
@@ -567,7 +567,7 @@ test("defineEach 行内の select value は row.each の動的 option 追加に�
           children: group.each(g => g.options, o => o.id).map(o => jsx("option", { value: o.bind.id, children: o.bind.label })),
         }),
       ] })) }),
-      jsx("button", { id: "arrive", onClick: actions.arrive }),
+      jsx("button", { id: "arrive", onclick: actions.arrive }),
     ] })) };
   };
   const place = host();
@@ -586,7 +586,7 @@ test("select 配下で present により option が後から追加されても v
         jsx("option", { value: "a", children: "A" }),
         jsx("option", { present: state.bind.hasB, value: "b", children: "B" }),
       ] }),
-      jsx("button", { onClick: actions.showB }),
+      jsx("button", { onclick: actions.showB }),
     ] })) };
   };
   const place = host();
@@ -618,7 +618,7 @@ test("Binding.map / when は ActionRef.with と style カスタムプロパテ�
     return {
       view: html(jsx("div", { children: [
         jsx("span", { style: { [`--${x}`]: state.bind.on.when(1, 0) } }),
-        jsx("button", { onClick: actions.record.with(state.bind.n.map(n => n * 10)), children: "go" }),
+        jsx("button", { onclick: actions.record.with(state.bind.n.map(n => n * 10)), children: "go" }),
       ] })),
       style: css`@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }`,
     };

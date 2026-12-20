@@ -25,7 +25,7 @@ test("defineHandler は発火時にインスタンスごとの props とスト�
       calls.push(use(output).value);
     });
     return { view: html(jsx("div", { children: [
-      jsx("input", { ref: output }), jsx("button", { onClick: open, children: counter.bind.n }),
+      jsx("input", { ref: output }), jsx("button", { onclick: open, children: counter.bind.n }),
     ] })) };
   };
   const id = live("a");
@@ -50,7 +50,7 @@ test("キーの再利用、行の削除、present の付け直しと停止で配
       calls.push(use(props).name);
       signals.push(signal);
     });
-    return { view: html(jsx("li", { children: jsx("button", { present: props.bind.shown, onClick: hit }) })) };
+    return { view: html(jsx("li", { children: jsx("button", { present: props.bind.shown, onclick: hit }) })) };
   };
   type Item = { id: string; name: string; shown: boolean };
   const store = createStore({ initial: { items: [] as Item[] }, actions: { set: (_, items: Item[]) => ({ items }) } });
@@ -93,7 +93,7 @@ test("IME とキーに応じて既定動作と伝播を同期的に止め、.on 
         calls.push("enter");
       }
     });
-    return { view: html(jsx("div", { onKeyDown: outer, children: jsx("input", { onKeyDown: key.on({ bubble: true }) }) })) };
+    return { view: html(jsx("div", { onkeydown: outer, children: jsx("input", { onkeydown: key.on({ bubble: true }) }) })) };
   };
   const parent = host();
   const place = document.createElement("div");
@@ -110,7 +110,7 @@ test("ハンドラの例外と Promise の拒否を event の例外として知�
   const App = (): StanzaDefinition => {
     const sync = defineHandler(() => { throw new Error("sync"); });
     const asyncHit = defineHandler(async () => { throw new Error("async"); });
-    return { view: html(jsx("button", { onClick: sync, onContextMenu: asyncHit.on({ prevent: true }) })) };
+    return { view: html(jsx("button", { onclick: sync, oncontextmenu: asyncHit.on({ prevent: true }) })) };
   };
   const { element } = track(mount(App, host()));
   click(element);
@@ -121,13 +121,13 @@ test("ハンドラの例外と Promise の拒否を event の例外として知�
 
 test("定義外、関数以外、別のスタンザのハンドラを拒む", () => {
   assert.throws(() => defineHandler(() => {}), /defineHandler/);
-  assert.throws(() => checkView(() => ({ view: html(jsx("button", { onClick: defineHandler(null as never) })) })), /関数/);
+  assert.throws(() => checkView(() => ({ view: html(jsx("button", { onclick: defineHandler(null as never) })) })), /関数/);
   let foreign!: HandlerRef<Event>;
   checkView(() => {
     foreign = defineHandler(() => {});
     return { view: html(jsx("button", {})) };
   });
-  assert.throws(() => checkView(() => ({ view: html(jsx("button", { onClick: foreign })) })), /別のスタンザ/);
+  assert.throws(() => checkView(() => ({ view: html(jsx("button", { onclick: foreign })) })), /別のスタンザ/);
 });
 
 test("島に mount したハンドラの preventDefault は、bubble で要求した外への配達を妨げない", () => {
@@ -137,13 +137,13 @@ test("島に mount したハンドラの preventDefault は、bubble で要求�
       calls.push("inner");
       event.preventDefault();
     });
-    return { view: html(jsx("button", { onDragOver: drag.on({ bubble: true }) })) };
+    return { view: html(jsx("button", { ondragover: drag.on({ bubble: true }) })) };
   };
   const Outer = (): StanzaDefinition => {
     const island = defineRef(Island);
     const drag = defineHandler<DragEvent>((_, event) => calls.push(event.defaultPrevented ? "prevented" : "outer"));
     return {
-      view: html(jsx("div", { onDragOver: drag, children: jsx(Island, { ref: island }) })),
+      view: html(jsx("div", { ondragover: drag, children: jsx(Island, { ref: island }) })),
       connect: ({ use, unsafeElement }) => {
         const target = document.createElement("div");
         unsafeElement(use(island)).append(target);
@@ -160,7 +160,7 @@ test("ルートを作り直しても Promise の拒否はイベントを受け�
   const calls: string[] = [];
   const App = (): StanzaDefinition => {
     const hit = defineHandler(async () => { throw new Error("late"); });
-    return { view: html(jsx("button", { onClick: hit })) };
+    return { view: html(jsx("button", { onclick: hit })) };
   };
   const first = track(createRoot({ onError: (error, info) => calls.push(`first ${info.phase} ${error}`) }));
   click(first.mount(App, host()).element);
@@ -173,7 +173,7 @@ test("ルートを作り直しても Promise の拒否はイベントを受け�
 test("委譲先の別のリスナーが伝播を止めても同じ根の操作は bubble で外側に届く", () => {
   const calls: string[] = [];
   const App = (props: Props<{ inner(): void; outer(): void }>): StanzaDefinition => ({
-    view: html(jsx("div", { onClick: props.outer, children: jsx("button", { onClick: props.inner.on({ bubble: true }) }) })),
+    view: html(jsx("div", { onclick: props.outer, children: jsx("button", { onclick: props.inner.on({ bubble: true }) }) })),
   });
   const place = host();
   place.addEventListener("click", e => e.stopPropagation());

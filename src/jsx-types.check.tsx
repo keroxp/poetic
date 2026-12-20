@@ -1,6 +1,6 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { createContext, createRoot, createStore, defineContext, html, css, watch, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
+import { Island, defineRef, createContext, createRoot, createStore, defineContext, html, css, watch, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
 
 export const Checked = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
@@ -11,13 +11,13 @@ export const Checked = (): StanzaDefinition => {
         <a href="/x" target="_blank" rel="noopener">リンク</a>
         <label for="x">名前</label>
         <input type="text" name="q" readonly required maxlength={10} placeholder="検索" value="初めの値" />
-        <button type="button" disabled={state.bind.on} onClick={actions.go} onDblClick={actions.go} onKeyDown={actions.go}>押す</button>
-        <form action="/s" method="post" novalidate onSubmit={actions.go}>
+        <button type="button" disabled={state.bind.on} onclick={actions.go} ondblclick={actions.go} onkeydown={actions.go}>押す</button>
+        <form action="/s" method="post" novalidate onsubmit={actions.go}>
           <select name="s" multiple><option value="1" selected>1</option></select>
           <textarea rows={3} cols={20} wrap="soft" />
         </form>
         <td colspan={2} />
-        <svg viewBox="0 0 10 10"><path d="M0 0" stroke-width="1" onClick={actions.go} /></svg>
+        <svg viewBox="0 0 10 10"><path d="M0 0" stroke-width="1" onclick={actions.go} /></svg>
         <x-custom anything="ok" />
 
         {/* @ts-expect-error 書き間違い(class) */}
@@ -36,12 +36,18 @@ export const Checked = (): StanzaDefinition => {
         <label htmlFor="x" />
         {/* @ts-expect-error イベント名の書き間違い */}
         <button onClik={actions.go} />
-        {/* @ts-expect-error React のイベント名(onDblClick と書く) */}
+        {/* @ts-expect-error React のイベント名(ondblclick と書く) */}
         <button onDoubleClick={actions.go} />
-        {/* @ts-expect-error 1 つのイベントに書き方は 1 つ(onKeyDown と書く) */}
+        {/* @ts-expect-error 1 つのイベントに書き方は 1 つ(onkeydown と書く) */}
         <input onKeydown={actions.go} />
-        {/* @ts-expect-error 小文字の on* は書けない */}
+        {/* @ts-expect-error 文字列は書けない(onclick="…" は文字列を実行する属性になる) */}
         <button onclick="alert(1)" />
+        {/* @ts-expect-error React のイベント名(onclick と書く) */}
+        <button onClick={actions.go} />
+        {/* @ts-expect-error SVG でも React のイベント名は書けない */}
+        <svg onClick={actions.go} />
+        {/* @ts-expect-error SVG でも文字列は書けない */}
+        <svg onclick="alert(1)" />
         {/* @ts-expect-error style は書けない */}
         <p style="color: red" />
         {/* @ts-expect-error key は書けない */}
@@ -85,12 +91,12 @@ export const Commands = (): StanzaDefinition => {
   return {
     view: html(
       <div>
-        <button onClick={ping.send}>ping</button>
-        <button onClick={move.send.with(state.bind.n)}>move</button>
+        <button onclick={ping.send}>ping</button>
+        <button onclick={move.send.with(state.bind.n)}>move</button>
         {/* @ts-expect-error 引数のある命令に .with がない */}
-        <button onClick={move.send}>move</button>
+        <button onclick={move.send}>move</button>
         {/* @ts-expect-error 型の合わない束縛(number の命令に string) */}
-        <button onClick={move.send.with(state.bind.label)}>move</button>
+        <button onclick={move.send.with(state.bind.label)}>move</button>
       </div>
     ),
   };
@@ -116,13 +122,13 @@ export const Handled = (): StanzaDefinition => {
   return {
     view: html(
       <div>
-        <form onSubmit={submit}></form>
-        <li onClick={pick.with(state.bind.id)}></li>
-        <li onClick={actions.pick.with(state.bind.id).on({ prevent: true, bubble: true })}></li>
+        <form onsubmit={submit}></form>
+        <li onclick={pick.with(state.bind.id)}></li>
+        <li onclick={actions.pick.with(state.bind.id).on({ prevent: true, bubble: true })}></li>
         {/* @ts-expect-error 知らない欄(stop はない) */}
-        <form onSubmit={actions.save.on({ stop: true })}></form>
+        <form onsubmit={actions.save.on({ stop: true })}></form>
         {/* @ts-expect-error 引数のある操作は .on の後も .with が要る */}
-        <li onClick={pick}></li>
+        <li onclick={pick}></li>
       </div>
     ),
   };
@@ -218,10 +224,10 @@ export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ra
   return {
     view: html(
       <div data-active={emptyCheck} data-on={trueCheck} aria-label={label} data-ratio={ratioText}>
-        <button type="button" onClick={ctx.open.with(props.bind.id)}>open</button>
-        <button type="button" onClick={ctx.reset}>reset</button>
-        {/* @ts-expect-error 引数の要る context 関数は .with なしで onClick に書けない */}
-        <button type="button" onClick={ctx.open}>bad</button>
+        <button type="button" onclick={ctx.open.with(props.bind.id)}>open</button>
+        <button type="button" onclick={ctx.reset}>reset</button>
+        {/* @ts-expect-error 引数の要る context 関数は .with なしで onclick に書けない */}
+        <button type="button" onclick={ctx.open}>bad</button>
       </div>
     ),
     connect: ({ use, signal }) => {
@@ -258,20 +264,39 @@ export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): Stanz
   const anyEvent = defineHandler((_, event) => event.preventDefault());
   return {
     view: html(
-      <div onDragOver={anyEvent} onDrop={drag} onKeyDown={key}>
-        <button onClick={open} onContextMenu={open.on({ prevent: true })} />
-        <svg onClick={open} />
-        <input onInput={input} />
+      <div ondragover={anyEvent} ondrop={drag} onkeydown={key}>
+        <button onclick={open} oncontextmenu={open.on({ prevent: true })} />
+        <svg onclick={open} />
+        <input oninput={input} />
         {/* @ts-expect-error KeyboardEvent は click を受けられない */}
-        <button onClick={key} />
+        <button onclick={key} />
         {/* @ts-expect-error .on を付けてもイベントの型は変わらない */}
-        <button onKeyDown={open.on({ bubble: true })} />
+        <button onkeydown={open.on({ bubble: true })} />
         {/* @ts-expect-error SVG でもイベントの種類を照合する */}
-        <svg onClick={drag} />
+        <svg onclick={drag} />
         {/* @ts-expect-error ハンドラは通常の属性に書けない */}
         <p title={open} />
         {/* @ts-expect-error 無名関数を直接 JSX に置かない */}
-        <button onClick={() => {}} />
+        <button onclick={() => {}} />
+      </div>
+    ),
+  };
+};
+
+// Island:イベント属性(on で始まる名前)は、文字列でも操作でも書けない
+export const IslandEvents = (): StanzaDefinition => {
+  const [, actions] = defineState({}, { go: st => st });
+  const body = defineRef(Island);
+  return {
+    view: html(
+      <div>
+        <Island ref={body} class="ok" />
+        {/* @ts-expect-error Island に onclick="…" は書けない(文字列がそのまま実行される) */}
+        <Island ref={body} onclick="alert(1)" />
+        {/* @ts-expect-error Island に操作も書けない */}
+        <Island ref={body} onclick={actions.go} />
+        {/* @ts-expect-error React の名前も同じ */}
+        <Island ref={body} onClick={actions.go} />
       </div>
     ),
   };

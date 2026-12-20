@@ -18,7 +18,7 @@ test("defineDerived の値を束縛でき、状態が変わると再計算され
     return { view: html(jsx("div", { children: [
       jsx("output", { children: view.bind.full }),
       jsx("p", { "data-long": view.bind.long, hidden: view.bind.long.not(), children: "p" }),
-      jsx("button", { onClick: actions.setFirst.with(state.bind.next), children: "go" }),
+      jsx("button", { onclick: actions.setFirst.with(state.bind.next), children: "go" }),
     ] })) };
   };
   const place = host();
@@ -40,8 +40,8 @@ test("defineDerived の値は .with(束縛) の引数にも使える", () => {
     const view = defineDerived(state, st => ({ label: `n=${st.n}` }));
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.log }),
-      jsx("button", { id: "say", onClick: actions.say.with(view.bind.label), children: "s" }),
-      jsx("button", { id: "bump", onClick: actions.bump, children: "b" }),
+      jsx("button", { id: "say", onclick: actions.say.with(view.bind.label), children: "s" }),
+      jsx("button", { id: "bump", onclick: actions.bump, children: "b" }),
     ] })) };
   };
   const place = host();
@@ -59,9 +59,9 @@ test("use(defineDerived) は get で今の値を返し、浅く比べて変わ�
     const view = defineDerived(state, st => ({ big: st.n >= 10 }));
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { id: "a", onClick: actions.set.with({ n: 5 }), children: "a" }),
-        jsx("button", { id: "b", onClick: actions.set.with({ n: 20 }), children: "b" }),
-        jsx("button", { id: "c", onClick: actions.set.with({ n: 30 }), children: "c" }),
+        jsx("button", { id: "a", onclick: actions.set.with({ n: 5 }), children: "a" }),
+        jsx("button", { id: "b", onclick: actions.set.with({ n: 20 }), children: "b" }),
+        jsx("button", { id: "c", onclick: actions.set.with({ n: 30 }), children: "c" }),
         jsx("output", { children: view.bind.big }),
       ] })),
       connect: ({ use, signal }) => {
@@ -89,8 +89,8 @@ test("use(defineDerived).subscribe は signal の中断で解除される", () =
     const view = defineDerived(state, st => ({ big: st.n >= 10 }));
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { id: "b", onClick: actions.set.with({ n: 20 }), children: "b" }),
-        jsx("button", { id: "s", onClick: actions.set.with({ n: 1 }), children: "s" }),
+        jsx("button", { id: "b", onclick: actions.set.with({ n: 20 }), children: "b" }),
+        jsx("button", { id: "s", onclick: actions.set.with({ n: 1 }), children: "s" }),
       ] })),
       connect: ({ use }) => { use(view).subscribe(v => seen.push(v.big ? 1 : 0), { signal: ac.signal }); },
     };

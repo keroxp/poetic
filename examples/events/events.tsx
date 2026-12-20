@@ -47,7 +47,7 @@ export const Events = (): StanzaDefinition => {
       <div class="events">
         <section>
           <h2>prevent:フォームの送信とリンクの遷移を止める</h2>
-          <form onSubmit={submit}>
+          <form onsubmit={submit}>
             <input type="text" ref={field} placeholder="メモを書いて Enter" aria-label="メモ" />
             <button type="submit">追加</button>
           </form>
@@ -55,19 +55,19 @@ export const Events = (): StanzaDefinition => {
           <ul>
             {memos.map(memo => <li>{memo.bind.text}</li>)}
           </ul>
-          <p><a href="#blocked" onClick={actions.block.on({ prevent: true })}>遷移しないリンク</a> <span class="count">{view.bind.blocked}</span></p>
+          <p><a href="#blocked" onclick={actions.block.on({ prevent: true })}>遷移しないリンク</a> <span class="count">{view.bind.blocked}</span></p>
         </section>
         <section>
           <h2>bubble:入れ子の同じ宣言に配る</h2>
           <div class="pair">
-            <div class="box" onClick={actions.plainOuter}>
+            <div class="box" onclick={actions.plainOuter}>
               <strong>既定</strong>
-              <button type="button" onClick={actions.plainInner}>内側</button>
+              <button type="button" onclick={actions.plainInner}>内側</button>
               <span class="count">{view.bind.plain}</span>
             </div>
-            <div class="box" onClick={actions.bubblingOuter}>
+            <div class="box" onclick={actions.bubblingOuter}>
               <strong>bubble: true</strong>
-              <button type="button" onClick={actions.bubblingInner.on({ bubble: true })}>内側</button>
+              <button type="button" onclick={actions.bubblingInner.on({ bubble: true })}>内側</button>
               <span class="count">{view.bind.bubbling}</span>
             </div>
           </div>

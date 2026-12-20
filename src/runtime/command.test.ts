@@ -32,7 +32,7 @@ test("マークアップの send で送ると、受けているスタンザの�
   let active = "a";
   const Bar = (): StanzaDefinition => {
     const b = defineCommand(bold);
-    return { view: html(jsx("button", { onClick: b.send, children: "B" })) };
+    return { view: html(jsx("button", { onclick: b.send, children: "B" })) };
   };
   const bar = track(mount(Bar, host()));
   track(mount(receiver(log, "a", () => active === "a"), host()));
@@ -49,7 +49,7 @@ test("引数は .with で渡す(束縛から、イベントのときの値を引
     const [st] = defineState({ items: [{ id: "x", line: 3 }, { id: "y", line: 7 }] }, {});
     const rows = defineEach(st, s => s.items, i => i.id);
     const j = defineCommand(jump);
-    return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { onClick: j.send.with({ line: row.bind.line }), children: row.bind.id })) })) };
+    return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { onclick: j.send.with({ line: row.bind.line }), children: row.bind.id })) })) };
   };
   const outline = track(mount(Outline, host()));
   track(mount(receiver(log, "e", () => true), host()));
@@ -76,7 +76,7 @@ test("connect の use(command).send でも送れる。受け手がなければ�
 test("send は props で子に渡せる", () => {
   const log: string[] = [];
   const Button = (props: Props<{ go: () => void }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.go })) };
+    return { view: html(jsx("button", { onclick: props.go })) };
   };
   const Bar = (): StanzaDefinition => {
     const b = defineCommand(bold);

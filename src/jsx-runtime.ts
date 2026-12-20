@@ -122,9 +122,9 @@ type PoeticProps<T extends string> = {
   children?: string extends T ? JSX.Element | InitialMarker : T extends "textarea" ? TextareaChildren : JSX.Element;
 };
 
-/** onX は引数なしの操作か、対応する DOM イベントを受け取れるハンドラ。 */
+/** onclick のような on + DOM のイベント名は、引数なしの操作か、対応する DOM イベントを受け取れるハンドラ。文字列は書けない。 */
 type EventProps = {
-  [K in keyof typeof EVENTS as `on${K}`]?: ActionRef<[]> | HandlerRef<HTMLElementEventMap[(typeof EVENTS)[K]]>
+  [K in (typeof EVENTS)[number] as `on${K}`]?: ActionRef<[]> | HandlerRef<HTMLElementEventMap[K]>
 };
 
 /** HTML 要素 T に書ける属性の名前(dom-names.ts の許可の一覧) */
@@ -138,12 +138,12 @@ type HtmlAttributes<T extends string> = {
   [K in AttrName<T>]?: T extends keyof typeof INITIAL_ATTRS ? K extends (typeof INITIAL_ATTRS)[T][number] ? InitialValue<T, K> : AttrValue : AttrValue;
 } & FormValueProp<T> & EventProps & PoeticProps<T>;
 
-/** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる) */
+/** SVG、MathML、カスタム要素の属性。要素ごとの一覧がないので名前は照合しない(イベント名は実行時に EVENTS で確かめる。onclik のような書き間違いは型では止められず、実行時の例外になる) */
 type OtherAttributes = {
   [name: string]: AttrValue | StyleVars | InitialMarker | EventProps[keyof EventProps] | RefMarker | JSX.Element;
 } & EventProps & {
-  /** onclick="…" のような小文字のイベント属性は書けない。onClick={actions.x} と書く */
-  [event: `on${Lowercase<string>}`]: never;
+  /** onclick のような React の書き方(on の後ろが大文字)は書けない。onclick と書く(onCLICK など混在も実行時に例外) */
+  [event: `on${Capitalize<string>}`]: never;
 } & {
   /** React の名前は書けない。class と書く */
   className?: never;

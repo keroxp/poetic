@@ -16,7 +16,7 @@ export const Counter = (): StanzaDefinition => {
   return {
     view: html(
       <div class="counter">
-        <button type="button" onClick={actions.increment}>+1</button>
+        <button type="button" onclick={actions.increment}>+1</button>
         <output>{state.bind.count}</output>
       </div>
     ),

@@ -15,7 +15,7 @@ test("開発時の見張り:状態の束縛を書き換えても、ランタイ�
     const [state, actions] = defineState({ n: 0, t: "a" }, { inc: st => ({ n: st.n + 1, t: "b" }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { title: state.bind.t, children: state.bind.n }),
-      jsx("button", { onClick: actions.inc, children: "+" }),
+      jsx("button", { onclick: actions.inc, children: "+" }),
     ] })) };
   };
   const place = host();
@@ -35,7 +35,7 @@ test("開発時の見張り(対):connect から DOM を直接書くと違反と�
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const out = defineRef("output");
     return {
-      view: html(jsx("div", { children: [jsx("output", { ref: out, children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
+      view: html(jsx("div", { children: [jsx("output", { ref: out, children: state.bind.n }), jsx("button", { onclick: actions.inc, children: "+" })] })),
       connect: ({ use, unsafeElement }) => { unsafeElement(use(out)).setAttribute("data-x", "1"); },
     };
   };

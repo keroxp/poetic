@@ -14,7 +14,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 
 const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-  return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
+  return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
 test("親スタンザの connect は、置いた子(根の直下と、その要素の中)の connect の後に呼ばれる", () => {

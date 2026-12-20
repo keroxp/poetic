@@ -13,7 +13,7 @@ const Counter = (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [
     jsx("output", { children: state.bind.n }),
-    jsx("button", { onClick: actions.inc, children: "+1" }),
+    jsx("button", { onclick: actions.inc, children: "+1" }),
   ] })) };
 };
 
@@ -137,10 +137,10 @@ test("同じスタンザを違う props で置くと、それぞれの値で描�
   assert.equal(text(b, "i"), "2");
 });
 
-test("props の関数を子が呼べる(onClick に props の関数を書ける)", () => {
+test("props の関数を子が呼べる(onclick に props の関数を書ける)", () => {
   const calls: unknown[][] = [];
   const Button = (props: Props<{ go: (n: number) => void }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.go, children: "go" })) };
+    return { view: html(jsx("button", { onclick: props.go, children: "go" })) };
   };
   const place = host();
   track(mount(Button, place, { props: { go: (...args) => { calls.push(args); } } }));
@@ -152,7 +152,7 @@ test("props の関数を子が呼べる(onClick に props の関数を書ける)
 test("props の関数は、置き場所ごとに別の関数が呼ばれる", () => {
   const seen: string[] = [];
   const Button = (props: Props<{ go: () => void }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.go })) };
+    return { view: html(jsx("button", { onclick: props.go })) };
   };
   const a = host();
   const b = host();
@@ -235,7 +235,7 @@ test("LiveValue の通知で描き直しても、自分の状態は保たれる"
   const label = live("L1");
   const Both = (props: Props<{ label: string }>): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-    return { view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc })] })) };
+    return { view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc })] })) };
   };
   const place = host();
   track(mount(Both, place, { props: { label } }));
@@ -504,9 +504,9 @@ test("島の中に mount したスタンザの一覧が動く(追加・並べ替
     const rows = defineEach(state, st => st.items, item => item.id);
     return { view: html(jsx("div", { children: [
       jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.id })) }),
-      jsx("button", { class: "rev", onClick: actions.rev }),
-      jsx("button", { class: "add", onClick: actions.add }),
-      jsx("button", { class: "clear", onClick: actions.clear }),
+      jsx("button", { class: "rev", onclick: actions.rev }),
+      jsx("button", { class: "add", onclick: actions.add }),
+      jsx("button", { class: "clear", onclick: actions.clear }),
     ] })) };
   };
   const { island } = withIsland();

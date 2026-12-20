@@ -18,12 +18,12 @@ test("createRoot({ context }) は兄弟の root.mount 同士で静的な依存�
   const A = (): StanzaDefinition => {
     const actions = defineContext(actionsCtx);
     const run = defineHandler(({ use }) => use(actions).open(`${use(actions).prefix}-a`));
-    return { view: html(jsx("button", { id: "a", onClick: run, children: "a" })) };
+    return { view: html(jsx("button", { id: "a", onclick: run, children: "a" })) };
   };
   const B = (): StanzaDefinition => {
     const actions = defineContext(actionsCtx);
     const run = defineHandler(({ use }) => use(actions).open(`${use(actions).prefix}-b`));
-    return { view: html(jsx("button", { id: "b", onClick: run, children: "b" })) };
+    return { view: html(jsx("button", { id: "b", onclick: run, children: "b" })) };
   };
   const root = track(createRoot({
     context: [actionsCtx.provide({ prefix: "root", open: id => log.push(id) })],
@@ -48,7 +48,7 @@ test("defineContext は深い子孫(present / defineEach / 入れ子スタンザ
   const NoteRow = (props: Props<{ id: string }>): StanzaDefinition => {
     const lib = defineContext(libraryCtx);
     return {
-      view: html(jsx("button", { class: "note", onClick: lib.open.with(props.bind.id), children: props.bind.id })),
+      view: html(jsx("button", { class: "note", onclick: lib.open.with(props.bind.id), children: props.bind.id })),
     };
   };
   const Group = (props: Props<{ items: readonly { id: string }[] }>): StanzaDefinition => {
@@ -65,8 +65,8 @@ test("defineContext は深い子孫(present / defineEach / 入れ子スタンザ
     );
     return {
       view: html(jsx("section", { children: [
-        jsx("button", { class: "new", onClick: lib.newNote, children: "+" }),
-        jsx("button", { class: "toggle", onClick: actions.toggle, children: "t" }),
+        jsx("button", { class: "new", onclick: lib.newNote, children: "+" }),
+        jsx("button", { class: "toggle", onclick: actions.toggle, children: "t" }),
         jsx(Group, { present: state.bind.shown, items: state.bind.items }),
       ] })),
     };
@@ -92,7 +92,7 @@ test("mount({ context }) はルートの提供値をそのマウントと子孫�
   const labelCtx = createContext<{ report(): void }>("label");
   const Leaf = (): StanzaDefinition => {
     const ctx = defineContext(labelCtx);
-    return { view: html(jsx("button", { onClick: ctx.report, children: "go" })) };
+    return { view: html(jsx("button", { onclick: ctx.report, children: "go" })) };
   };
   const root = track(createRoot({
     context: [labelCtx.provide({ report: () => seen.push("root") })],
@@ -111,14 +111,14 @@ test("context の関数を props で子に渡し、defineTask の done にも渡
   const apiCtx = createContext<{ save(value: string): void; done(value: string): void }>("api");
   const Child = (props: Props<{ onSave(value: string): void }>): StanzaDefinition => {
     const [state] = defineState({ v: "hello" }, {});
-    return { view: html(jsx("button", { id: "child", onClick: props.onSave.with(state.bind.v), children: "save" })) };
+    return { view: html(jsx("button", { id: "child", onclick: props.onSave.with(state.bind.v), children: "save" })) };
   };
   const Parent = (): StanzaDefinition => {
     const api = defineContext(apiCtx);
     const task = defineTask(async () => "ok", { done: api.done });
     return { view: html(jsx("div", { children: [
       jsx(Child, { onSave: api.save }),
-      jsx("button", { id: "task", onClick: task.run, children: "run" }),
+      jsx("button", { id: "task", onclick: task.run, children: "run" }),
     ] })) };
   };
   const place = host();
@@ -135,7 +135,7 @@ test("context の関数を props で子に渡し、defineTask の done にも渡
   assert.deepEqual(calls, ["save:hello", "done:ok"]);
 });
 
-test("context のメソッドは onClick から呼んでも this を保つ", () => {
+test("context のメソッドは onclick から呼んでも this を保つ", () => {
   class Service {
     prefix = "svc";
     log: string[] = [];
@@ -146,7 +146,7 @@ test("context のメソッドは onClick から呼んでも this を保つ", () 
   const S = (): StanzaDefinition => {
     const svc = defineContext(svcCtx);
     const [state] = defineState({ name: "x" }, {});
-    return { view: html(jsx("button", { onClick: svc.record.with(state.bind.name), children: "go" })) };
+    return { view: html(jsx("button", { onclick: svc.record.with(state.bind.name), children: "go" })) };
   };
   const place = host();
   track(mount(S, place, { context: [svcCtx.provide(service)] }));

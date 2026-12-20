@@ -129,12 +129,12 @@ test("style 属性は、要素にも島にも書けない", () => {
 });
 
 test("イベント属性:文字列・生の関数・null、別のスタンザの操作は描画エラー", () => {
-  assert.throws(() => place(plain(jsx("button", { onClick: "alert(1)" }))), /onClick には Actions のハンドル/);
-  assert.throws(() => place(plain(jsx("button", { onClick: () => {} }))), /onClick には Actions のハンドル/);
-  assert.throws(() => place(plain(jsx("button", { onClick: null }))), /onClick には Actions のハンドル/);
+  assert.throws(() => place(plain(jsx("button", { onclick: "alert(1)" }))), /onclick には Actions のハンドル/);
+  assert.throws(() => place(plain(jsx("button", { onclick: () => {} }))), /onclick には Actions のハンドル/);
+  assert.throws(() => place(plain(jsx("button", { onclick: null }))), /onclick には Actions のハンドル/);
   let foreign: any;
   defOf((): StanzaDefinition => { [, foreign] = defineState({}, { go: s => s }); return { view: html(jsx("p", {})) }; });
-  assert.throws(() => place(plain(jsx("button", { onClick: foreign.go }))), /別のスタンザの操作です/);
+  assert.throws(() => place(plain(jsx("button", { onclick: foreign.go }))), /別のスタンザの操作です/);
 });
 
 test("操作の引数の束縛は、使える場所でだけ書ける(行の外の row、別のスタンザの状態は描画エラー)", () => {
@@ -143,7 +143,7 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
     const [state, actions] = defineState({ items: [{ id: "a" }] }, { pick: (st, _: string) => st });
     const rows = defineEach(state, st => st.items, i => i.id);
     const list = rows.map(row => { leaked = row; return jsx("li", {}); });
-    return { view: html(jsx("div", { children: [jsx("ul", { children: list }), jsx("button", { onClick: actions.pick.with(leaked.bind.id) })] })) };
+    return { view: html(jsx("div", { children: [jsx("ul", { children: list }), jsx("button", { onclick: actions.pick.with(leaked.bind.id) })] })) };
   };
   assert.throws(() => place(S), /行の束縛.*その rows\.map\(…\) の中でだけ/);
 
@@ -151,7 +151,7 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
   defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
   const T = (): StanzaDefinition => {
     const [, actions] = defineState({}, { pick: (st, _: string) => st });
-    return { view: html(jsx("button", { onClick: actions.pick.with(foreign.bind.x) })) };
+    return { view: html(jsx("button", { onclick: actions.pick.with(foreign.bind.x) })) };
   };
   assert.throws(() => place(T), /別のスタンザの状態です/);
 });
@@ -419,9 +419,14 @@ test("Island:ref が要る。束縛、イベント、object、style は書けな
   assert.throws(() => place(isl(() => ({ ref: "x" }))), /Island の ref には defineRef\(Island\)/);
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), style: "x" }))), /style 属性は書けません/);
   assert.throws(() => place(isl(({ defineRef, state }) => ({ ref: defineRef(Island), title: state.bind.v }))), /Island には束縛もイベントも書けません\(title\)/);
-  assert.throws(() => place(isl(({ defineRef, actions }) => ({ ref: defineRef(Island), onClick: actions.go }))), /Island には束縛もイベントも書けません\(onClick\)/);
+  assert.throws(() => place(isl(({ defineRef, actions }) => ({ ref: defineRef(Island), onclick: actions.go }))), /Island には束縛もイベントも書けません\(onclick\)/);
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), "data-x": {} }))), /属性 data-x に書けない値です/);
   assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), onFoo: "x" }))), /Island には束縛もイベントも書けません\(onFoo\)/);
+  // 回帰:Island に onclick="…"(文字列)がそのまま出力されていた。値や大文字小文字にかかわらず on で始まる名前は拒否する
+  for (const name of ["onclick", "onClick", "onCLICK", "onerror", "onfoo"]) {
+    assert.throws(() => place(isl(({ defineRef }) => ({ ref: defineRef(Island), [name]: "alert(1)" }))), new RegExp(`Island には束縛もイベントも書けません\\(${name}\\)`), `文字列 ${name}`);
+    assert.throws(() => place(isl(({ defineRef, actions }) => ({ ref: defineRef(Island), [name]: actions.go }))), new RegExp(`Island には束縛もイベントも書けません\\(${name}\\)`), `ActionRef ${name}`);
+  }
   let foreign: any;
   defOf((): StanzaDefinition => { foreign = defineRef(Island); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(isl(() => ({ ref: foreign }))), /別のスタンザの ref です/);
@@ -465,7 +470,7 @@ test("置き場所の属性(props):受け取らないスタンザに渡す、受
 
 test("props に別のスタンザの操作・状態を渡すと描画エラー。props の束縛は親の値で描く", () => {
   const Child = (props: PropsHandle<{ f: () => void; v: string }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.f, children: props.bind.v })) };
+    return { view: html(jsx("button", { onclick: props.f, children: props.bind.v })) };
   };
   let foreign: any, foreignActions: any;
   defOf((): StanzaDefinition => { [foreign, foreignActions] = defineState({ x: "a" }, { go: s => s }); return { view: html(jsx("p", {})) }; });
@@ -480,7 +485,7 @@ test("props に別のスタンザの操作・状態を渡すと描画エラー�
 
 test("props の引数付きの操作は、使える場所の束縛だけを渡せる", () => {
   const Child = (props: PropsHandle<{ pick: () => void }>): StanzaDefinition => {
-    return { view: html(jsx("button", { onClick: props.pick })) };
+    return { view: html(jsx("button", { onclick: props.pick })) };
   };
   let foreign: any;
   defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
@@ -1061,24 +1066,49 @@ test("差し込み口の中身に、同じスタンザを children なしで置�
 test("イベント名と束縛の属性名:イベントは小文字にして data-on に、束縛の属性名は URL エンコードして data-bind に書く", () => {
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ ok: true, v: "a" }, { go: (s: any) => s });
-    return { view: html(jsx("button", { onDblClick: actions.go, onPointerDown: actions.go, "data-a&c:d": state.bind.v })) };
+    return { view: html(jsx("button", { ondblclick: actions.go, onpointerdown: actions.go, "data-a&c:d": state.bind.v })) };
   };
   const out = place(S);
   assert.match(out, /data-on="dblclick:[^ "]+ pointerdown:[^ "]+"/);
   assert.match(out, /data-bind="data-a%26c%3Ad:[^"]+"/);
 });
 
-test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き間違い、React の名前、語の切れ目の違う書き方は例外", () => {
+test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き間違いは例外。camelCase(React の名前、大文字小文字の混在)と文字列の値は例外", () => {
   const withEvent = (name: string) => (): StanzaDefinition => {
     const [, actions] = defineState({}, { go: (s: any) => s });
     return { view: html(jsx("button", { [name]: actions.go })) };
   };
-  assert.match(place(withEvent("onKeyDown")), /data-on="keydown:/);
-  assert.match(place(withEvent("onFocusIn")), /data-on="focusin:/);
-  for (const bad of ["onClik", "onKeydown", "onDblclick", "onFoo"]) {
+  assert.match(place(withEvent("onkeydown")), /data-on="keydown:/);
+  assert.match(place(withEvent("onfocusin")), /data-on="focusin:/);
+  assert.match(place(withEvent("ondblclick")), /data-on="dblclick:/);
+  for (const bad of ["onclik", "onfoo", "ondoubleclick", "on"]) {
     assert.throws(() => place(withEvent(bad)), new RegExp(`${bad} というイベントはありません`), bad);
   }
-  assert.throws(() => place(withEvent("onDoubleClick")), /onDoubleClick は書けません。onDblClick と書きます/);
+  // camelCase は小文字の名前を案内する。HTML の属性名は大文字小文字を区別しないので、混在も同じ
+  for (const [bad, good] of [["onClick", "onclick"], ["onKeyDown", "onkeydown"], ["onCLICK", "onclick"], ["oNclick", "onclick"], ["onDoubleClick", "ondblclick"]] as const) {
+    assert.throws(() => place(withEvent(bad)), new RegExp(`${bad} は書けません。DOM の名前のまま ${good} と書きます`), bad);
+  }
+  assert.throws(() => place(withEvent("onClik")), /onClik というイベントはありません/);
+  // 文字列を実行する onclick="…" の本体:値が文字列(や関数)なら例外
+  const withValue = (value: unknown) => (): StanzaDefinition => ({ view: html(jsx("button", { onclick: value })) });
+  assert.throws(() => place(withValue("alert(1)")), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/);
+  assert.throws(() => place(withValue(() => {})), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/);
+});
+
+test("SVG、MathML、カスタム要素でも、文字列のイベント属性と camelCase は例外で、onclick= は出力されない", () => {
+  for (const tag of ["svg", "math", "x-el"]) {
+    assert.throws(() => place(plain(jsx(tag, { onclick: "alert(1)" }))), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onerror: "alert(1)" }))), /onerror には Actions のハンドルか defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onfoo: "x" }))), /onfoo というイベントはありません/, tag);
+    assert.throws(() => place(plain(jsx(tag, { ONCLICK: "alert(1)" }))), /ONCLICK は書けません。DOM の名前のまま onclick と書きます/, tag);
+    const S = (): StanzaDefinition => {
+      const [, actions] = defineState({}, { go: (s: any) => s });
+      return { view: html(jsx(tag, { onclick: actions.go })) };
+    };
+    const out = place(S);
+    assert.match(out, /data-on="click:/, tag);
+    assert.doesNotMatch(out, /\sonclick=/i, tag);
+  }
 });
 
 test("React の属性名(className、htmlFor、readOnly、tabIndex など)は例外で、HTML の名前を案内する", () => {

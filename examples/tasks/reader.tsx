@@ -54,8 +54,8 @@ export const Reader = (): StanzaDefinition => {
           {rows.map(row => (
             <li>
               <button type="button"
-                onClick={load.run.with({ id: row.bind.id, pin: false })}
-                onDblClick={load.run.with({ id: row.bind.id, pin: true })}>{row.bind.title}</button>
+                onclick={load.run.with({ id: row.bind.id, pin: false })}
+                ondblclick={load.run.with({ id: row.bind.id, pin: true })}>{row.bind.title}</button>
             </li>
           ))}
         </ul>
@@ -64,14 +64,14 @@ export const Reader = (): StanzaDefinition => {
           <p class="loading" hidden={load.bind.pending.not()}>読み込み中…</p>
           <p class="body">{view.bind.body}</p>
           <div class="bar">
-            <button type="button" class="save" onClick={save.run.with({ id: view.bind.openedId, fail: state.bind.failSave })}>保存</button>
-            <label><input type="checkbox" checked={failSave} onChange={actions.toggleFail} /> 保存を失敗させる</label>
+            <button type="button" class="save" onclick={save.run.with({ id: view.bind.openedId, fail: state.bind.failSave })}>保存</button>
+            <label><input type="checkbox" checked={failSave} onchange={actions.toggleFail} /> 保存を失敗させる</label>
             <span class="status" hidden={save.bind.pending.not()}>保存中…</span>
             <span class="saves">{view.bind.saves}</span>
           </div>
           <p class="error" hidden={save.bind.error.is(null)}>{save.bind.error}</p>
           <div class="bar">
-            <button type="button" class="send" onClick={send.run} disabled={send.bind.pending}>送信</button>
+            <button type="button" class="send" onclick={send.run} disabled={send.bind.pending}>送信</button>
             <span class="sends">{view.bind.sends}</span>
           </div>
         </section>

@@ -17,8 +17,8 @@ test("同じ参照を返すアクションは、描き直しも subscribe の通
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { id: "noop", onClick: actions.noop, children: "n" }),
-        jsx("button", { id: "inc", onClick: actions.inc, children: "i" }),
+        jsx("button", { id: "noop", onclick: actions.noop, children: "n" }),
+        jsx("button", { id: "inc", onclick: actions.inc, children: "i" }),
       ] })),
       connect: ({ use, signal }) => {
         use(state).subscribe(() => { calls++; }, { signal });
@@ -51,7 +51,7 @@ test("同じ値の新しいオブジェクトを返したら、描き直して�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.again, children: "a" }),
+        jsx("button", { onclick: actions.again, children: "a" }),
       ] })),
       connect: ({ use, signal }) => { use(state).subscribe(() => { calls++; }, { signal }); },
     };
@@ -76,7 +76,7 @@ test("connect の use(state).get() は今の値を返し、読むだけで set �
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 7 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("button", { onClick: actions.inc, children: "+" })),
+      view: html(jsx("button", { onclick: actions.inc, children: "+" })),
       connect: ({ use }) => { api = use(state); },
     };
   };
@@ -97,7 +97,7 @@ test("subscribe は登録時には呼ばれず、描き終えてから最後の�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.inc, children: "+" }),
+        jsx("button", { onclick: actions.inc, children: "+" }),
       ] })),
       connect: ({ use, signal }) => {
         use(state).subscribe(({ n }) => log.push(`${n}@${document.querySelector("output")?.textContent}`), { signal });
@@ -119,7 +119,7 @@ test("subscribe の中でアクションを呼んで状態を変えると、入�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.set.with({ n: 1 }), children: "go" }),
+        jsx("button", { onclick: actions.set.with({ n: 1 }), children: "go" }),
       ] })),
       connect: ({ use, signal }) => {
         const api = use(state);
@@ -142,7 +142,7 @@ test("subscribe は signal の中断で解除され、返り値の関数でも�
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("button", { onClick: actions.inc, children: "+" })),
+      view: html(jsx("button", { onclick: actions.inc, children: "+" })),
       connect: ({ use }) => {
         ctl = new AbortController();
         use(state).subscribe(() => log.push("signal"), { signal: ctl.signal });
@@ -219,8 +219,8 @@ test("defineState を 2 つ書いて同じ名前のアクションがあって�
     return { view: html(jsx("div", { children: [
       jsx("i", { children: a.bind.n }),
       jsx("b", { children: b.bind.n }),
-      jsx("button", { id: "a", onClick: actionsA.inc, children: "a" }),
-      jsx("button", { id: "b", onClick: actionsB.inc, children: "b" }),
+      jsx("button", { id: "a", onclick: actionsA.inc, children: "a" }),
+      jsx("button", { id: "b", onclick: actionsB.inc, children: "b" }),
     ] })) };
   };
   const place = host();
@@ -252,7 +252,7 @@ test("2 つの状態の購読は、変わった方だけ通知される", () => 
     const [a, actionsA] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [b] = defineState({ m: 0 }, { noop: st => st });
     return {
-      view: html(jsx("button", { onClick: actionsA.inc, children: "a" })),
+      view: html(jsx("button", { onclick: actionsA.inc, children: "a" })),
       connect: ({ use, signal }) => {
         use(a).subscribe(() => log.push("a"), { signal });
         use(b).subscribe(() => log.push("b"), { signal });
@@ -270,7 +270,7 @@ test("同じスタンザの別のインスタンスは、状態を共有しな�
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
-      jsx("button", { onClick: actions.inc, children: "+" }),
+      jsx("button", { onclick: actions.inc, children: "+" }),
     ] })) };
   };
   const p1 = host(), p2 = host();
@@ -290,7 +290,7 @@ test("初期値は定義の中の元オブジェクトと切り離され、イ�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.list }),
-        jsx("button", { onClick: actions.push, children: "+" }),
+        jsx("button", { onclick: actions.push, children: "+" }),
       ] })),
       connect: ({ use }) => { got = use(state).get(); },
     };
@@ -313,7 +313,7 @@ test("止めた後のアクションは DOM にも購読にも影響しない", 
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onClick: actions.inc, children: "+" })] })),
+      view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc, children: "+" })] })),
       connect: ({ use }) => {
         api = use(actions);
         use(state).subscribe(() => { calls++; });
@@ -350,7 +350,7 @@ test("input の値を state に入れる:connect で input イベントから操
 test("同じ名前のアクションを props で子に渡しても、それぞれ元の状態につながる(W23)", () => {
   const Btn = (props: Props<{ bump: () => void }>): StanzaDefinition => {
     return {
-      view: html(jsx("button", { onClick: props.bump, children: "b" })),
+      view: html(jsx("button", { onclick: props.bump, children: "b" })),
     };
   };
   const S = (): StanzaDefinition => {

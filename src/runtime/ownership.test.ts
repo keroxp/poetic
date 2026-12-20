@@ -37,7 +37,7 @@ function slotPair() {
 
 const Clicker = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
-  return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onClick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
+  return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
 // ---- ルートに置いたスタンザが、静的な DOM を自分のものとして扱わない ----
@@ -55,7 +55,7 @@ function staticBody() {
 
 const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
-  return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onClick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
+  return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onclick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 };
 
 /** 手書きの静的な要素に書いた書式が、スタンザ自身の要素の書式と同じであること(書式が変わったらここで落ちて分かる) */

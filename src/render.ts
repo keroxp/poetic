@@ -383,7 +383,7 @@ function renderIsland(node: ElementNode, owner: Def, options: { stanza?: string;
       continue;
     }
     if (name === "style") throw new Error(`${owner.id}: style 属性は書けません。見た目は css で書きます`);
-    if (value instanceof Binding || value instanceof ActionRef || /^on[A-Z]/.test(name)) {
+    if (value instanceof Binding || value instanceof ActionRef || /^on/i.test(name)) {
       throw new Error(`${owner.id}: Island には束縛もイベントも書けません(${name})。中はランタイムの外なので、connect で受け持ちます`);
     }
     if ((typeof value === "object" && value !== null) || typeof value === "function") throw new Error(`${owner.id}: 属性 ${name} に書けない値です`);
@@ -508,8 +508,12 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
     if (!/^[^\s"'<>/=\u0000-\u001f]+$/.test(name)) throw new Error(`${owner.id}: 属性の名前 ${JSON.stringify(name)} は書けません`);
     // ランタイムが目印に使う属性は、手で書かせない(委譲のリスナーや描き直しが、本物の目印として読んでしまう)
     if (RESERVED_ATTRS.has(name.toLowerCase())) throw new Error(`${owner.id}: 属性 ${name} は Poetic が内部で使うので書けません`);
-    // onclick="…" のような、文字列を実行するイベント属性は書かせない
-    if (/^on/i.test(name) && !/^on[A-Z]/.test(name)) throw new Error(`${owner.id}: イベントは ${"on" + name.slice(2, 3).toUpperCase() + name.slice(3)}={actions.x} のように書きます(${name} は書けません)`);
+    // onclick のような React の書き方(大文字小文字の混在も含む)は書かせない。DOM の名前そのままの小文字で書く
+    if (/^on/i.test(name) && name !== name.toLowerCase()) {
+      const lower = (Object.hasOwn(REACT_NAMES, name) ? REACT_NAMES[name] : undefined) ?? name.toLowerCase();
+      if (!eventName(lower.slice(2))) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名(onclick、onkeydown、ondblclick)です`);
+      throw new Error(`${owner.id}: ${name} は書けません。DOM の名前のまま ${lower} と書きます`);
+    }
     if (name === "ref") {
       if (!(value instanceof RefMarker)) throw new Error(`${owner.id}: ref には Refs のハンドルを渡します`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの ref です`);
@@ -517,12 +521,13 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       attrs.set("data-ref", value.name);
       continue;
     }
-    // React の名前は、知らない属性として黙って書かれる(className → classname 属性)。型と同じく止める
+    // React の名前は、知らない属性として黙って書かれる(className → classname 属性)。型と同じく止める(onDoubleClick など on* は上で扱う)
     if (Object.hasOwn(REACT_NAMES, name)) throw new Error(`${owner.id}: ${name} は書けません。${REACT_NAMES[name]} と書きます`);
-    if (/^on[A-Z]/.test(name)) {
+    if (name.startsWith("on")) {
       const type = eventName(name.slice(2));
-      if (!type) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名を語の切れ目で大文字にします(onClick、onKeyDown、onDblClick)`);
-      if (!(value instanceof ActionRef || value instanceof HandlerRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルか defineHandler の戻り値を渡します`);
+      if (!type) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名(onclick、onkeydown、ondblclick)です`);
+      // onclick="…" のような、文字列を実行するイベント属性は書かせない
+      if (!(value instanceof ActionRef || value instanceof HandlerRef)) throw new Error(`${owner.id}: ${name} には Actions のハンドルか defineHandler の戻り値を渡します(文字列は書けません)`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザの操作です`);
       const arg = value instanceof ActionRef ? value.arg : undefined;
       if (arg) for (const b of argBindings(arg)) valueOf(b, owner, row);

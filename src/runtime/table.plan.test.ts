@@ -63,8 +63,8 @@ test("行のスタンザの起動は 2 行目からも、初期値・present・i
         jsx("input", { type: "checkbox", checked: done }),
         jsx("span", { children: props.bind.label }),
         jsx("output", { children: state.bind.n }),
-        jsx("button", { class: "inc", onClick: actions.inc, children: "+" }),
-        jsx("button", { class: "pick", onClick: props.pick.with(props.bind.id), children: "選ぶ" }),
+        jsx("button", { class: "inc", onclick: actions.inc, children: "+" }),
+        jsx("button", { class: "pick", onclick: props.pick.with(props.bind.id), children: "選ぶ" }),
         jsx("em", { present: props.bind.done, children: "済" }),
       ] })),
     };

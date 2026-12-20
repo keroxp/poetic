@@ -29,7 +29,7 @@ test("描き直しの最中に状態が何度変わっても、subscribe は 1 �
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { onClick: actions.open, children: "open" }),
+        jsx("button", { onclick: actions.open, children: "open" }),
         jsx(Child, { present: state.bind.show, bump: actions.bump }),
       ] })),
       connect: ({ use }) => { use(state).subscribe(v => { seen.push({ ...v }); }); },

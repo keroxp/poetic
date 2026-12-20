@@ -174,8 +174,8 @@ test("イベントの委譲:泡立たない toggle と scroll が届く", async 
     return {
       view: html(
         <div>
-          <details onToggle={actions.toggle}><summary>開く</summary>中身</details>
-          <div class="scroller" onScroll={actions.scroll}><div class="tall" /></div>
+          <details ontoggle={actions.toggle}><summary>開く</summary>中身</details>
+          <div class="scroller" onscroll={actions.scroll}><div class="tall" /></div>
           <output class="t">{state.bind.toggled}</output>
           <output class="s">{state.bind.scrolled}</output>
         </div>

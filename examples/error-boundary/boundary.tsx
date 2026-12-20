@@ -24,10 +24,10 @@ export const Flaky = (): StanzaDefinition => {
       <div class="flaky">
         <p>状態:<strong>{view.bind.label}</strong></p>
         <div class="row">
-          <button type="button" onClick={throwSync}>イベントで投げる</button>
-          <button type="button" onClick={rejectAsync}>Promise を拒否する</button>
-          <button type="button" onClick={actions.poison}>描き直しで投げる</button>
-          <button type="button" onClick={actions.heal}>直す</button>
+          <button type="button" onclick={throwSync}>イベントで投げる</button>
+          <button type="button" onclick={rejectAsync}>Promise を拒否する</button>
+          <button type="button" onclick={actions.poison}>描き直しで投げる</button>
+          <button type="button" onclick={actions.heal}>直す</button>
         </div>
       </div>
     ),
@@ -44,7 +44,7 @@ export const Healthy = (): StanzaDefinition => {
   return {
     view: html(
       <div class="healthy">
-        <button type="button" onClick={actions.up}>数える</button> <span>{state.bind.count.map(n => `${n} 回`)}</span>
+        <button type="button" onclick={actions.up}>数える</button> <span>{state.bind.count.map(n => `${n} 回`)}</span>
       </div>
     ),
   };
@@ -66,7 +66,7 @@ export const ErrorLog = (): StanzaDefinition => {
             </li>
           ))}
         </ul>
-        <button type="button" onClick={log.actions.clear} hidden={empty}>記録を消す</button>
+        <button type="button" onclick={log.actions.clear} hidden={empty}>記録を消す</button>
       </div>
     ),
     style: css`

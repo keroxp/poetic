@@ -175,7 +175,7 @@ test("button の文字や meter の値は初期値ではないので、今まで
   const S = (): StanzaDefinition => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
-      view: html(jsx("div", { children: [jsx("meter", { value: state.bind.n, max: 10 }), jsx("button", { onClick: actions.inc, children: "+" })] })),
+      view: html(jsx("div", { children: [jsx("meter", { value: state.bind.n, max: 10 }), jsx("button", { onclick: actions.inc, children: "+" })] })),
       connect: ({ use }) => { api = use(actions); },
     };
   };

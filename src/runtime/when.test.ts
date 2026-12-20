@@ -16,7 +16,7 @@ function makeCounter(log: { signals: AbortSignal[]; connects: number }) {
     return {
       view: html(jsx("div", { class: "counter", children: [
         jsx("output", { children: state.bind.n }),
-        jsx("button", { class: "inc", onClick: actions.inc, children: "+1" }),
+        jsx("button", { class: "inc", onclick: actions.inc, children: "+1" }),
       ] })),
       connect: ({ signal }) => { log.connects++; log.signals.push(signal); },
     };
@@ -30,7 +30,7 @@ function makeToggler(initial: boolean, child: ReturnType<typeof makeCounter>, mo
     const body = mode === "stanza"
       ? jsx(child, { present: state.bind.open })
       : jsx("section", { present: state.bind.open, class: "box", children: jsx(child, {}) });
-    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onClick: actions.toggle, children: "切替" }), body] })) };
+    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onclick: actions.toggle, children: "切替" }), body] })) };
   };
 }
 
@@ -110,7 +110,7 @@ for (const mode of ["stanza", "element"] as const) {
 const makeFrame = () => (): StanzaDefinition => {
   const [state, actions] = defineState({ n: 0 }, { tick: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("section", { class: "frame", children: [
-    jsx("button", { class: "frame-tick", onClick: actions.tick, children: state.bind.n }),
+    jsx("button", { class: "frame-tick", onclick: actions.tick, children: state.bind.n }),
     jsx(Slot, { class: "body" }),
   ] })) };
 };
@@ -130,8 +130,8 @@ test("条件の値が変わらない再設定では、子は置き直されず�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true, other: 0 }, { bump: st => ({ ...st, other: st.other + 1 }), setOpen: st => ({ ...st, open: true }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "bump", onClick: actions.bump }),
-      jsx("button", { class: "set", onClick: actions.setOpen }),
+      jsx("button", { class: "bump", onclick: actions.bump }),
+      jsx("button", { class: "set", onclick: actions.setOpen }),
       jsx("i", { children: state.bind.other }),
       jsx(makeCounter(log), { present: state.bind.open }),
     ] })) };
@@ -152,7 +152,7 @@ test("要素に付けた present:切り替えで、位置(兄弟の順序)は元
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "toggle", onClick: actions.toggle }),
+      jsx("button", { class: "toggle", onclick: actions.toggle }),
       jsx("p", { class: "a", children: "a" }),
       jsx("p", { class: "mid", present: state.bind.open, children: "mid" }),
       jsx("p", { class: "z", children: "z" }),
@@ -172,9 +172,9 @@ test("要素に付けた present:置いた要素の中の束縛は、置いた�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: false, text: "x" }, { open: st => ({ ...st, open: true }), edit: st => ({ ...st, text: "y" }), edit2: st => ({ ...st, text: "z" }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "open", onClick: actions.open }),
-      jsx("button", { class: "edit", onClick: actions.edit }),
-      jsx("button", { class: "edit2", onClick: actions.edit2 }),
+      jsx("button", { class: "open", onclick: actions.open }),
+      jsx("button", { class: "edit", onclick: actions.edit }),
+      jsx("button", { class: "edit2", onclick: actions.edit2 }),
       jsx("p", { present: state.bind.open, children: state.bind.text }),
     ] })) };
   };
@@ -197,8 +197,8 @@ test(".is() を条件にした出し分け:値が合う方だけが置かれ、�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ kind: "image" as string }, { set: (_st, { kind }: { kind: string }) => ({ kind }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "doc", onClick: actions.set.with({ kind: "doc" }) }),
-      jsx("button", { class: "image", onClick: actions.set.with({ kind: "image" }) }),
+      jsx("button", { class: "doc", onclick: actions.set.with({ kind: "doc" }) }),
+      jsx("button", { class: "image", onclick: actions.set.with({ kind: "image" }) }),
       jsx(Image, { present: state.bind.kind.is("image") }),
       jsx(Doc, { present: state.bind.kind.is("image").not() }),
     ] })) };
@@ -222,7 +222,7 @@ test(".is() を 3 つ以上並べた出し分けでは、ちょうど 1 つだ�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ kind: "a" }, { set: (_st, { kind }: { kind: string }) => ({ kind }) });
     return { view: html(jsx("div", { children: [
-      ...kinds.map(k => jsx("button", { class: `go-${k}`, onClick: actions.set.with({ kind: k }) })),
+      ...kinds.map(k => jsx("button", { class: `go-${k}`, onclick: actions.set.with({ kind: k }) })),
       ...kinds.map(k => jsx(parts[k]!, { present: state.bind.kind.is(k) })),
     ] })) };
   };
@@ -241,8 +241,8 @@ test("入れ子の present:外側が外れると内側も外れ、外側を戻�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ outer: true, inner: true }, { outer: st => ({ ...st, outer: !st.outer }), inner: st => ({ ...st, inner: !st.inner }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "outer", onClick: actions.outer }),
-      jsx("button", { class: "inner", onClick: actions.inner }),
+      jsx("button", { class: "outer", onclick: actions.outer }),
+      jsx("button", { class: "inner", onclick: actions.inner }),
       jsx("section", { class: "o", present: state.bind.outer, children: [
         jsx("p", { class: "i", present: state.bind.inner, children: "inner" }),
         jsx(makeCounter(log), {}),
@@ -281,13 +281,13 @@ test("入れ子の present(スタンザの中のスタンザ):中間スタンザ
   const Mid = (): StanzaDefinition => {
     const [state, actions] = defineState({ show: true }, { hide: () => ({ show: false }) });
     return { view: html(jsx("div", { class: "mid", children: [
-      jsx("button", { class: "hide", onClick: actions.hide }),
+      jsx("button", { class: "hide", onclick: actions.hide }),
       jsx(makeCounter(log), { present: state.bind.show }),
     ] })) };
   };
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
-    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onClick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
+    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onclick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
   };
   const place = host();
   track(mount(Parent, place));
@@ -308,7 +308,7 @@ test("入れ子の present(スタンザの中のスタンザ):孫を置いたま
   };
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
-    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onClick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
+    return { view: html(jsx("div", { children: [jsx("button", { class: "toggle", onclick: actions.toggle }), jsx(Mid, { present: state.bind.open })] })) };
   };
   const place = host();
   track(mount(Parent, place));
@@ -352,7 +352,7 @@ test("Slot:中身の束縛と操作は置いた側(親)の状態につながり�
     const [state, actions] = defineState({ count: 10 }, { inc: st => ({ count: st.count + 1 }) });
     return { view: html(jsx("div", { children: jsx(Frame, { children: [
       jsx("b", { class: "v", children: state.bind.count }),
-      jsx("button", { class: "inc", onClick: actions.inc, children: "+" }),
+      jsx("button", { class: "inc", onclick: actions.inc, children: "+" }),
     ] }) })) };
   };
   const place = host();
@@ -390,7 +390,7 @@ test("Slot:枠を入れ子にしても、中身は書いた側のものとして
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: jsx(Outer, { children: jsx(Inner, { children: [
       jsx("i", { class: "deep", children: state.bind.n }),
-      jsx("button", { class: "deep-inc", onClick: actions.inc }),
+      jsx("button", { class: "deep-inc", onclick: actions.inc }),
     ] }) }) })) };
   };
   const place = host();
@@ -484,8 +484,8 @@ test("children を渡したスタンザも条件つきで置け、外すと中�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true, label: "L" }, { toggle: st => ({ ...st, open: !st.open }), relabel: st => ({ ...st, label: "M" }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "toggle", onClick: actions.toggle }),
-      jsx("button", { class: "relabel", onClick: actions.relabel }),
+      jsx("button", { class: "toggle", onclick: actions.toggle }),
+      jsx("button", { class: "relabel", onclick: actions.relabel }),
       jsx(Frame, { present: state.bind.open, children: [jsx("em", { children: state.bind.label }), jsx(Counter, {})] }),
     ] })) };
   };
@@ -510,9 +510,9 @@ test("children を渡した条件つきスタンザの中身に、条件つき�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: false, tip: false }, { open: st => ({ ...st, open: true }), tip: st => ({ ...st, tip: !st.tip }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "open", onClick: actions.open }),
+      jsx("button", { class: "open", onclick: actions.open }),
       jsx(Frame, { present: state.bind.open, children: [
-        jsx("button", { class: "tip", onClick: actions.tip }),
+        jsx("button", { class: "tip", onclick: actions.tip }),
         jsx("span", { class: "tipbox", present: state.bind.tip, children: "tip" }),
       ] }),
     ] })) };
@@ -534,8 +534,8 @@ test("スタンザに付けた present:外している間に変わった props �
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true, label: "a" }, { toggle: st => ({ ...st, open: !st.open }), rename: st => ({ ...st, label: "b" }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "toggle", onClick: actions.toggle }),
-      jsx("button", { class: "rename", onClick: actions.rename }),
+      jsx("button", { class: "toggle", onclick: actions.toggle }),
+      jsx("button", { class: "rename", onclick: actions.rename }),
       jsx(Child, { present: state.bind.open, label: state.bind.label }),
     ] })) };
   };
@@ -556,8 +556,8 @@ test("children に置いた一覧は、置いた側の状態で描かれ、条�
     });
     const rows = defineEach(state, st => st.rows, r => r.id);
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "toggle", onClick: actions.toggle }),
-      jsx("button", { class: "add", onClick: actions.add }),
+      jsx("button", { class: "toggle", onclick: actions.toggle }),
+      jsx("button", { class: "add", onclick: actions.add }),
       jsx(Frame, { present: state.bind.open, children: jsx("ul", { children: rows.map(r => jsx("li", { children: r.bind.id })) }) }),
     ] })) };
   };
@@ -582,8 +582,8 @@ test("親が描き直しても、渡す値が変わらない子は描き直さ�
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ label: "x", other: 0 }, { bump: st => ({ ...st, other: st.other + 1 }), rename: st => ({ ...st, label: "y" }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "bump", onClick: actions.bump }),
-      jsx("button", { class: "rename", onClick: actions.rename }),
+      jsx("button", { class: "bump", onclick: actions.bump }),
+      jsx("button", { class: "rename", onclick: actions.rename }),
       jsx("i", { children: state.bind.other }),
       jsx(Child, { label: state.bind.label }),
     ] })) };
@@ -610,7 +610,7 @@ test("子から親へは props の関数で伝わり、親の状態が変わっ�
     return {
       view: html(jsx("div", { children: [
         jsx("output", { children: props.bind.value }),
-        jsx("button", { class: "ten", onClick: props.set.with({ n: 10 }) }),
+        jsx("button", { class: "ten", onclick: props.set.with({ n: 10 }) }),
       ] })),
     };
   };
@@ -648,7 +648,7 @@ test("present に束縛した値が props 経由でも動く(親から受け取�
   };
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ shown: true }, { toggle: st => ({ shown: !st.shown }) });
-    return { view: html(jsx("div", { children: [jsx("button", { class: "t", onClick: actions.toggle }), jsx(Child, { shown: state.bind.shown })] })) };
+    return { view: html(jsx("div", { children: [jsx("button", { class: "t", onclick: actions.toggle }), jsx(Child, { shown: state.bind.shown })] })) };
   };
   const place = host();
   track(mount(Parent, place));
@@ -683,7 +683,7 @@ test("Slot の中身に present 付きのスタンザを置くと、枠は残っ
   const Parent = (): StanzaDefinition => {
     const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "toggle", onClick: actions.toggle }),
+      jsx("button", { class: "toggle", onclick: actions.toggle }),
       jsx(Frame, { children: jsx(Counter, { present: state.bind.open }) }),
     ] })) };
   };
@@ -748,10 +748,10 @@ function makePicker(initial: Doc | null | undefined, mode: "stanza" | "element")
     });
     return {
       view: html(jsx("div", { children: [
-        jsx("button", { class: "pick", onClick: actions.pick }),
-        jsx("button", { class: "rename", onClick: actions.rename }),
-        jsx("button", { class: "clear", onClick: actions.clear }),
-        jsx("button", { class: "unset", onClick: actions.unset }),
+        jsx("button", { class: "pick", onclick: actions.pick }),
+        jsx("button", { class: "rename", onclick: actions.rename }),
+        jsx("button", { class: "clear", onclick: actions.clear }),
+        jsx("button", { class: "unset", onclick: actions.unset }),
         jsx("p", { class: "empty", present: state.bind.doc.is(null), children: "なし" }),
         mode === "stanza"
           ? state.bind.doc.present(doc => jsx(DocView, { doc }))
@@ -797,7 +797,7 @@ test("束縛の present(…) は 0、空文字、false では外さない(null /
   const Show = (): StanzaDefinition => {
     const [state, actions] = defineState({ v: 0 as number | string | boolean | null }, { str: () => ({ v: "" }), no: () => ({ v: false }), off: () => ({ v: null }) });
     return { view: html(jsx("div", { children: [
-      jsx("button", { class: "str", onClick: actions.str }), jsx("button", { class: "no", onClick: actions.no }), jsx("button", { class: "off", onClick: actions.off }),
+      jsx("button", { class: "str", onclick: actions.str }), jsx("button", { class: "no", onclick: actions.no }), jsx("button", { class: "off", onclick: actions.off }),
       state.bind.v.present(() => jsx("i", { class: "shown" })),
     ] })) };
   };
