@@ -18,6 +18,7 @@
     "!src/testing",
     "README.md",
     "RULES.md",
+    "INSTALL.md",
     "LICENSE"
   ],
   "peerDependencies": {
