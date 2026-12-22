@@ -35,7 +35,7 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 | ref | ref | `defineRef` | マークアップの要素への参照 |
 | props | props | `Props` | 親から受け取る値とコールバック |
 | 状態 | state | `defineState` | インスタンスごとの値。アクションだけが変更できる |
-| アクション | action | `defineState`、`createStore` の `actions` | 状態を変更する唯一の手段。`(state, ...args) => 新しい state` の純粋関数で定義する。`onclick={actions.toggle}` と書いた時点では呼ばれず、イベントが起きたときに、そのインスタンスの関数が呼ばれる。自分で呼ぶときは `connect` などで `use(actions).toggle()` と書く |
+| アクション | action | `defineState`、`createStore` の `actions` | 状態を変更する唯一の手段。`(state, ...args) => 新しい state` の純粋関数で定義する。`onclick={actions.toggle}` と書いた時点では呼ばれず、イベントが起きたときに、そのインスタンスの関数が呼ばれる。自分で呼ぶときは `connect` などで `use(actions).toggle()` と書く。イベントに書くときは、props の関数、`task.run`、`command.send` もまとめてアクションと呼ぶ |
 | 派生値 | derived value | `defineDerived` | 状態、props、ストアから計算した値 |
 | 一覧 / 行 | list / row | `defineEach`、`rows.map`、`row.each` | 配列から描画する繰り返しと、その 1 項目分の DOM |
 | キー | key | `RowKey` | 行を識別する値。再描画で行を再利用するために使う |
@@ -66,5 +66,5 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 | チャネル | channel | `createChannel` | 状態を `<html>` の `data-*` 属性と CSS 変数に反映する仕組み。値は CSS だけが読む。メッセージの送受信ではない |
 | コマンド | command | `createCommand`、`defineCommand` | スタンザに送る一度きりの指示。状態には残らない |
 | コンテキスト | context | `createContext`、`defineContext` | マウント時に 1 回だけ解決する依存性注入(DI)。React の Context と違い、再描画を起こさない |
-| 契約 | contract | `CommandContract`、`ContextContract` | 送る側と受ける側が共有する、名前と型だけの定義 |
+| 契約 | contract | `CommandContract`、`ContextContract` | 送る側と受ける側が共有する、名前と型の定義。コンテキストは既定値も持てる |
 | フィード | feed | `Feed` | `get` で今の値を読め、`subscribe` で変化を購読できるもの。`mount` の props、チャネルの `from`、`watch` に渡す。ストアもこれに当たる |

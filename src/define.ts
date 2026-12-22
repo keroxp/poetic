@@ -430,7 +430,7 @@ export interface ContextEntry<T = unknown> {
 }
 
 /**
- * コンテキスト(依存性注入)の契約。型と名前だけを持ち、マウント時に 1 回だけ解決する(再描画は起こさない)。
+ * コンテキスト(依存性注入)の契約。型と名前(と既定値)を持ち、マウント時に 1 回だけ解決する(再描画は起こさない)。
  *
  * ```ts
  * export const libraryContext = createContext<LibraryActions>("library");
@@ -517,7 +517,7 @@ export interface TaskStatus {
   /** 最後の実行が失敗したときのエラーメッセージ(成功したら null) */
   readonly error: string | null;
 }
-/** 実行の引数。引数のないアクションは run() */
+/** 実行の引数。引数がなければ run() / send() */
 type TaskArgs<A> = [A] extends [void] ? [] : [A];
 /** connect で use(task) すると得られる値。run は終わったら(取り消された・捨てられたときも)解決する */
 export interface TaskLive<A> extends StateView<TaskStatus> {
@@ -843,7 +843,7 @@ export interface Blueprint {
   kind?: never;
 }
 
-/** JSX や mount で配置できるスタンザ。 */
+/** JSX に配置するか、mount でマウントするスタンザ。 */
 export type Stanza<P = never> = (props: P) => Blueprint;
 
 type PropsOf<S extends Stanza> =

@@ -100,7 +100,7 @@ export const ThemeSwitch = (props: Props<{
 | `defineStore` | `const editor = defineStore(editorStore)` | 共有ストアを読む(9 章)。`editor.bind.x` でバインドし、`editor.actions.save` でアクションを呼ぶ。`defineEach` / `defineDerived` のソースにもできる。`use(editor)` で `get` / `subscribe` / `actions` |
 | `defineDerived` | `const view = defineDerived(state, st => ({ … }))` | 状態から計算した値を宣言する。`view.bind.x` でバインドする(5 章)。受け取った props からも計算できる(`defineDerived(props, …)`)。`use(view)` で `get` と `subscribe`(再描画した後、浅く比べて変わったときに呼ばれる) |
 | `defineInitial` | `const title = defineInitial(props, p => p.title)` | フォームコントロールの初期値を宣言する。`<input value={title} />`、`checked={…}`、`<option selected={…}>`、`<textarea>{title}</textarea>` にそのまま書く。要素を配置したときに 1 回だけ入れ、後は追わない(8 章「フォームの値」)。ソースは状態・props・ストアか、`defineEach` の一覧(行ごとの初期値。その `rows.map(…)` の中にだけ書ける) |
-| `defineCommand` | `const bold = defineCommand(boldCommand)` | コマンド(`createCommand` の契約)を送受信するハンドルを定義する(8 章「Island へコマンドを送る」)。送るのは `onclick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
+| `defineCommand` | `const bold = defineCommand(boldCommand)` | コマンド(`createCommand` の契約)を送受信するハンドルを定義する(8 章「`Island`」)。送るのは `onclick={bold.send}`(引数があれば `.with(…)`)か `use(bold).send()`、受けるのは `connect` の `use(bold).handle(fn, { signal })` |
 | `defineContext` | `const lib = defineContext(libraryContext)` | コンテキスト(`createContext` の契約)を読むハンドルを定義する(8 章「コンテキスト」)。値は `createRoot({ context })` や `mount(…, { context })`、既定値からマウント時に 1 回だけ解決され、再描画は起こさない。`use(lib)` で値を引き、関数のフィールドは `onclick={lib.open.with(…)}` のように直接書ける |
 | `defineHandler` | `const open = defineHandler<MouseEvent>(({ use }, event) => …)` | DOM イベントを受け取る。宣言したスタンザの `onclick={open}` などに書く(5 章) |
 | `defineName` | `const spin = defineName("spin")` | グローバルな名前(`@keyframes`、`@property`、`@font-face`)に使う、ほかのスタンザと重ならない名前の文字列を返す(6 章)。ハンドルではない |
@@ -249,7 +249,7 @@ view: html(<div>
   - SVG の記号なら、文書内に `<symbol id="left">…</symbol>` などを用意し、`<svg><use href={key.bind.icon} /></svg>` に `"#left"` などを渡せる。候補ごとの `present` は要らない。
   - **再帰**。行のスタンザは、自分の一覧の行に自分自身を配置できる(ファイルツリーの `TreeNode`)。
   - 行の中にも `ref={rename}` を書ける。行ごとにあるので、`use(rename)` ではなく `use(rows).ref(key, rename)` で引く(`use(rename)` は例外になる)。
-  - 1 つの要素に配置できる一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に書いて重ねる。
+  - 1 つの要素に書ける一覧は 1 つ。2 種類の一覧(ペインと境界線など)は、別々の要素に書いて重ねる。
 - **要素ごとの数値(位置や大きさ)は CSS 変数にバインドし、CSS の `var()` で読む**:`style={{ [`--${x}`]: row.bind.x }}` と `left: calc(var(--${x}) * 100%)`。
   - `style` に書けるのは**カスタムプロパティ(`--` で始まるキー)だけ**。値は有限の数値か、そのバインディング(`bind`、派生、行の `bind`)。`null` / `undefined` ならその変数を削除する。文字列(`style="…"`)、`--` で始まらないキー(`color`)、数値以外の値(文字列、`NaN`、真偽値)は描画時、または値が数値以外になったときの例外。見た目は `style` フィールドの CSS に書く。ランタイムは値が変わったときだけ `style.setProperty` で書く(作者が `style` 属性を書くわけではない)。
   - **名前は `defineName` で作り、`style` フィールド(CSS)で `@property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }` と登録する。**`@property` があることと `inherits: false` は描画時に検査し(ない、または `inherits: false` でないとテンプレート生成エラー。`css.island` の中の `@property` は登録されない)、ブラウザが規則を受け付けたか(`syntax` と `initial-value` が合っているか。合わないとブラウザは黙って捨て、変数は受け継がれる)は、開発時にそのブラウザで検査して、DOM 変更検査と同じ道(違反の数と `console.error`)で通知する。登録しない変数は子孫に受け継がれ、要素が多く子も多いと、スタイルの計算が約 2.5 倍遅い(Chrome 156、子 20 個の要素 2000 個:登録なし 23.5〜24.8 ms、登録あり 9.4〜11.4 ms。登録した値は型付きの `attr()` の 9.2〜10.5 ms と同じ速さ)。
@@ -531,7 +531,7 @@ style: [
 - 型で止められるのは `IslandElement` を通した書き込みだけ。`document.querySelector` などで取った生の DOM には効かない。実行時にも止めるには、配信側で CSP の `require-trusted-types-for 'script'` を付ける(文字列を受け入れるデフォルトポリシーは作らない)。
 - HTML の文字列を表示するだけでも Island を使う(バインディングはテキストしか書けない)。
 
-- **単発のクリックやキーは `connect` ではなく、アクションと `onclick` で書く。**`props` で受け取った関数も `onclick={props.x}` と書ける。DOM の値を読むアクションは、その要素を持つスタンザの `connect` のリスナーで書く。
+- **単発のクリックやキーは `connect` ではなく、アクションと `onclick` で書く。**`props` で受け取った関数も `onclick={props.x}` と書ける。DOM の値を読む処理は、その要素を持つスタンザの `defineHandler` か `connect` のリスナーに書き、読んだ値をアクションに渡す。
 - 起動時は、すでに配置された子を初期化し、自分の最初の描画を終えてから `connect` を呼ぶ。一覧や条件で追加された子は、配置されたときに初期化する。
 
 ### props の渡し方
@@ -621,7 +621,7 @@ view: html(
 
 ### 一覧の行にある要素を操作する
 
-`rows.map` の中で付けた要素 ref は、一覧のキーと組にして引く。たとえば分割エディタでは、ペインとツールバーを同じスタンザに配置し、クリック時に選択中の行の入力欄を引く。
+`rows.map` の中で付けた要素 ref は、一覧のキーと組にして引く。たとえば分割エディタでは、ペインとツールバーを同じスタンザに書き、クリック時に選択中の行の入力欄を引く。
 
 ```tsx
 const field = defineRef("textarea");
@@ -643,7 +643,7 @@ connect: ({ use, signal }) => {
 - 子が表示に使う値は、状態ごとではなく値のバインディングで渡す(`fontSize={state.bind.fontSize}`、子は `props.bind.fontSize`)。状態ごと渡す(`settings={state}`)のは、子が `connect` で `get()` や `subscribe` を使うときだけ。
 - **セレクターによる購読(`watch`)**:状態やストアの一部だけを監視したいときは `watch(use(panel), st => st.tab, (next, prev) => …, { signal, immediate: true })` を使う(既定は `Object.is` で比較し、`equals` で比較関数を指定できる)。暗黙の依存追跡は行わない。
 - **コンテキスト(`createContext` / `defineContext`)**:依存性注入の仕組み。複数のスタンザや深い子孫で共有する関数・サービスは、`createContext<T>("name")` で契約を作り、`createRoot({ context: [ctx.provide(value)] })` または `mount(App, el, { context: [ctx.provide(value)] })` で提供する。各スタンザは `const svc = defineContext(ctx)` で宣言し、`connect` / `defineHandler` では `use(svc)` で値を、JSX のイベントでは `onclick={svc.open.with(…)}` のように関数のフィールドを直接使える。マウント時に 1 回だけ解決され、再描画は起こさない。既定値が要るなら `createContext("name", { default: value })`。
-- **文書全体の値は、共有ストアで渡す**(9 章の「ストア」)。使うスタンザが `defineStore` で読み、間のスタンザは何も中継しない。同じストアを参照すると同じ状態を読む。
+- **文書全体の値は、共有ストアで渡す**(9 章の「ストアを作る」)。使うスタンザが `defineStore` で読み、間のスタンザは何も中継しない。同じストアを参照すると同じ状態を読む。
 - 局所的な受け渡し(一覧 → 行、パネル → 子要素)は、props で渡す。間にあるスタンザは、受け取った props をそのまま先へ渡せる(`<DocRow select={props.select} />`)。一覧も受け取った値から作れる(`defineEach(props, d => d.rows, r => r.id)`)。
 - 中継が長くなるなら、間のスタンザをラッパー(children)にできないかを考える。子要素は書いたスタンザのものなので、ラッパーは何も中継しなくてよい。
 
@@ -760,7 +760,7 @@ export const StatusBar = (): Blueprint => {
 
 - 同じストアを import したスタンザが状態を共有する。読み手は `defineStore(store)` でバインディングとアクションを取得し、`defineEach` や `defineDerived` のソースにもできる。`connect` の `use(storeHandle)` では `get()`・`subscribe()`・`actions` を取得できる。
 - ストアが変わると、それを読むスタンザが同期で再描画される。多数の一覧行では、一覧側でストアを読み、行には必要な値を props で渡す。
-- ストアの状態はオブジェクトに属する。`use(storeHandle).subscribe()` の購読はインスタンスの停止で解除される。`signal` を渡せば先に解除できる。同じストアを使って初期化し直すと現在値を読む。
+- ストアの状態はオブジェクトに属する。`use(storeHandle).subscribe()` の購読はインスタンスの停止で解除される。`signal` を渡せば先に解除できる。同じストアを使って起動し直すと現在値を読む。
 
 ---
 

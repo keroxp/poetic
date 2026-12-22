@@ -40,7 +40,7 @@ export function start(
     const state = inst.states[a.state]!;
     return Object.fromEntries(Object.entries(a.fns).map(([name, fn]) => [name, (...args: unknown[]) => state.set(fn(state.get(), ...args))]));
   });
-  // 名前のない操作:defineTask の実行($task番号)と、defineCommand の送信($cmd番号)
+  // 名前のないアクション:defineTask の実行($task番号)と、defineCommand の送信($cmd番号)
   inst.actions.push(Object.fromEntries([
     ...def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)]),
     ...def.commands.map((command, i) => [`$cmd${i}`, (...args: unknown[]) => { if (!inst.signal.aborted) sendCommand(command, args[0]); }]),

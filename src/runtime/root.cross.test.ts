@@ -35,7 +35,7 @@ test("親スタンザの connect は、配置した子(ルート要素の直下�
   assert.deepEqual([...order].sort(), ["direct", "nested", "parent"]);
 });
 
-test("親スタンザの connect で、use(state) が読め、use(ref) がルート要素の直下の要素ハンドルを返す", () => {
+test("親スタンザの connect で、use(state) が読め、use(ref) がルート要素の直下にある要素の要素ハンドルを返す", () => {
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
   const App = (): Blueprint => {

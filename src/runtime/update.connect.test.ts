@@ -27,7 +27,7 @@ test("renders:スタンザごとに、最初の描画と、状態が変わるた
   assert.equal(devStats().renders[id], 3);
 });
 
-test("renders:同じ値への再設定(同じ参照を返すアクション)は再描画しず、数も増えない", async () => {
+test("renders:同じ値への再設定(同じ参照を返すアクション)は再描画せず、数も増えない", async () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { keep: st => st });
     return { view: html(jsx("button", { onclick: actions.keep, children: state.bind.n })) };

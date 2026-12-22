@@ -56,7 +56,7 @@ test("css.island の CSS は、同じシートでレイヤー poetic の後ろ�
   assert.match(text, /^@layer poetic \{\n@scope [^\n]*\{\n:scope \{ color: red; \}\n\}\n\}\n@scope [^\n]*\{\n\[data-island\] \{\n\.cm-line \{ color: blue; \}\n\}\n\}$/);
 });
 
-test("初期化し直しても、同じスタンザの CSS は重ねて入らない", () => {
+test("起動し直しても、同じスタンザの CSS は重ねて入らない", () => {
   const App = (): Blueprint => {
     return { view: html(body()), style: css`:scope { padding: 0; }` };
   };

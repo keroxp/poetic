@@ -1,4 +1,4 @@
-// 対象:src/runtime/ownership.ts。所有者の判定:スロットの子要素の所有者と、手書きの静的な HTML を、ルートに配置したスタンザが自分のものにしないこと。
+// 対象:src/runtime/ownership.ts。所有者の判定:スロットの子要素の所有者と、手書きの静的な HTML を、ルートにマウントしたスタンザが自分のものにしないこと。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
@@ -33,14 +33,14 @@ function slotPair() {
   return { Frame, Parent, seen };
 }
 
-// ---- ルートに配置したスタンザと静的な DOM ----
+// ---- ルートにマウントしたスタンザと静的な DOM ----
 
 const Clicker = () => (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
-// ---- ルートに配置したスタンザが、静的な DOM を自分のものとして扱わない ----
+// ---- ルートにマウントしたスタンザが、静的な DOM を自分のものとして扱わない ----
 
 /** <body> に、手書きの静的な要素(data-bind / data-on を持つ)を置く */
 function staticBody() {
@@ -111,14 +111,14 @@ test("Slot:親スタンザの connect がスロットの子要素を書くと、
   assert.equal(devStats().violations[frameId], undefined);
 });
 
-test("<body> に配置したスタンザは、自分が配置した <body> 直下の要素のバインディングは書く(静的な要素と区別する前提の確認)", async () => {
+test("<body> にマウントしたスタンザは、自分が描いた <body> 直下の要素のバインディングは書く(静的な要素と区別する前提の確認)", async () => {
   staticBody();
   track(mountApp(statefulApp(), document.body));
   assert.equal(text(document.body, "output.n"), "42");
   assert.equal(document.querySelector("output.n")!.getAttribute("title"), "42");
 });
 
-test("<body> に配置したスタンザは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
+test("<body> にマウントしたスタンザは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
   const { span } = staticBody();
   track(mountApp(statefulApp(), document.body));
   sameFormat(document.querySelector("output.n"), "data-bind", span.getAttribute("data-bind")!);
@@ -127,7 +127,7 @@ test("<body> に配置したスタンザは、手書きの静的な要素の dat
   assert.equal(span.textContent, "static");
 });
 
-test("<body> に配置したスタンザは、手書きの静的な要素の data-on を自分のアクションとして動かさない", async () => {
+test("<body> にマウントしたスタンザは、手書きの静的な要素の data-on を自分のアクションとして動かさない", async () => {
   const { button } = staticBody();
   // click の委譲のリスナーが付くよう、click を持つスタンザを配置する
   track(mountApp(statefulApp(Clicker()), document.body));
@@ -148,7 +148,7 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
   assert.deepEqual(legacy.getAttributeNames(), ["data-bind"]);
 });
 
-test("<body> に配置したスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
+test("<body> にマウントしたスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
   const App = (): Blueprint => {

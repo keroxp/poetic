@@ -168,7 +168,7 @@ test("argBindings:バインディングそのものは 1 つ、名前付きの�
   assert.deepEqual(argBindings({}), []);
 });
 
-test("argPath:バインディングは場所のまま。名前付きの値は {b} / {v} の JSON で、空白を含まず元に戻せる", () => {
+test("argPath:バインディングはパスのまま。名前付きの値は {b} / {v} の JSON で、空白を含まず元に戻せる", () => {
   const o = owner();
   assert.equal(argPath(new Binding(o, "r0", "id")), "r0.id");
   assert.equal(argPath(new Binding(o, "r0", "kind").is("a b")), "r0.kind=%22a%20b%22");

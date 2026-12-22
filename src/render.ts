@@ -665,7 +665,7 @@ function checkRawText(node: ElementNode, owner: Def) {
 
 /**
  * スタンザの CSS を @scope で包む。
- * 下限を「子のスタンザのルート要素の子」にするので、親は子のルート要素を配置できるが、子の子要素には届かない。
+ * 下限を「子のスタンザのルート要素の子」にするので、親は子のルート要素を配置できるが、子の内側には届かない。
  * 親と子が子のルート要素に同じ詳細度で指定したら、スコープが近い子が勝つ。
  */
 function scopedCss(def: Def, slotOwner: boolean): string {
@@ -744,7 +744,7 @@ function checkSubjects(def: Def, css: string) {
 }
 
 /**
- * @keyframes、@property、@font-face は @scope の中に配置してもグローバルになる。
+ * @keyframes、@property、@font-face は @scope の中に書いてもグローバルになる。
  * スタンザでは、名前を defineName で得たものに限る(直書きだと、同じ名前のスタンザどうしで黙って上書きし合う)。
  */
 function checkGlobalNames(def: Def, css: string) {

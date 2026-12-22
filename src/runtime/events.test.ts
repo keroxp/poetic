@@ -643,7 +643,7 @@ test("Shadow DOM の中に配置したスタンザでも、宣言したイベン
   assert.equal(out(m.element), "1");
 });
 
-test("止めたマウント先からは委譲のリスナーが外れる(同じマウント先に配置し直すと、また動く)", () => {
+test("止めたマウント先からは委譲のリスナーが外れる(同じマウント先にマウントし直すと、また動く)", () => {
   const place = host();
   const first = mount(Count(), place);
   const button = first.element.querySelector("button")!;
@@ -827,7 +827,7 @@ test("同じ Event を dispatch し直すと、もう一度ディスパッチす
   assert.equal(out(other.element), "1");
 });
 
-test("同じマウント先に 2 つ配置して 1 つ止めても、残った方の宣言は動く", () => {
+test("同じマウント先に 2 つマウントして 1 つ止めても、残った方の宣言は動く", () => {
   const place = host();
   const a = mount(Count(), place);
   const b = track(mount(Count(), place));

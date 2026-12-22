@@ -75,7 +75,7 @@ function attach(root: Element, state: { attached: Set<string>; controller: Abort
   state.attached.add(type);
   // バブリングしないイベント(focus、blur、mouseenter など)は、マウント先まで上がってこないのでキャプチャで受ける
   const capture = NON_BUBBLING.has(type);
-  // ディスパッチをバッチで包まない。アクション(アクション、コマンドの受け手、props の関数)を 1 つ呼ぶたびに描き終えるので、
+  // ディスパッチをバッチで包まない。関数(アクション、コマンドの受け手、props の関数)を 1 つ呼ぶたびに描き終えるので、
   // 受け手の中でアクションを呼んだ次の行から、DOM は最新(W38)。まとめたいときは、受け手が batch() で包む
   root.addEventListener(type, event => deliver(root, type, event, capture), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
 }

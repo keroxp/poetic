@@ -19,7 +19,7 @@ export function handlerTools(inst: Instance): HandlerTools {
   return { signal: inst.signal, use: handle => useIn(inst, handle) };
 }
 
-/** 配置されたインスタンスのconnect を呼ぶ。アンマウントすると signal が中断される。 */
+/** 配置されたインスタンスの connect を呼ぶ。アンマウントすると signal が中断される。 */
 export function connectInstance(inst: Instance) {
   const { signal } = inst;
   if (signal.aborted) return;

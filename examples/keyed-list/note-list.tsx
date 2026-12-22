@@ -82,7 +82,7 @@ export const NoteList = (): Blueprint => {
         focusRow(id);
       }, { signal });
 
-      // 乱数と現在時刻は遷移の外で決めて渡す
+      // 乱数と現在時刻は状態遷移関数の外で決めて渡す
       use(shuffle).addEventListener("click", () => {
         const times: Record<string, number> = {};
         for (const note of current.get().notes) times[note.id] = Date.now() - Math.floor(Math.random() * 7 * 24 * 3600 * 1000);

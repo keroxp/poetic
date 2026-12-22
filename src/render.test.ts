@@ -176,7 +176,7 @@ test("defineName は衝突しない名前を返し、スタンザのグローバ
   assert.throws(() => renderChildren(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
   // コメントの中は見ない
   assert.doesNotThrow(() => renderChildren(literal("/* @keyframes spin */ :scope { margin: 0; }")));
-  // defineName の引数と、スタンザのあとの呼び出し
+  // defineName の引数と、スタンザの実行後の呼び出し
   assert.throws(() => defOf((): Blueprint => { defineName("1x"); return { view: html(jsx("p", {})) }; }), /defineName には英数字/);
   let late!: (label: string) => string;
   defOf((): Blueprint => { late = defineName; return { view: html(jsx("p", {})) }; });

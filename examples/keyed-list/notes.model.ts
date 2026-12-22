@@ -97,7 +97,7 @@ export const toggleStar = (st: ListState, id: string): ListState => ({
 
 export const setSort = (st: ListState, sort: Sort): ListState => ({ ...st, sort });
 
-/** 更新日を書き換える。時刻は呼ぶ側が決める(遷移を純粋に保つ)。 */
+/** 更新日を書き換える。時刻は呼ぶ側が決める(状態遷移関数を純粋に保つ)。 */
 export const touch = (st: ListState, times: Record<string, number>): ListState => ({
   ...st,
   notes: st.notes.map(note => (note.id in times ? { ...note, updated: times[note.id]! } : note)),

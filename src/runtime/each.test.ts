@@ -543,7 +543,7 @@ test("行のスタンザに子要素は渡せない", () => {
   assert.throws(() => mount(Bad, host()), /一覧の行のスタンザに子要素は渡せません/);
 });
 
-test("行のスタンザに row.value を渡すと、項目の参照が同じなら再描画しず、作り直した項目だけ再描画する", () => {
+test("行のスタンザに row.value を渡すと、項目の参照が同じなら再描画せず、作り直した項目だけ再描画する", () => {
   const Row = (props: Props<{ item: Item }>): Blueprint => {
     return {
       view: html(jsx("li", { children: props.bind.item.bind.label })),
@@ -662,7 +662,7 @@ test("閉じている間に項目が変わっても、開いたときに最新�
   assert.deepEqual(childRows(src).map(nameOf), ["x", "y"]);
 });
 
-test("再帰:行のスタンザが自分自身の一覧を配置でき、深さごとに状態が独立する", () => {
+test("再帰:行のスタンザが自分自身の一覧を書け、深さごとに状態が独立する", () => {
   const deep = leaf("root", [leaf("m", [leaf("n", [], "/root/m")], "/root"), leaf("k", [], "/root")]);
   const { Tree } = treeApp([deep]);
   const m = track(mount(Tree, host()));
@@ -790,7 +790,7 @@ test("一覧の再描画で console.error が出ない(開発時の DOM 変更�
   assert.deepEqual(errors.calls, []);
 });
 
-test("1 つの defineEach の map を 2 か所に書くと、例外で通知して defineEach を 2 つ宣言するよう案内する", () => {
+test("1 つの defineEach の map を 2 か所に書くと、例外で defineEach を 2 つ宣言するよう案内する", () => {
   const Twice = (): Blueprint => {
     const [state] = defineState({ items: [item("a")] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);

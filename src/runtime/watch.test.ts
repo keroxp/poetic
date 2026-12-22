@@ -381,7 +381,7 @@ test("DOM 変更検査:Island の中に mount したスタンザの中は、Isla
 
 test("DOM 変更検査(mountApp):ルート要素の直下に配置したスタンザの書き込みは数え、ルートが配置していない静的な部分への書き込みは数えない", async () => {
   captureErrors();
-  const untouched = host("main");   // index.html に手で書かれた、ルートが配置したのではない要素
+  const untouched = host("main");   // index.html に手で書かれた、ルートがマウントしたのではない要素
   untouched.textContent = "静的";
   const Rogue = rogue(el => el.setAttribute("data-rogue", "1"));
   const App = (): Blueprint => {
