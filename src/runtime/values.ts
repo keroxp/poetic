@@ -27,7 +27,7 @@ export function deriveAt(inst: Instance, index: number): object {
   return value;
 }
 
-/** data-bind / data-on の値の場所(Binding.path)から、いまの値を引く。is(…) / not() の比較と map(…) / when(…) の変換も当てる。 */
+/** data-bind / data-on の値のパス(Binding.path)から、いまの値を引く。is(…) / not() の比較と map(…) / when(…) の変換も当てる。 */
 export function valueAt(inst: Instance, el: Element, path: string, rec?: Rec): unknown {
   const parsed = rec?.parsed ?? parsePath(path);
   const raw = rawValueAt(inst, el, parsed.source, parsed.key, path, rec);

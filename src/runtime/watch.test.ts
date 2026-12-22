@@ -379,7 +379,7 @@ test("DOM 変更検査:Island の中に mount したスタンザの中は、Isla
   assert.match(String(errors.calls[0]![0]), /属性 data-inner/);
 });
 
-test("DOM 変更検査(mountApp):ルート要素の直下に配置したスタンザの書き込みは数え、ルートが配置していない静的な部分への書き込みは数えない", async () => {
+test("DOM 変更検査(mountApp):ルート要素の直下に配置したスタンザの書き込みは数え、ルートがマウントしていない静的な部分への書き込みは数えない", async () => {
   captureErrors();
   const untouched = host("main");   // index.html に手で書かれた、ルートがマウントしたのではない要素
   untouched.textContent = "静的";

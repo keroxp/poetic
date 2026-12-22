@@ -168,7 +168,7 @@ export function dig(root: unknown, key: string | undefined): unknown {
 /** Binding.path を読み戻す(ランタイムが使う)。 */
 export interface ParsedPath { source: string; key: string | undefined; test?: { not: boolean; eq?: unknown; set?: true; bind?: string }; transform?: number }
 const parsedPaths = new Map<string, ParsedPath>();
-/** 同じ場所は同じ結果を返す(場所の種類は定義の数だけなので、覚えておく)。結果は読むだけに使う */
+/** 同じパスは同じ結果を返す(パスの種類は定義に書いた数だけなので、覚えておく)。結果は読むだけに使う */
 export function parsePath(path: string): ParsedPath {
   let parsed = parsedPaths.get(path);
   if (!parsed) parsedPaths.set(path, parsed = Object.freeze(parseFresh(path)) as ParsedPath);

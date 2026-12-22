@@ -48,7 +48,7 @@ export interface Rec {
   el: Element;
   /** bind の属性名 */
   name: string;
-  /** bind / when / stanza-when の場所(Binding.path)。child は "" */
+  /** bind / when / stanza-when のパス(Binding.path)。child は "" */
   path: string;
   parsed: ParsedPath | undefined;
   unit: UnitNode | undefined;
@@ -149,7 +149,7 @@ function watchOf(inst: Instance, source: string): Watch {
   return watch;
 }
 
-/** 場所の最初の段(状態 "0.doc.title" なら "doc")。 */
+/** パスの最初の段(状態 "0.doc.title" なら "doc")。 */
 function topOf(key: string): string {
   const dot = key.indexOf(".");
   return dot < 0 ? key : key.slice(0, dot);
