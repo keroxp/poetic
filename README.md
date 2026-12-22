@@ -2,7 +2,7 @@
 
 コーディングエージェントのために設計された、可読性とパフォーマンスの高い、Web標準フロントエンド。
 
-UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にまとめる。テンプレートはブラウザで定義ごとに 1 回だけ作り、インスタンスはそれを複製して、状態を `data-*` 属性と CSS 変数に書き込む。Vite のプラグインはなく、構文の書き換えもない。
+UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にまとめる。テンプレートはブラウザでスタンザごとに 1 回だけ作り、インスタンスはそれをクローンして、状態を `data-*` 属性と CSS 変数に書き込む。Vite のプラグインはなく、構文の書き換えもない。
 
 ```tsx
 // counter.tsx
@@ -28,7 +28,7 @@ export const Counter = (): Blueprint => {
 ```
 
 ```ts
-// 入口のスクリプト
+// エントリーポイントのスクリプト
 import { createRoot } from "poetic";
 import { Counter } from "./counter.tsx";
 
@@ -42,7 +42,7 @@ createRoot().mount(Counter, document.body);
 | [RULES.md](RULES.md) | スタンザを書く人のための規則。書き方は、まずこれを読む |
 | [GLOSSARY.md](GLOSSARY.md) | 用語集。日本語と英語の対応と、使わない語 |
 | [INSTALL.md](INSTALL.md) | 別のプロジェクトで使う(Vite と tsconfig の設定、React との同居) |
-| [TESTING.md](TESTING.md) | このリポジトリのテスト(happy-dom の道具、実際のブラウザでのテスト) |
+| [TESTING.md](TESTING.md) | このリポジトリのテスト(happy-dom のユーティリティ、実際のブラウザでのテスト) |
 | [notes/design.md](notes/design.md) | 決まった設計とその理由 |
 | [notes/bugs.md](notes/bugs.md) | 実害のあるバグと性能の問題 |
 | [notes/concerns.md](notes/concerns.md) | 懸念と疑問 |

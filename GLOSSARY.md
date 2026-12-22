@@ -7,7 +7,7 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 - **1 つの語に 1 つの意味。**意味が分かれていた語は 3 章で分けた。
 - 日本語の語が API と対応するときは、API の名前に合わせる。
 
-既存の文書とソースには、まだ 2〜4 章の「使わない語」が残っている。
+2〜4 章の「使わない語」は、文書・例外メッセージ・コメントでは置き換え済み。新しく書くときも使わない。
 
 ## 1. Poetic の用語
 
@@ -141,7 +141,7 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 | 操作 | 状態を変更する関数 | アクション | action |
 | | props で受け取った関数 | コールバック | callback |
 | | `onclick` などに書ける参照の総称(アクション、コールバック、`task.run`、`command.send`) | アクション参照 | action reference |
-| | 利用者のクリックや入力 | 操作 | user interaction |
+| | ユーザーのクリックや入力 | 操作 | user interaction |
 | 依存 | 親から受け取るもの | props | props |
 | | `createContext` で渡すもの | コンテキスト | context |
 | | 値の変化を追う関係 | 依存関係 | dependency |
@@ -172,7 +172,7 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 
 ## 4. ランタイム内部の語
 
-ソースのコメントと [notes/design.md](notes/design.md) だけで使う。利用者向けの文書には書かない。
+ソースのコメントと [notes/design.md](notes/design.md) だけで使う。ユーザー向けの文書には書かない。
 
 | 使わない語 | 日本語 | English | コード |
 |---|---|---|---|
@@ -194,4 +194,3 @@ Poetic の文書、コメント、例外メッセージで使う用語を、日�
 - **`watch` が 2 つある。**公開 API の `watch`(`src/runtime/observe.ts`)と、開発時の DOM 変更検査(`src/runtime/watch.ts`)は別のもの。`Table.watch` もある。内部の 2 つを改名すれば衝突しない。
 - **props の内部名が `needs` と `deps` に分かれている**(`data-stanza-needs`、`Def.needs`、`Instance.deps`)。
 - **例の変数名 `view`。**RULES.md は `defineDerived` の戻り値を `view` と名付けており、ブループリントの `view` と紛らわしい。
-- **古い語が残っている。**[RULES.md](RULES.md) 5 章の「8 章の attach」は、参照先の説明がない。`src/runtime/` の `table.ts`、`when.ts`、`context.ts` のコメントの「条件 `&&`」は、使えなくなった書き方を指す(今は `present`)。`src/render.ts` の例外の「Refs のハンドル」「Actions のハンドル」に当たる API はない(今は `defineRef` と `defineState`)。
