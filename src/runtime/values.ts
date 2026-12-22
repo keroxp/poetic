@@ -1,4 +1,4 @@
-// 束縛の場所(出どころと欄)から、いまの値を引く。派生の値は 1 回の描き直しの間だけ覚える。
+// バインディングのパス(ソースとフィールド)から、いまの値を引く。派生の値は 1 回の再描画の間だけ覚える。
 
 import { type Source, applyTest, applyTransform, dig, parsePath } from "../define.ts";
 import type { Instance } from "./context.ts";
@@ -10,7 +10,7 @@ export function shallowEqual(a: object, b: object): boolean {
   return ka.length === kb.length && ka.every(k => Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
-/** 一覧と派生の値の出どころの、いまの値。 */
+/** 一覧と派生の値のソースの、いまの値。 */
 export function sourceAt(inst: Instance, source: Source): object {
   if (typeof source === "number") return inst.states[source]!.get();
   if (source !== "needs") return inst.stores[Number(source.slice(1))]!.get();
@@ -42,7 +42,7 @@ export function valueAt(inst: Instance, el: Element, path: string, rec?: Rec): u
   return applyTransform(inst.def, parsed, tested);
 }
 
-/** 「行の値と比べる」束縛を、こちら側の値の群に載せ替える。 */
+/** 「行の値と比べる」バインディングを、こちら側の値のグループに載せ替える。 */
 function moveBucket(rec: Rec, value: unknown) {
   const eq = rec.eq!;
   if (Object.is(eq.value, value)) return;
@@ -54,7 +54,7 @@ function moveBucket(rec: Rec, value: unknown) {
   eq.value = value;
 }
 
-/** 操作の引数の値。束縛の場所か、名前付きの値(argPath が "%7B" で始めて書いたもの) */
+/** アクションの引数の値。バインディングのパスか、名前付きの値(argPath が "%7B" で始めて書いたもの) */
 export function argValue(inst: Instance, el: Element, text: string): unknown {
   if (!text.startsWith("%7B")) return valueAt(inst, el, text);
   const spec = JSON.parse(decodeURIComponent(text)) as Record<string, { b?: string; v?: unknown }>;

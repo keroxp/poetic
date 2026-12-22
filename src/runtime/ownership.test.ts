@@ -1,29 +1,29 @@
-// 対象:src/runtime/ownership.ts。持ち主の判定:Slot の中身の持ち主と、手書きの静的な HTML を、ルートに置いたスタンザが自分のものにしないこと。
+// 対象:src/runtime/ownership.ts。所有者の判定:スロットの子要素の所有者と、手書きの静的な HTML を、ルートにマウントしたスタンザが自分のものにしないこと。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, Slot, type StanzaDefinition, defineState, defineRef } from "../index.ts";
+import { html, Slot, type Blueprint, defineState, defineRef } from "../index.ts";
 import { mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-// ---- Slot の中身の持ち主 ----
+// ---- スロットの子要素の所有者 ----
 
-/** 枠:自分の ref(frame)を持ち、差し込み口に class=body を付ける */
+/** ラッパー:自分の ref(frame)を持ち、スロットに class=body を付ける */
 function slotPair() {
   const seen: { parent?: Element; frame?: Element; parentBody?: Element } = {};
-  const Frame = (): StanzaDefinition => {
+  const Frame = (): Blueprint => {
     const root = defineRef("section");
     return {
-      view: html(jsx("section", { ref: root, class: "frame", children: [jsx("h2", { children: "枠" }), jsx(Slot, { class: "body" })] })),
+      view: html(jsx("section", { ref: root, class: "frame", children: [jsx("h2", { children: "ラッパー" }), jsx(Slot, { class: "body" })] })),
       connect: ({ use, unsafeElement }) => { seen.frame = unsafeElement(use(root)); },
     };
   };
-  const Parent = (): StanzaDefinition => {
-    // 枠の defineRef と同じ番号になる(どちらも 1 つ目)
+  const Parent = (): Blueprint => {
+    // ラッパーの defineRef と同じ番号になる(どちらも 1 つ目)
     const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, class: "inner", children: "中身" }) }) })),
@@ -33,14 +33,14 @@ function slotPair() {
   return { Frame, Parent, seen };
 }
 
-// ---- ルートに置いたスタンザと静的な DOM ----
+// ---- ルートにマウントしたスタンザと静的な DOM ----
 
-const Clicker = () => (): StanzaDefinition => {
+const Clicker = () => (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
-// ---- ルートに置いたスタンザが、静的な DOM を自分のものとして扱わない ----
+// ---- ルートにマウントしたスタンザが、静的な DOM を自分のものとして扱わない ----
 
 /** <body> に、手書きの静的な要素(data-bind / data-on を持つ)を置く */
 function staticBody() {
@@ -53,7 +53,7 @@ function staticBody() {
   return { span, button };
 }
 
-const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition => {
+const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): Blueprint => {
   const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onclick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 };
@@ -62,9 +62,9 @@ const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition
 const sameFormat = (own: Element | null, attr: string, written: string) =>
   assert.ok(own?.getAttribute(attr)?.split(" ").includes(written), `内部の書式が変わった: ${attr}=${own?.getAttribute(attr)} に ${written} が無い`);
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
-test("Slot:置いた側は差し込み口の中の ref を use(ref) で引け、枠は自分の ref を引く(同じ番号でも取り違えない)", () => {
+test("Slot:親スタンザはスロットの中の ref を use(ref) で引け、ラッパーは自分の ref を引く(同じ番号でも取り違えない)", () => {
   const { Parent, seen } = slotPair();
   const place = host();
   track(mount(Parent, place));
@@ -73,26 +73,26 @@ test("Slot:置いた側は差し込み口の中の ref を use(ref) で引け、
   assert.notEqual(seen.parent, seen.frame);
 });
 
-test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(中身は置いた側のもの)", () => {
-  const Frame = (): StanzaDefinition => {
-    const mine = defineRef("p");   // 枠の view には p が無い
+test("Slot:ラッパーは、スロットの中の ref を use(ref) で引けない(子要素は親スタンザのもの)", () => {
+  const Frame = (): Blueprint => {
+    const mine = defineRef("p");   // ラッパーの view には p が無い
     return {
       view: html(jsx("section", { children: jsx(Slot, {}) })),
       connect: ({ use }) => { use(mine); },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const inner = defineRef("p");
     return { view: html(jsx("div", { children: jsx(Frame, { children: jsx("p", { ref: inner }) }) })) };
   };
   assert.throws(() => mount(Parent, host()), /ref .* の要素が見つかりません/);
 });
 
-test("Slot:置いた側の connect が差し込み口の中身を書くと、見張りはその違反を置いた側のスタンザに数える", async () => {
-  const Frame = (): StanzaDefinition => {
+test("Slot:親スタンザの connect がスロットの子要素を書くと、DOM 変更検査はその違反を親スタンザに数える", async () => {
+  const Frame = (): Blueprint => {
     return { view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, children: "中身" }) }) })),
@@ -111,14 +111,14 @@ test("Slot:置いた側の connect が差し込み口の中身を書くと、見
   assert.equal(devStats().violations[frameId], undefined);
 });
 
-test("<body> に置いたスタンザは、自分が置いた <body> 直下の要素の束縛は書く(静的な要素と区別する前提の確認)", async () => {
+test("<body> にマウントしたスタンザは、自分が描いた <body> 直下の要素のバインディングは書く(静的な要素と区別する前提の確認)", async () => {
   staticBody();
   track(mountApp(statefulApp(), document.body));
   assert.equal(text(document.body, "output.n"), "42");
   assert.equal(document.querySelector("output.n")!.getAttribute("title"), "42");
 });
 
-test("<body> に置いたスタンザは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
+test("<body> にマウントしたスタンザは、手書きの静的な要素の data-bind を自分のものとして書かない", async () => {
   const { span } = staticBody();
   track(mountApp(statefulApp(), document.body));
   sameFormat(document.querySelector("output.n"), "data-bind", span.getAttribute("data-bind")!);
@@ -127,9 +127,9 @@ test("<body> に置いたスタンザは、手書きの静的な要素の data-b
   assert.equal(span.textContent, "static");
 });
 
-test("<body> に置いたスタンザは、手書きの静的な要素の data-on を自分の操作として動かさない", async () => {
+test("<body> にマウントしたスタンザは、手書きの静的な要素の data-on を自分のアクションとして動かさない", async () => {
   const { button } = staticBody();
-  // click の委譲のリスナーが付くよう、click を持つスタンザを置く
+  // click の委譲のリスナーが付くよう、click を持つスタンザを配置する
   track(mountApp(statefulApp(Clicker()), document.body));
   sameFormat(document.querySelector("button.own"), "data-on", button.getAttribute("data-on")!);
   click(document.querySelector("button.own")!);   // 委譲のリスナーが生きていて、書式が通ることの確認
@@ -148,10 +148,10 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
   assert.deepEqual(legacy.getAttributeNames(), ["data-bind"]);
 });
 
-test("<body> に置いたスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
+test("<body> にマウントしたスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const badge = defineRef("span");
     return {
       view: html(jsx("div", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),

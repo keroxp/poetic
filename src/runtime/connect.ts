@@ -19,7 +19,7 @@ export function handlerTools(inst: Instance): HandlerTools {
   return { signal: inst.signal, use: handle => useIn(inst, handle) };
 }
 
-/** 置かれたインスタンスの振る舞いを起動する。DOM を外すと signal が中断される。 */
+/** 配置されたインスタンスの connect を呼ぶ。アンマウントすると signal が中断される。 */
 export function connectInstance(inst: Instance) {
   const { signal } = inst;
   if (signal.aborted) return;
@@ -95,12 +95,12 @@ function useIn(inst: Instance, handle: unknown): never {
     case "ref": {
       const tag = inst.def.refs[info.name]!;
       if (tag === "island") {
-        // 島は生の要素を渡す。中はランタイムの外で、外のライブラリが自由に書いてよい
+        // Island は DOM 要素を渡す。中はランタイムの外で、外のライブラリが自由に書いてよい
         if (owned(inst.root, "template[data-each]").some(t => (t as HTMLTemplateElement).content.querySelector(`[data-island][data-ref="${info.name}"]`))) {
-          throw new Error(`${inst.def.id}: 島 ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
+          throw new Error(`${inst.def.id}: Island ${info.name} は一覧の行の中にあります。use(rows).ref(key, ${info.name}) で引きます`);
         }
         const el = owned(inst.root, `[data-island][data-ref="${info.name}"]`)[0];
-        if (!el) throw new Error(`${inst.def.id}: 島 ${info.name} の要素が見つかりません`);
+        if (!el) throw new Error(`${inst.def.id}: Island ${info.name} の要素が見つかりません`);
         return islandOf(el) as never;
       }
       // 一覧の行の中の ref は行ごとにあるので、use(rows).ref(key, ref) で引く

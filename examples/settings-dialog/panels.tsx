@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineContext, defineState, defineRef, defineEach, defineHandler } from "poetic";
+import { type Blueprint, html, css, type Props, defineContext, defineState, defineRef, defineEach, defineHandler } from "poetic";
 import { appearanceContext } from "./appearance.store.ts";
 import { settingsChannel } from "./settings.channel.ts";
 import * as model from "./settings.model.ts";
@@ -9,7 +9,7 @@ import * as model from "./settings.model.ts";
 export const GeneralPanel = (props: Props<{
   visits: number;
   visit: () => void;
-}>): StanzaDefinition => {
+}>): Blueprint => {
   const [state, actions] = defineState({ seconds: 0 }, {
     tick: st => ({ seconds: st.seconds + 1 }),
   });
@@ -31,8 +31,8 @@ export const GeneralPanel = (props: Props<{
   };
 };
 
-/** 見た目のパネル。操作は静的コンテキストから受け取り、フォーム欄は差分プロパティ同期で揃える。 */
-export const AppearancePanel = (props: Props<model.Appearance>): StanzaDefinition => {
+/** 見た目のパネル。アクションはコンテキストから受け取り、フォームコントロールはプロパティのバインディングで揃える。 */
+export const AppearancePanel = (props: Props<model.Appearance>): Blueprint => {
   const appearance = defineContext(appearanceContext);
   const size = defineRef("input");
   const pickLight = defineHandler(({ use }) => use(appearance).setMode("light"));
@@ -59,10 +59,10 @@ export const AppearancePanel = (props: Props<model.Appearance>): StanzaDefinitio
 };
 
 /**
- * 文字のプレビュー。<FontPreview present={…} /> で置かれ、見た目のタブを開いている間だけ DOM ごとある。
+ * 文字のプレビュー。<FontPreview present={…} /> で配置され、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
-export const FontPreview = (): StanzaDefinition => {
+export const FontPreview = (): Blueprint => {
   const [state, actions] = defineState({ sample: 0 }, { next: st => ({ sample: (st.sample + 1) % model.SAMPLES.length }) });
 
   return {
@@ -86,7 +86,7 @@ interface ShortcutRowProps extends model.Shortcut {
 }
 
 /** ショートカットの 1 行。記録中かどうかは自分の状態に持つ。 */
-export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition => {
+export const ShortcutRow = (props: Props<ShortcutRowProps>): Blueprint => {
   const [state, actions] = defineState({ recording: false }, {
     start: () => ({ recording: true }),
     stop: () => ({ recording: false }),
@@ -133,12 +133,12 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): StanzaDefinition =>
 };
 
 /**
- * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
+ * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を配置するので、行ごとにインスタンスができる。
  */
 export const ShortcutsPanel = (props: Props<{
   shortcuts: model.Shortcut[];
   setCombo: ShortcutRowProps["setCombo"];
-}>): StanzaDefinition => {
+}>): Blueprint => {
   const rows = defineEach(props, p => p.shortcuts, s => s.id);
 
   return {

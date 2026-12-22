@@ -1,4 +1,4 @@
-// セクション付きの作業の一覧の、状態と遷移。DOM を知らない純粋な関数だけを置く。
+// セクション付きの作業の一覧の、状態と状態遷移関数。DOM を知らない純粋な関数だけを置く。
 // 状態は入れ子のまま持つ(セクション → 作業 → タグ)。画面も同じ入れ子の一覧で描く。
 
 export interface Tag { id: string; label: string }
@@ -14,7 +14,7 @@ export interface BoardState {
   nextId: number;
 }
 
-/** セクションの行に写す値。数えた値はセクションごとに覚え、変わっていないセクションの行は書き直さない */
+/** セクションの行に反映する値。数えた値はセクションごとに覚え、変わっていないセクションの行は書き直さない */
 export interface SectionRow extends Section { count: string }
 
 const tags = (...labels: string[]): Tag[] => labels.map(label => ({ id: label, label }));
@@ -40,7 +40,7 @@ export const initial: BoardState = {
 };
 
 const rowCache = new WeakMap<Section, SectionRow>();
-/** 一覧の項目。同じセクションには同じ行の値を返す(項目が同じなら、その行も内側の一覧も描き直さない) */
+/** 一覧の項目。同じセクションには同じ行の値を返す(項目が同じなら、その行も内側の一覧も再描画しない) */
 export function rows(state: BoardState): SectionRow[] {
   return state.sections.map(section => {
     let row = rowCache.get(section);

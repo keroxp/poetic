@@ -3,17 +3,17 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, html, type StanzaDefinition, type ElementHandle, type InputHandle, defineState, defineRef, defineEach } from "../index.ts";
+import { Island, html, type Blueprint, type ElementHandle, type InputHandle, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 // ---- ref の誤用 ----
 
-/** 一覧:行ごとに <li><input ref=field /><button ref=del /></li>。島の行版は別に作る */
+/** 一覧:行ごとに <li><input ref=field /><button ref=del /></li>。Island の行版は別に作る */
 function listStanza() {
   const probe: { rows?: import("../index.ts").RowsLive; field?: import("../define.ts").RefHandle<"input">; del?: import("../define.ts").RefHandle<"button">; actions?: { set(items: { id: string; label: string }[]): void }; head?: ElementHandle } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ items: [{ id: "a", label: "A" }, { id: "b", label: "B" }] as { id: string; label: string }[] }, {
       set: (_st, items: { id: string; label: string }[]) => ({ items }),
     });
@@ -38,16 +38,16 @@ function listStanza() {
   return { S, probe };
 }
 
-// ---- 開発時の見張り ----
+// ---- 開発時の DOM 変更検査 ----
 
-/** 行そのものが子のスタンザ(Row)。Row の ref も 0 番で、行の根に付く。親の ref 0 は行の外の <h1> */
+/** 行そのものが子のスタンザ(Row)。Row の ref も 0 番で、行のルート要素に付く。親の ref 0 は行の外の <h1> */
 function rowStanzaParent() {
   const probe: { rows?: import("../index.ts").RowsLive; head?: import("../define.ts").RefHandle<"h1">; useHead?: () => ElementHandle } = {};
-  const Row = (): StanzaDefinition => {
+  const Row = (): Blueprint => {
     const r = defineRef("li");
     return { view: html(jsx("li", { ref: r, children: "行" })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     const h = defineRef("h1");
@@ -60,10 +60,10 @@ function rowStanzaParent() {
   return { Parent, probe };
 }
 
-// ---- 取っ手で value を書けない input(RULES.md 8 章) ----
+// ---- 要素ハンドルで value を書けない input(RULES.md 8 章) ----
 
 test("一覧の行の中の ref を use(ref) で引くと、use(rows).ref を案内する例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, item => item.id);
     const field = defineRef("input");
@@ -85,7 +85,7 @@ test("一覧の外の ref は、一覧があっても use(ref) で引ける", ()
   assert.ok(probe.rows);
 });
 
-test("use(rows).ref(key, ref) は、その行の中の要素の取っ手を返す", () => {
+test("use(rows).ref(key, ref) は、その行の中の要素ハンドルを返す", () => {
   const { S, probe } = listStanza();
   const mounted = track(mount(S, host()));
   const handleA = probe.rows!.ref("a", probe.field!) as InputHandle;
@@ -95,13 +95,13 @@ test("use(rows).ref(key, ref) は、その行の中の要素の取っ手を返�
   handleB.value = "入力B";
   const inputs = [...mounted.element.querySelectorAll("li input")] as HTMLInputElement[];
   assert.deepEqual(inputs.map(i => i.value), ["入力A", "入力B"]);
-  // 取っ手の focus は、その行の要素を動かす
+  // 要素ハンドルの focus は、その行の要素を動かす
   handleB.focus();
   assert.equal(document.activeElement, inputs[1]);
   assert.equal((probe.rows!.ref("a", probe.del!) as ElementHandle).contains(handleA), false);
 });
 
-test("use(rows).element(key) は行の根の取っ手を返し、その中の ref の取っ手を含む", () => {
+test("use(rows).element(key) は行のルート要素ハンドルを返し、その中の ref の要素ハンドルを含む", () => {
   const { S, probe } = listStanza();
   const mounted = track(mount(S, host()));
   const row = probe.rows!.element("a")!;
@@ -134,7 +134,7 @@ test("一覧が変わると、use(rows) は新しい行と消えた行を反映�
   assert.ok(rows.ref("c", probe.field!));
 });
 
-test("キーが同じ行は描き直しても同じ要素で、取っ手も同じ", () => {
+test("キーが同じ行は再描画しても同じ要素で、要素ハンドルも同じ", () => {
   const { S, probe } = listStanza();
   track(mount(S, host()));
   const before = probe.rows!.ref("b", probe.field!);
@@ -146,7 +146,7 @@ test("use(rows).ref は、別のスタンザの ref を渡すと例外にする"
   const { S, probe } = listStanza();
   track(mount(S, host()));
   let foreign: import("../define.ts").RefHandle<"input"> | undefined;
-  const Other = (): StanzaDefinition => {
+  const Other = (): Blueprint => {
     foreign = defineRef("input");
     return { view: html(jsx("input", { ref: foreign })) };
   };
@@ -180,7 +180,7 @@ test("keyOf(event, ref) は、その ref の中で起きたときだけキーを
   const lis = mounted.element.querySelectorAll("li");
   click(lis[1]!.querySelector("button")!);      // del の中
   click(lis[1]!.querySelector("input")!);       // 同じ行の別の ref
-  click(lis[0]!);                               // 行の根
+  click(lis[0]!);                               // 行のルート要素
   assert.deepEqual(log, ["b", undefined, undefined]);
   abort.abort();
 });
@@ -189,7 +189,7 @@ test("keyOf(event, ref) は、別のスタンザの ref を渡すと例外にす
   const { S, probe } = listStanza();
   const mounted = track(mount(S, host()));
   let foreign: unknown;
-  const Grab = (): StanzaDefinition => {
+  const Grab = (): Blueprint => {
     foreign = defineRef("button");
     return { view: html(jsx("button", { ref: foreign as never })) };
   };
@@ -200,10 +200,10 @@ test("keyOf(event, ref) は、別のスタンザの ref を渡すと例外にす
   assert.throws(() => probe.rows!.keyOf(ev, foreign as never), /別のスタンザの ref です/);
 });
 
-test("一覧の行の中の Island は、use(rows).ref(key, island) で生の要素として引ける", () => {
+test("一覧の行の中の Island は、use(rows).ref(key, island) で DOM 要素として引ける", () => {
   let rows: import("../index.ts").RowsLive | undefined;
   let body: import("../index.ts").IslandRef | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }, { id: "b" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     body = defineRef(Island);
@@ -222,10 +222,10 @@ test("一覧の行の中の Island は、use(rows).ref(key, island) で生の要
   assert.equal(rows!.ref("zzz", body!), undefined);
 });
 
-test("use(rows).ref(key, ref) は、行の根の要素そのものに付けた ref も引ける", () => {
+test("use(rows).ref(key, ref) は、行のルート要素そのものに付けた ref も引ける", () => {
   let rows: import("../index.ts").RowsLive | undefined;
   let rowRef: import("../define.ts").RefHandle<"li"> | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }, { id: "b" }] }, {});
     const each = defineEach(state, st => st.items, item => item.id);
     rowRef = defineRef("li");

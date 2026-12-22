@@ -3,12 +3,12 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState, defineEach } from "../index.ts";
+import { html, type Blueprint, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("一覧の並べ替えは、moveBefore がある環境ではそれで動かし、並びは同じになる", () => {
   const moves: string[] = [];
@@ -19,7 +19,7 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   };
   try {
     let set!: (ids: string[]) => void;
-    const S = (): StanzaDefinition => {
+    const S = (): Blueprint => {
       const [state, actions] = defineState({ ids: ["a", "b", "c"] }, { set: (_st, ids: string[]) => ({ ids }) });
       const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
       return {
@@ -41,12 +41,12 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   }
 });
 
-// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を島に置いた行) ----
+// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を Island に配置した行) ----
 
 /** 行に contenteditable の段落と入力欄を持つ一覧。set で並びを変える */
 const editableRows = () => {
   let set!: (ids: string[]) => void;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ids: ["a", "b"] }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {
@@ -120,7 +120,7 @@ test("並べ替え:選択とフォーカスが行の外にあれば、触らな�
 /** キーの一覧。moves に、moveBefore と insertBefore で動かした既存の行のキーを記録する */
 const keyedRows = (initial: string[]) => {
   let set!: (ids: string[]) => void;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ids: initial }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {
@@ -213,7 +213,7 @@ test("フォーカスを持つ行を前へ出す並べ替えでも、その行�
 const splitRows = (via: "moveBefore" | "insertBefore", select: (b: Element) => [Node, number]) => {
   const proto = (window as unknown as { Element: { prototype: Record<string, unknown> } }).Element.prototype;
   let set!: (ids: string[]) => void;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ids: ["a", "b"] }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {

@@ -1,4 +1,4 @@
-// 文書の一覧の状態と遷移。DOM を知らない純粋な関数だけ。共有状態は library.store.ts で作る。
+// 文書の一覧の状態と状態遷移関数。DOM を知らない純粋な関数だけ。共有状態は library.store.ts で作る。
 
 export interface Doc {
   id: string;
@@ -33,7 +33,7 @@ export const initial: LibraryState = {
 
 const touch = (state: LibraryState, id: string, change: (doc: Doc) => Doc): LibraryState => {
   const revision = state.revision + 1;
-  // 変えた文書だけ新しいオブジェクトにする(他の文書は同じオブジェクトのまま。差分の描き直しはこれを頼りにする)
+  // 変えた文書だけ新しいオブジェクトにする(他の文書は同じオブジェクトのまま。差分の再描画はこれを頼りにする)
   return { ...state, revision, docs: state.docs.map(doc => (doc.id === id ? { ...change(doc), updated: revision } : doc)) };
 };
 
@@ -54,7 +54,7 @@ export interface Row {
   selected: boolean;
 }
 
-/** 一覧の行。描くたびに作り直すが、欄(doc と selected)が同じなら行は描き直されない */
+/** 一覧の行。描くたびに作り直すが、フィールド(doc と selected)が同じなら行は再描画されない */
 export const rows = (state: LibraryState): Row[] =>
   state.docs.filter(doc => !state.starredOnly || doc.starred).map(doc => ({ id: doc.id, doc, selected: doc.id === state.selected }));
 

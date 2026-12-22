@@ -1,14 +1,14 @@
-import { type StanzaDefinition, html, css, defineName } from "poetic";
+import { type Blueprint, html, css, defineName } from "poetic";
 import { Spinner, Pulse } from "./animations.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const appear = defineName("page-appear");
   return {
     view: html(
       <div>
         <header class="sample-header">
           <h1>アニメーションの名前:defineName</h1>
-          <p>@keyframes と @property は @scope の中でも大域。名前は defineName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
+          <p>@keyframes と @property は @scope の中でもグローバル。名前は defineName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Spinner />

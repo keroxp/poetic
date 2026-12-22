@@ -1,4 +1,4 @@
-// 設定ダイアログの状態と遷移。DOM を知らない純粋な関数だけを置く。
+// 設定ダイアログの状態と状態遷移関数。DOM を知らない純粋な関数だけを置く。
 
 export type Tab = "general" | "appearance" | "shortcuts";
 export type Mode = "light" | "dark";
@@ -49,10 +49,10 @@ export const setCombo = (st: SettingsState, id: string, combo: string): Settings
   shortcuts: st.shortcuts.map(s => (s.id === id ? { ...s, combo } : s)),
 });
 
-/** 設定の状態の遷移。スタンザは defineState(initial, actions) で使う。 */
+/** 設定の状態遷移関数。スタンザは defineState(initial, actions) で使う。 */
 export const actions = { open, close, showGeneral, showAppearance, showShortcuts, visitGeneral, setCombo };
 
-/** マークアップに写す派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */
+/** マークアップに反映する派生値。パネルは「ダイアログが開いていて、そのタブを選んでいる間」だけ動く。 */
 export const view = (st: SettingsState) => ({
   isGeneral: st.tab === "general",
   isAppearance: st.tab === "appearance",

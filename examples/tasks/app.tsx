@@ -1,12 +1,12 @@
-import { type StanzaDefinition, html, css } from "poetic";
+import { type Blueprint, html, css } from "poetic";
 import { Reader } from "./reader.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   return {
     view: html(
       <div>
         <header class="sample-header">
-          <h1>非同期の操作と名前付きの引数:defineTask と .with({"{ … }"})</h1>
+          <h1>タスクと名前付きの引数:defineTask と .with({"{ … }"})</h1>
           <p>アクションは純粋なまま、非同期の処理は defineTask で宣言し、結果を done のアクションで状態に入れる。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>

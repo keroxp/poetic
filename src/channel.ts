@@ -1,8 +1,8 @@
-// チャネル:状態を data-* 属性と CSS 変数に写すための契約。
+// チャネル:状態を data-* 属性と CSS 変数に反映するための契約。
 // 形(名前、値の範囲、既定値)だけを持ち、状態も DOM も知らない。
 // 書くのはcreateRoot の channels 設定:`channels: [layout.from(state, st => ({ … }))]`。
 
-import type { LiveValue } from "./define.ts";
+import type { Feed } from "./define.ts";
 import { allowedURL } from "./attr.ts";
 
 /** 属性に書く値の範囲(セレクタ `is()` で読む)。 */
@@ -145,7 +145,7 @@ export function color(options: { default: string }): VarDomain<string> {
   return domain;
 }
 
-/** CSS の文字列にする(引用符で囲み、\ と " と改行を逃がす)。制御文字は捨てる */
+/** CSS の文字列にする(引用符で囲み、\ と " と改行をエスケープする)。制御文字は捨てる */
 function cssString(text: string): string {
   return `"${text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/[\\"]/g, c => "\\" + c).replace(/\n/g, "\\a ")}"`;
 }
@@ -210,12 +210,12 @@ export function image(options: { default: string | null }): VarDomain<string | n
   return domain;
 }
 
-/** チャネルへの書き込み:元(LiveValue)と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */
+/** チャネルへの書き込み:元(Feed)と、そこからチャネルの値への写し。`channel.from(state, map)` が作る */
 export class ChannelWrite {
   readonly channel: ChannelValue<Shape>;
-  readonly source: LiveValue<unknown>;
+  readonly source: Feed<unknown>;
   readonly map: (state: any) => Record<string, unknown>;
-  constructor(channel: ChannelValue<Shape>, source: LiveValue<unknown>, map: (state: any) => Record<string, unknown>) {
+  constructor(channel: ChannelValue<Shape>, source: Feed<unknown>, map: (state: any) => Record<string, unknown>) {
     this.channel = channel;
     this.source = source;
     this.map = map;
@@ -229,16 +229,16 @@ export interface ChannelValue<S extends Shape> {
   readonly shape: S;
   /**
    * その値のときに一致するセレクタ。既定値なら、まだ書かれていない状態も含める。
-   * 単独で書けば自分の根の要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
+   * 単独で書けば自分のルート要素、後ろに子孫セレクタを続ければ自分の中の要素を指す。
    */
   is<K extends KeysOf<S, "attr">>(key: K, value: ValueOf<S[K]>): string;
   /** 既定値をフォールバックに持つ `var()`。 */
   var<K extends KeysOf<S, "var">>(key: K): string;
   /**
-   * 状態をこのチャネルに写す。createRoot の channels に並べる。map はチャネルのキーをすべて返す。
-   * 元はストアや、変わる値(LiveValue)
+   * 状態をこのチャネルに反映する。createRoot の channels に並べる。map はチャネルのキーをすべて返す。
+   * ソースはストアかフィード(Feed)
    */
-  from<T>(source: LiveValue<T>, map: (value: T) => Values<S>): ChannelWrite;
+  from<T>(source: Feed<T>, map: (value: T) => Values<S>): ChannelWrite;
   /** 内部用:キーに対応する属性名か CSS 変数名。 */
   slot(key: keyof S & string): { target: "attr" | "var"; name: string };
 }
@@ -257,7 +257,7 @@ export function createChannel<const S extends Shape>(name: string, shape: S): Ch
     name,
     shape,
     slot,
-    from(source: LiveValue<unknown>, map: (state: any) => Values<S>) {
+    from(source: Feed<unknown>, map: (state: any) => Values<S>) {
       return new ChannelWrite(channel as unknown as ChannelValue<Shape>, source, map as (state: any) => Record<string, unknown>);
     },
     is(key, value) {
@@ -267,10 +267,10 @@ export function createChannel<const S extends Shape>(name: string, shape: S): Ch
       const root = value === domain.default
         ? `:root:is([${attr}="${text}"], :not([${attr}]))`
         : `:root[${attr}="${text}"]`;
-      // CSS はスタンザごとの @scope の中に置かれる。スコープの中のセレクタは、:scope を含まないと
-      // 暗黙に「スコープの根の子孫」に限られ、外側の <html> を条件にできない。
-      // そこで「スコープの根が、条件を満たす <html> 自身か、その子孫であること」として書く。
-      // 根が <html> のページでも、入れ子のスタンザでも同じ形で一致する。
+      // CSS はスタンザごとの @scope の中に入る。スコープの中のセレクタは、:scope を含まないと
+      // 暗黙に「スコープのルート要素の子孫」に限られ、外側の <html> を条件にできない。
+      // そこで「スコープのルート要素が、条件を満たす <html> 自身か、その子孫であること」として書く。
+      // ルート要素が <html> のページでも、入れ子のスタンザでも同じ形で一致する。
       return `:scope:where(${root}, ${root} *)`;
     },
     var(key) {
@@ -281,7 +281,7 @@ export function createChannel<const S extends Shape>(name: string, shape: S): Ch
   return channel;
 }
 
-// ビルド時(Node)には CSS.escape がないので、属性値に使う範囲だけを自前で逃がす。
+// ビルド時(Node)には CSS.escape がないので、属性値に使う範囲だけを自前でエスケープする。
 function CSS_escape(text: string) {
   return text.replace(/["\\]/g, c => "\\" + c);
 }

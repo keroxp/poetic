@@ -1,4 +1,4 @@
-// 対象:src/runtime/di.ts。静的な依存注入 createContext / defineContext。
+// 対象:src/runtime/di.ts。コンテキスト(createContext / defineContext)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -7,20 +7,20 @@ import assert from "node:assert/strict";
 import { checkView } from "../check.ts";
 import {
   createContext, createRoot, defineContext, defineEach, defineHandler, defineState, defineTask, html,
-  type Props, type StanzaDefinition,
+  type Props, type Blueprint,
 } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { mount } from "../testing/mount.ts";
 
-test("createRoot({ context }) は兄弟の root.mount 同士で静的な依存を共有できる", () => {
+test("createRoot({ context }) は兄弟の root.mount 同士でコンテキストを共有できる", () => {
   const log: string[] = [];
   const actionsCtx = createContext<{ open(id: string): void; prefix: string }>("actions");
-  const A = (): StanzaDefinition => {
+  const A = (): Blueprint => {
     const actions = defineContext(actionsCtx);
     const run = defineHandler(({ use }) => use(actions).open(`${use(actions).prefix}-a`));
     return { view: html(jsx("button", { id: "a", onclick: run, children: "a" })) };
   };
-  const B = (): StanzaDefinition => {
+  const B = (): Blueprint => {
     const actions = defineContext(actionsCtx);
     const run = defineHandler(({ use }) => use(actions).open(`${use(actions).prefix}-b`));
     return { view: html(jsx("button", { id: "b", onclick: run, children: "b" })) };
@@ -45,19 +45,19 @@ test("defineContext は深い子孫(present / defineEach / 入れ子スタンザ
   }
   const libraryCtx = createContext<LibraryApi>("library");
 
-  const NoteRow = (props: Props<{ id: string }>): StanzaDefinition => {
+  const NoteRow = (props: Props<{ id: string }>): Blueprint => {
     const lib = defineContext(libraryCtx);
     return {
       view: html(jsx("button", { class: "note", onclick: lib.open.with(props.bind.id), children: props.bind.id })),
     };
   };
-  const Group = (props: Props<{ items: readonly { id: string }[] }>): StanzaDefinition => {
+  const Group = (props: Props<{ items: readonly { id: string }[] }>): Blueprint => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return {
       view: html(jsx("div", { children: rows.map(row => jsx(NoteRow, { id: row.bind.id })) })),
     };
   };
-  const Shell = (): StanzaDefinition => {
+  const Shell = (): Blueprint => {
     const lib = defineContext(libraryCtx);
     const [state, actions] = defineState(
       { shown: true, items: [{ id: "n1" }, { id: "n2" }] },
@@ -90,7 +90,7 @@ test("defineContext は深い子孫(present / defineEach / 入れ子スタンザ
 test("mount({ context }) はルートの提供値をそのマウントと子孫だけ上書きする", () => {
   const seen: string[] = [];
   const labelCtx = createContext<{ report(): void }>("label");
-  const Leaf = (): StanzaDefinition => {
+  const Leaf = (): Blueprint => {
     const ctx = defineContext(labelCtx);
     return { view: html(jsx("button", { onclick: ctx.report, children: "go" })) };
   };
@@ -109,11 +109,11 @@ test("mount({ context }) はルートの提供値をそのマウントと子孫�
 test("context の関数を props で子に渡し、defineTask の done にも渡せる", async () => {
   const calls: string[] = [];
   const apiCtx = createContext<{ save(value: string): void; done(value: string): void }>("api");
-  const Child = (props: Props<{ onSave(value: string): void }>): StanzaDefinition => {
+  const Child = (props: Props<{ onSave(value: string): void }>): Blueprint => {
     const [state] = defineState({ v: "hello" }, {});
     return { view: html(jsx("button", { id: "child", onclick: props.onSave.with(state.bind.v), children: "save" })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const api = defineContext(apiCtx);
     const task = defineTask(async () => "ok", { done: api.done });
     return { view: html(jsx("div", { children: [
@@ -143,7 +143,7 @@ test("context のメソッドは onclick から呼んでも this を保つ", () 
   }
   const service = new Service();
   const svcCtx = createContext<Service>("service");
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const svc = defineContext(svcCtx);
     const [state] = defineState({ name: "x" }, {});
     return { view: html(jsx("button", { onclick: svc.record.with(state.bind.name), children: "go" })) };
@@ -157,7 +157,7 @@ test("context のメソッドは onclick から呼んでも this を保つ", () 
 test("default 値を持つ context は提供なしでも解決し、undefined 提供も default より優先される", () => {
   const seen: unknown[] = [];
   const optCtx = createContext<string | undefined>("opt", { default: "fallback" });
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const opt = defineContext(optCtx);
     return {
       view: html(jsx("div", {})),
@@ -173,7 +173,7 @@ test("default 値を持つ context は提供なしでも解決し、undefined �
 
 test("提供がない必須 context と同じ定義内での重複 defineContext は例外になる", () => {
   const missingCtx = createContext<{ run(): void }>("missing");
-  const Needs = (): StanzaDefinition => {
+  const Needs = (): Blueprint => {
     defineContext(missingCtx);
     return { view: html(jsx("div", {})) };
   };
@@ -181,7 +181,7 @@ test("提供がない必須 context と同じ定義内での重複 defineContext
   assert.throws(() => mount(Needs, place), /コンテキスト missing が提供されていません/);
   assert.equal(place.children.length, 0);
 
-  const Dup = (): StanzaDefinition => {
+  const Dup = (): Blueprint => {
     defineContext(missingCtx);
     defineContext(missingCtx);
     return { view: html(jsx("div", {})) };

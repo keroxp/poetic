@@ -1,16 +1,16 @@
-import { type StanzaDefinition, html, css, defineStore } from "poetic";
+import { type Blueprint, html, css, defineStore } from "poetic";
 import { editorsStore } from "./editors.store.ts";
 import { FormatBar, Outline, Scratch, StatusBar, Workbench } from "./code-editor.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const state = defineStore(editorsStore);
 
   return {
     view: html(
       <div>
         <header class="sample-header">
-          <h1>コードエディタ:CodeMirror を島に置く</h1>
-          <p>EditorView は島(Island)の中に connect で作り、signal が切れたら destroy する。アクティブなエディタは共有ストアにあり、ステータスバー・アウトライン・書式バーが共有する。<a href="/index.html">一覧へ</a></p>
+          <h1>コードエディタ:CodeMirror を Island の中で動かす</h1>
+          <p>EditorView は Island の中に connect で作り、signal が切れたら destroy する。アクティブなエディタは共有ストアにあり、ステータスバー・アウトライン・書式バーが共有する。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <FormatBar />

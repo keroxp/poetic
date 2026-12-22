@@ -1,8 +1,8 @@
-import { type StanzaDefinition, html, css, defineState } from "poetic";
+import { type Blueprint, html, css, defineState } from "poetic";
 import { describeRoot } from "../support.ts";
 
 /** 学習用:<html> に書かれた data-* と CSS 変数を表示する。 */
-export const DomView = (): StanzaDefinition => {
+export const DomView = (): Blueprint => {
   const [state, actions] = defineState({ text: "" }, { show: (_, text: string) => ({ text }) });
 
   return {

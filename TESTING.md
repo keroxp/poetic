@@ -12,14 +12,14 @@ pnpm run test:browsers    # 手元の Chrome と Firefox
 
 ## DOM の要るテスト
 
-- `mount` / `createRoot` を使うテストは、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の見張り(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の約束と手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。
+- `mount` / `createRoot` を使うテストは、[src/testing/dom.ts](src/testing/dom.ts)(happy-dom。配布物には入らない)を**最初に import** して書く。これが DOM と開発時の DOM 変更検査(`DEV`、[src/env.ts](src/env.ts))を用意する。順序の決まりと手本は [src/testing/harness.test.ts](src/testing/harness.test.ts)。
 - 作った `mount` / `createRoot` の戻り値は `track(…)` に渡す。`afterEach` で止めて、`<body>` を空にする(`createRoot` は文書に 1 つなので、止め忘れると次のテストが落ちる)。
-- スタンザを単体で置くテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
-- 小道具は `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
+- スタンザを単体で配置するテストは、[src/testing/mount.ts](src/testing/mount.ts) の `mount` を使う。必要に応じてテスト用ルートが作られる。
+- テストユーティリティは `host()`、`click` / `fire` / `input`、`flush()`、`deferred()`、`live()`、`captureErrors()`、`assertDev()`。使い方は dom.ts の冒頭に書いてある。
 
 ## 実際のブラウザでのテスト
 
-happy-dom で再現しない振る舞いは、実際のブラウザで確かめる。CSS の適用(`@scope`、`@layer`、入れ子、`@property` の登録と継承)、行を動かしたときのフォーカス、泡立たないイベントの委譲などが対象。Vitest のブラウザモードで、手元の Chrome と Firefox を webdriverio で操る(入口は [browser-tests/run.ts](browser-tests/run.ts)、設定は [browser-tests/vitest.config.ts](browser-tests/vitest.config.ts))。
+happy-dom で再現しない振る舞いは、実際のブラウザで確かめる。CSS の適用(`@scope`、`@layer`、入れ子、`@property` の登録と継承)、行を動かしたときのフォーカス、バブリングしないイベントの委譲などが対象。Vitest のブラウザモードで、手元の Chrome と Firefox を webdriverio で操る(エントリーポイントは [browser-tests/run.ts](browser-tests/run.ts)、設定は [browser-tests/vitest.config.ts](browser-tests/vitest.config.ts))。
 
 ### 書き方
 
@@ -37,4 +37,4 @@ happy-dom で再現しない振る舞いは、実際のブラウザで確かめ�
 
 - ブラウザは、この実行だけのフォルダに作るプロファイルで、別のインスタンスとして headless で起動する(ウインドウを出さず、前面も取らない)。普段のプロファイルには触れない。終わったら、途中で止めても、ブラウザとドライバーを止めてフォルダを消す。
 - ドライバー(chromedriver、geckodriver)は、初回にインターネットから一時フォルダへ落ち、次からはそれを使う。geckodriver は手元(127.0.0.1)にだけ開く。
-- Chrome は、利用者の一時フォルダに空のフォルダ(`com.google.Chrome.chrome_chrome_url_fetcher_.*`)を 1 回に 1 つ残す。途中で止めると、chromedriver と Firefox の空のフォルダや 0 バイトのファイルも残る。普段のブラウザも同じ名前を使うので、名前では消さない。
+- Chrome は、ユーザーの一時フォルダに空のフォルダ(`com.google.Chrome.chrome_chrome_url_fetcher_.*`)を 1 回に 1 つ残す。途中で止めると、chromedriver と Firefox の空のフォルダや 0 バイトのファイルも残る。普段のブラウザも同じ名前を使うので、名前では消さない。

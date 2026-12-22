@@ -1,8 +1,8 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { Island, defineRef, createContext, createRoot, createStore, defineContext, html, css, watch, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
+import { Island, defineRef, createContext, createRoot, createStore, defineContext, html, css, watch, type Blueprint, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
 
-export const Checked = (): StanzaDefinition => {
+export const Checked = (): Blueprint => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
   return {
     view: html(
@@ -59,32 +59,32 @@ export const Checked = (): StanzaDefinition => {
   };
 };
 
-// 束縛の present(…):関数の引数は型から null / undefined を外した束縛
+// バインディングの present(…):関数の引数は型から null / undefined を外したバインディング
 type Doc = { id: string; title: string };
-const DocView = (props: Props<{ doc: Doc }>): StanzaDefinition => {
+const DocView = (props: Props<{ doc: Doc }>): Blueprint => {
   return { view: html(<h2>{props.bind.doc.bind.title}</h2>) };
 };
 
-export const Narrowed = (): StanzaDefinition => {
+export const Narrowed = (): Blueprint => {
   const [state] = defineState({ doc: null as Doc | null, maybe: undefined as Doc | undefined }, {});
   return {
     view: html(
       <div>
         {state.bind.doc.present(doc => <DocView doc={doc} />)}
         {state.bind.maybe.present(doc => <p title={doc.bind.title} />)}
-        {/* @ts-expect-error null を外していない束縛は、Doc を受け取る子に渡せない */}
+        {/* @ts-expect-error null を外していないバインディングは、Doc を受け取る子に渡せない */}
         <DocView doc={state.bind.doc} />
-        {/* @ts-expect-error 関数の外の束縛は null のまま */}
+        {/* @ts-expect-error 関数の外のバインディングは null のまま */}
         {state.bind.doc.present(() => <DocView doc={state.bind.doc} />)}
       </div>
     ),
   };
 };
 
-// 命令:引数のない命令の send はそのまま書け、引数のある命令は .with(…) が要る。型の合わない束縛は渡せない
+// コマンド:引数のないコマンドの send はそのまま書け、引数のあるコマンドは .with(…) が要る。型の合わないバインディングは渡せない
 const pinged = createCommand("pinged");
 const moved = createCommand<number>("moved");
-export const Commands = (): StanzaDefinition => {
+export const Commands = (): Blueprint => {
   const [state] = defineState({ n: 0, label: "x" }, {});
   const ping = defineCommand(pinged);
   const move = defineCommand(moved);
@@ -93,9 +93,9 @@ export const Commands = (): StanzaDefinition => {
       <div>
         <button onclick={ping.send}>ping</button>
         <button onclick={move.send.with(state.bind.n)}>move</button>
-        {/* @ts-expect-error 引数のある命令に .with がない */}
+        {/* @ts-expect-error 引数のあるコマンドに .with がない */}
         <button onclick={move.send}>move</button>
-        {/* @ts-expect-error 型の合わない束縛(number の命令に string) */}
+        {/* @ts-expect-error 型の合わないバインディング(number のコマンドに string) */}
         <button onclick={move.send.with(state.bind.label)}>move</button>
       </div>
     ),
@@ -103,19 +103,19 @@ export const Commands = (): StanzaDefinition => {
 };
 
 // style:css`…` と css.island`…` を 1 つか配列で。素の文字列は渡せない
-export const Styled = (): StanzaDefinition => {
+export const Styled = (): Blueprint => {
   return { view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] };
 };
-export const IslandOnly = (): StanzaDefinition => {
+export const IslandOnly = (): Blueprint => {
   return { view: html(<div></div>), style: css.island`.cm-line { color: red; }` };
 };
-export const RawString = (): StanzaDefinition => {
+export const RawString = (): Blueprint => {
   // @ts-expect-error 素の文字列は css`…` で包む
   return { view: html(<div></div>), style: [css`a {}`, "b {}"] };
 };
 
-// イベントの扱い:.on は定義関数の中で変種を作る。.with と順を問わず組める。知らない欄は書けない
-export const Handled = (): StanzaDefinition => {
+// イベントの扱い:.on はスタンザの中で変種を作る。.with と順を問わず組める。知らないフィールドは書けない
+export const Handled = (): Blueprint => {
   const [state, actions] = defineState({ id: "a" }, { save: st => st, pick: (st, _id: string) => st });
   const submit = actions.save.on({ prevent: true });
   const pick = actions.pick.on({ bubble: true });
@@ -125,9 +125,9 @@ export const Handled = (): StanzaDefinition => {
         <form onsubmit={submit}></form>
         <li onclick={pick.with(state.bind.id)}></li>
         <li onclick={actions.pick.with(state.bind.id).on({ prevent: true, bubble: true })}></li>
-        {/* @ts-expect-error 知らない欄(stop はない) */}
+        {/* @ts-expect-error 知らないフィールド(stop はない) */}
         <form onsubmit={actions.save.on({ stop: true })}></form>
-        {/* @ts-expect-error 引数のある操作は .on の後も .with が要る */}
+        {/* @ts-expect-error 引数のあるアクションは .on の後も .with が要る */}
         <li onclick={pick}></li>
       </div>
     ),
@@ -135,14 +135,14 @@ export const Handled = (): StanzaDefinition => {
 };
 
 // 同じスタンザを JSX と mount の両方に渡せる。
-const App = (): StanzaDefinition => {
+const App = (): Blueprint => {
   return { view: html(<div><Checked /></div>) };
 };
 
-const Text = (props: Props<{ text: string }>): StanzaDefinition => ({
+const Text = (props: Props<{ text: string }>): Blueprint => ({
   view: html(<p>{props.bind.text}</p>),
 });
-const Count = (props: Props<{ count: number }>): StanzaDefinition => ({
+const Count = (props: Props<{ count: number }>): Blueprint => ({
   view: html(<p>{props.bind.count}</p>),
 });
 
@@ -153,7 +153,7 @@ void (() => {
   root.mount(App, document.body);
   // @ts-expect-error createRoot は設定を受け取る
   createRoot(App);
-  // @ts-expect-error JSX の置き場所では doc が必須
+  // @ts-expect-error JSX では doc 属性が必須
   void <DocView />;
 
   const Selected = Math.random() < 0.5 ? Text : Count;
@@ -165,8 +165,8 @@ void (() => {
   root.mount(Selected, document.body, { props: { count: 1 } });
 });
 
-// ---- フォームの値は defineInitial の初期値も束縛(差分プロパティ同期)も書ける。option.selected は初期値か定数だけ ----
-export const FormInitials = (props: Props<{ title: string; done: boolean; n: number; fit: "cover" | "contain" }>): StanzaDefinition => {
+// ---- フォームの値は defineInitial の初期値もバインディング(プロパティのバインディング)も書ける。option.selected は初期値か定数だけ ----
+export const FormInitials = (props: Props<{ title: string; done: boolean; n: number; fit: "cover" | "contain" }>): Blueprint => {
   const [state] = defineState({ on: false, items: [{ id: "a", text: "x" }] }, {});
   const title = defineInitial(props, p => p.title);
   const done = defineInitial(props, p => p.done);
@@ -189,7 +189,7 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
         <select value={props.bind.fit}><option value="cover">c</option><option value="contain">i</option></select>
         <textarea>{props.bind.title}</textarea>
         <textarea value={props.bind.title} />
-        {/* @ts-expect-error option の selected は束縛できない */}
+        {/* @ts-expect-error option の selected はバインドできない */}
         <select><option selected={props.bind.done}>a</option></select>
         {/* @ts-expect-error select の value に定数は書けない */}
         <select value="cover"><option value="cover">c</option></select>
@@ -198,7 +198,7 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
         {/* @ts-expect-error 初期値はほかの属性には書けない */}
         <div title={title} />
         <ul>{rows.map(() => <li><input value={rowText} /></li>)}</ul>
-        {/* option の value や meter の value は初期値ではないので、今までどおり束縛できる */}
+        {/* option の value や meter の value は初期値ではないので、今までどおりバインドできる */}
         <select><option value={props.bind.title}>a</option></select>
         <meter value={props.bind.n} />
       </form>
@@ -210,7 +210,7 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
 const sampleCtx = createContext<{ open(id: string): void; reset(): void; label: string }>("sample");
 const primitiveCtx = createContext<string>("locale", { default: "ja" });
 const sampleStore = createStore({ initial: { tab: "a", n: 1 }, actions: {} });
-export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): StanzaDefinition => {
+export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): Blueprint => {
   const ctx = defineContext(sampleCtx);
   const locale = defineContext(primitiveCtx);
   // @ts-expect-error プリミティブ型の context はプロトタイプメソッドを ActionRef として露出しない
@@ -219,7 +219,7 @@ export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ra
   const emptyCheck = props.bind.active.when("", null);
   const trueCheck = props.bind.active.when("true");
   const label = props.bind.active.when("on", "off");
-  // @ts-expect-error when は boolean の束縛にだけ付けられる
+  // @ts-expect-error when は boolean のバインディングにだけ付けられる
   void props.bind.ratio.when("a", "b");
   return {
     view: html(
@@ -246,7 +246,7 @@ export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ra
   };
 };
 
-export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } | null; title: string | null }>): StanzaDefinition => ({
+export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } | null; title: string | null }>): Blueprint => ({
   view: html(
     <div>
       <input id={props.bind.doc.bind.id} min={props.bind.doc.bind.min} title={props.bind.title} />
@@ -256,7 +256,7 @@ export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } |
   ),
 });
 
-export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): StanzaDefinition => {
+export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): Blueprint => {
   const open = defineHandler<MouseEvent>(({ use }, event) => use(props).open(event.detail >= 2));
   const key = defineHandler((_, event: KeyboardEvent) => event.isComposing);
   const drag = defineHandler<DragEvent>((_, event) => event.dataTransfer?.getData("text/plain"));
@@ -276,15 +276,15 @@ export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): Stanz
         <svg onclick={drag} />
         {/* @ts-expect-error ハンドラは通常の属性に書けない */}
         <p title={open} />
-        {/* @ts-expect-error 無名関数を直接 JSX に置かない */}
+        {/* @ts-expect-error 無名関数を直接 JSX に書かない */}
         <button onclick={() => {}} />
       </div>
     ),
   };
 };
 
-// Island:イベント属性(on で始まる名前)は、文字列でも操作でも書けない
-export const IslandEvents = (): StanzaDefinition => {
+// Island:イベント属性(on で始まる名前)は、文字列でもアクションでも書けない
+export const IslandEvents = (): Blueprint => {
   const [, actions] = defineState({}, { go: st => st });
   const body = defineRef(Island);
   return {
@@ -293,7 +293,7 @@ export const IslandEvents = (): StanzaDefinition => {
         <Island ref={body} class="ok" />
         {/* @ts-expect-error Island に onclick="…" は書けない(文字列がそのまま実行される) */}
         <Island ref={body} onclick="alert(1)" />
-        {/* @ts-expect-error Island に操作も書けない */}
+        {/* @ts-expect-error Island にアクションも書けない */}
         <Island ref={body} onclick={actions.go} />
         {/* @ts-expect-error React の名前も同じ */}
         <Island ref={body} onClick={actions.go} />

@@ -1,18 +1,18 @@
 // 対象:src/runtime/each.ts の stableRows
 // 既存の行が並びどおりにテンプレートのすぐ後ろへ続くなら、動かす行を探さない。続いていなければ、前と同じ探し方に戻る。
-// 行が動いたかは、置き場所の子の追加(MutationObserver)で数える。
+// 行が動いたかは、行の親要素の子の追加(MutationObserver)で数える。
 // testing/dom.ts を最初に import する
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState, defineEach } from "../index.ts";
+import { html, type Blueprint, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 const keyed = (initial: string[]) => {
   let set!: (ids: string[]) => void;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ids: initial }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {
@@ -40,13 +40,13 @@ test("行の間に外の要素があっても、並びどおりなら既存の�
   assert.deepEqual(l.moved(["a", "b", "c", "d"]), []);
   assert.deepEqual(l.keys(), ["TEMPLATE", "a", "HR", "b", "c", "d"]);
 });
-test("外のコードが行の順を変えていたら、次の描き直しで並びに戻す", () => {
+test("外のコードが行の順を変えていたら、次の再描画で並びに戻す", () => {
   const l = keyed(["a", "b", "c"]);
   l.list.append(l.row("a"));
   l.moved(["a", "b", "c", "d"]);
   assert.deepEqual(l.keys().filter(k => k !== "TEMPLATE"), ["a", "b", "c", "d"]);
 });
-test("外のコードが行を置き場所の外へ出していたら、置き場所に戻す", () => {
+test("外のコードが行を行の親要素の外へ出していたら、行の親要素に戻す", () => {
   const l = keyed(["a", "b", "c"]);
   const b = l.row("b"); b.remove(); document.body.append(b);
   l.moved(["a", "b", "c", "d"]);

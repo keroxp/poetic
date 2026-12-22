@@ -1,12 +1,12 @@
-import { type StanzaDefinition, html, css } from "poetic";
+import { type Blueprint, html, css } from "poetic";
 import { Detail, DocList, Header } from "./library.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   return {
     view: html(
       <div>
         <header class="sample-header">
-          <h1>文書の一覧:ストア、項目ごとの props、差分の描き直し</h1>
+          <h1>文書の一覧:ストア、項目ごとの props、差分の再描画</h1>
           <p>共有状態はストアが持つ。件数・一覧・詳細は defineStore で読み、間では何も中継しない。行は一覧から props を受け取る。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>

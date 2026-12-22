@@ -1,9 +1,9 @@
-import { type StanzaDefinition, html, css, type Props, defineRef, defineDerived, defineEach, defineStore, defineHandler } from "poetic";
+import { type Blueprint, html, css, type Props, defineRef, defineDerived, defineEach, defineStore, defineHandler } from "poetic";
 import * as model from "./library.model.ts";
 import { libraryStore } from "./library.store.ts";
 
 /** 件数と、絞り込みの切り替え。ストアから計算する */
-export const Header = (): StanzaDefinition => {
+export const Header = (): Blueprint => {
   const lib = defineStore(libraryStore);
   const sum = defineDerived(lib, model.summary);
   return {
@@ -33,9 +33,9 @@ interface RowProps extends RowActions, Pick<model.Doc, "id" | "title" | "starred
 
 /**
  * 一覧の行。表示する値と、一覧が渡したストアのアクションを props で受け取る。
- * 行は defineStore しない(300 行がストアの変化のたびに描き直されるのを避ける。一覧が差分で描き直す)
+ * 行は defineStore しない(300 行がストアの変化のたびに再描画されるのを避ける。一覧が差分で再描画する)
  */
-export const DocRow = (props: Props<RowProps>): StanzaDefinition => {
+export const DocRow = (props: Props<RowProps>): Blueprint => {
   return {
     view: html(
       <li class="row" data-selected={props.bind.selected}>
@@ -55,7 +55,7 @@ export const DocRow = (props: Props<RowProps>): StanzaDefinition => {
 };
 
 /** 一覧。ストアから行の項目を作り、行に印と選択のアクションを渡す */
-export const DocList = (): StanzaDefinition => {
+export const DocList = (): Blueprint => {
   const lib = defineStore(libraryStore);
   const rows = defineEach(lib, model.rows, row => row.id);
 
@@ -81,8 +81,8 @@ export const DocList = (): StanzaDefinition => {
   };
 };
 
-/** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親の束縛を渡していける */
-export const Meta = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
+/** 文書の付帯情報。受け取った文書(props)から計算する。何段か下でも、親のバインディングを渡していける */
+export const Meta = (props: Props<{ doc: model.Doc }>): Blueprint => {
   return {
     view: html(
       <dl class="meta">
@@ -99,8 +99,8 @@ export const Meta = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
   };
 };
 
-/** 選んだ文書の編集。入力欄の value は差分プロパティ同期で揃え、確定時にストアへ送る */
-export const DocEditor = (props: Props<{ doc: model.Doc }>): StanzaDefinition => {
+/** 選んだ文書の編集。入力欄の value はプロパティのバインディングで揃え、確定時にストアへ送る */
+export const DocEditor = (props: Props<{ doc: model.Doc }>): Blueprint => {
   const lib = defineStore(libraryStore);
   const input = defineRef("input");
   const commit = defineHandler(({ use }) => {
@@ -124,8 +124,8 @@ export const DocEditor = (props: Props<{ doc: model.Doc }>): StanzaDefinition =>
   };
 };
 
-/** 右側。ストアから選んでいる文書を引き、選んでいる間だけ編集のスタンザを置いて渡す(present(…) の中では null でない) */
-export const Detail = (): StanzaDefinition => {
+/** 右側。ストアから選んでいる文書を引き、選んでいる間だけ編集のスタンザを配置して渡す(present(…) の中では null でない) */
+export const Detail = (): Blueprint => {
   const cur = defineDerived(defineStore(libraryStore), model.selection);
   return {
     view: html(

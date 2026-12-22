@@ -102,15 +102,15 @@ export const REACT_NAMES: Readonly<Record<string, string>> = {
 
 /**
  * フォームの値の属性。HTML では初期値(defaultValue / defaultChecked / defaultSelected)で、
- * defineInitial で 1 回だけ入れられる。<input> の value / checked は束縛も書け(差分プロパティ同期)、
- * <select> の value と <textarea> の中身 / value も束縛できる。<option> の selected は初期値か定数だけ。
+ * defineInitial で 1 回だけ入れられる。<input> の value / checked はバインディングも書け(プロパティのバインディング)、
+ * <select> の value と <textarea> の中身 / value もバインドできる。<option> の selected は初期値か定数だけ。
  */
 export const INITIAL_ATTRS = {
   input: ["value", "checked"],
   option: ["selected"],
 } as const satisfies Record<string, readonly string[]>;
 
-/** 取っ手と束縛で、利用者が編集する値ではなく固定の value 属性として扱う input の type。file は "" の解除だけ許す */
+/** 要素ハンドルとバインディングで、ユーザーが編集する値ではなく固定の value 属性として扱う input の type。file は "" の解除だけ許す */
 export const FIXED_VALUE_TYPES: ReadonlySet<string> = new Set(["checkbox", "radio", "hidden", "button", "submit", "reset", "image", "file"]);
 
 export function isInitialAttr(tag: string, name: string): boolean {

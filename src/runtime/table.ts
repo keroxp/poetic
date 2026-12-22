@@ -1,7 +1,7 @@
-// 束縛の表と索引(W34)。
-// 束縛(data-bind)、条件(present / &&)、束縛を受け取る子を「記録(Rec)」にして、インスタンスごとに持つ。
-// 記録は、場所(出どころと欄)から引ける索引に載る。状態が変わったら、変わった欄の記録だけを当て直す。
-// 記録は、構造が変わるとき(行の複製・取り外し、条件で置く・外す)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
+// バインディングテーブルとインデックス(W34)。
+// バインディング(data-bind)、条件(present)、バインディングを受け取る子を「レコード(Rec)」にして、インスタンスごとに持つ。
+// レコードは、パス(ソースとフィールド)から引けるインデックスに載る。状態が変わったら、変わったフィールドのレコードだけを更新する。
+// レコードは、構造が変わるとき(行のクローン・削除、条件による挿入・削除)だけ足し引きする。DOM を探し直すのは、そのときの部分木だけ。
 
 import { type Def, type ParsedPath, parsePath } from "../define.ts";
 import type { Instance } from "./context.ts";
@@ -15,31 +15,31 @@ type RecKind = "bind" | "when" | "stanza-when" | "child";
 const NONE = Symbol("none");
 
 export interface UnitNode {
-  /** 行・条件で置いた要素・子のスタンザの根。インスタンスの根の単位は root が根の要素 */
+  /** 行・条件で配置した要素・子のスタンザのルート要素。インスタンスのルート要素のユニットは root がルート要素 */
   root: Element;
   recs: Set<Rec>;
   kids: Set<UnitNode>;
   parent: UnitNode | undefined;
-  /** この単位の中にある、inst が置いた子のインスタンスの根(止めるときに引く) */
+  /** このユニットの中にある、inst が配置した子のインスタンスのルート要素(止めるときに引く) */
   childEls: Set<Element>;
 }
 
 interface EqGroup {
   /** 相手の側の、前に見た値 */
   last: unknown;
-  /** こちら側の値 → その値の記録(相手が変わったら、前と後の値の記録だけ当て直す) */
+  /** こちら側の値 → その値のレコード(相手が変わったら、前と後の値のレコードだけ更新する) */
   byValue: Map<unknown, Set<Rec>>;
 }
 
 interface Watch {
-  /** 欄(最初の段)→ その欄を読む記録 */
+  /** フィールド(最初の段)→ そのフィールドを読むレコード */
   fields: Map<string, Set<Rec>>;
-  /** 欄ごとの、前に見た値 */
+  /** フィールドごとの、前に見た値 */
   last: Map<string, unknown>;
-  /** 出どころそのものを読む記録 */
+  /** ソースそのものを読むレコード */
   whole: Set<Rec>;
   lastWhole: unknown;
-  /** 場所(key)→ 「行の値と比べる」束縛 */
+  /** パス(key)→ 「行の値と比べる」バインディング */
   eq: Map<string, EqGroup>;
 }
 
@@ -54,20 +54,20 @@ export interface Rec {
   unit: UnitNode | undefined;
   dead: boolean;
   unlinks: (() => void)[];
-  /** 行の項目だけを読む記録の、読む欄(最初の段)と前の値。変わっていない行の記録は当て直さない */
+  /** 行の項目だけを読むレコードの、読むフィールド(最初の段)と前の値。変わっていない行のレコードは更新しない */
   row: { top: string | undefined; last: unknown } | undefined;
-  /** 「行の値と比べる」束縛の、こちら側の値と、載せた群 */
+  /** 「行の値と比べる」バインディングの、こちら側の値と、載せたグループ */
   eq: { group: EqGroup; value: unknown } | undefined;
-  /** 行の項目を読む記録の、その行(行は記録より長く生きるので、引くたびに DOM をたどらない) */
+  /** 行の項目を読むレコードの、その行(行はレコードより長く生きるので、引くたびに DOM をたどらない) */
   at: RowAt | undefined;
   /**
-   * 行の記録:その行の項目だけを読む束縛を、行ごとに 1 つの記録にまとめたもの(el は行の根)。
-   * 項目が変わったら束縛を順に読み、前に書いた値と違うものだけを書く
+   * 行グループ:その行の項目だけを読むバインディングを、行ごとに 1 つのレコードにまとめたもの(el は行のルート要素)。
+   * 項目が変わったらバインディングを順に読み、前に書いた値と違うものだけを書く
    */
   group: GroupBind[] | undefined;
 }
 
-/** 行の記録の束縛 1 つ。last は前に書いた値 */
+/** 行グループのバインディング 1 つ。last は前に書いた値 */
 export interface GroupBind { el: Element; name: string; parsed: ParsedPath; last: unknown }
 
 export interface Table {
@@ -75,11 +75,11 @@ export interface Table {
   units: Map<Element, UnitNode>;
   pending: Record<RecKind, Set<Rec>>;
   watch: Map<string, Watch>;
-  /** "一覧の置き場所の番号:行のキー" → その行の項目を読む記録 */
+  /** "一覧の行コンテナの番号:行のキー" → その行の項目を読むレコード */
   rowRecs: Map<string, Set<Rec>>;
-  /** <select value={...}> の束縛記録(option の追加・更新後に value を同期し直す) */
+  /** <select value={...}> のバインディングレコード(option の追加・更新後に value を同期し直す) */
   selects: Set<Rec>;
-  /** 単位を足し引きした数(置かれていない一覧を、構造が変わるまで探し直さないために数える) */
+  /** ユニットを足し引きした数(配置されていない一覧を、構造が変わるまで探し直さないために数える) */
   version: number;
 }
 
@@ -92,7 +92,7 @@ export function createTable(root: Element): Table {
   };
 }
 
-/** 単位の根になる要素か(行、条件で置いた要素、inst が置いた子のスタンザの根)。持ち主は呼ぶ側が確かめる。 */
+/** ユニットのルート要素になる要素か(行、条件で配置した要素、inst が配置した子のスタンザのルート要素)。所有者は呼ぶ側が確かめる。 */
 function unitRootCandidate(el: Element): boolean {
   return el.hasAttribute("data-key") || el.hasAttribute("data-when-shown") || el.hasAttribute("data-stanza");
 }
@@ -119,7 +119,7 @@ export function ensureUnit(inst: Instance, el: Element): UnitNode {
   return unit;
 }
 
-/** 単位(とその中の単位)の記録を外す。 */
+/** ユニット(とその中のユニット)のレコードを取り除く。 */
 export function dropUnit(inst: Instance, el: Element) {
   const unit = inst.table.units.get(el);
   if (!unit) return;
@@ -155,7 +155,7 @@ function topOf(key: string): string {
   return dot < 0 ? key : key.slice(0, dot);
 }
 
-/** 記録が読む場所を、索引に載せる。at は、行の項目を読むときの行(分かっていれば) */
+/** レコードが読むパスを、インデックスに載せる。at は、行の項目を読むときの行(分かっていれば) */
 function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean, known?: RowAt) {
   const { source, key } = parsed;
   if (source.startsWith("r")) {
@@ -184,7 +184,7 @@ function linkPath(inst: Instance, rec: Rec, parsed: ParsedPath, single: boolean,
   rec.unlinks.push(() => { set.delete(rec); if (!set.size) { watch.fields.delete(top); watch.last.delete(top); } });
 }
 
-/** 「行の値と比べる」束縛の相手の側を、値で引ける群に載せる。相手が行の項目なら、ふつうの場所として載せる。 */
+/** 「行の値と比べる」バインディングの相手の側を、値で引けるグループに載せる。相手が行の項目なら、ふつうのパスとして載せる。 */
 function linkEq(inst: Instance, rec: Rec, other: ParsedPath, known?: RowAt) {
   if (other.source.startsWith("r")) { linkPath(inst, rec, other, false, known); return; }
   const watch = watchOf(inst, other.source);
@@ -192,7 +192,7 @@ function linkEq(inst: Instance, rec: Rec, other: ParsedPath, known?: RowAt) {
   let group = watch.eq.get(id);
   if (!group) watch.eq.set(id, group = { last: rawValueAt(inst, inst.root, other.source, other.key, ""), byValue: new Map() });
   rec.eq = { group, value: NONE };
-  // 群は空になっても残す(まだ当て直していない記録が、この群に載る)
+  // グループは空になっても残す(まだ更新していないレコードが、このグループに載る)
   rec.unlinks.push(() => {
     const e = rec.eq;
     if (!e) return;
@@ -206,7 +206,7 @@ function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst,
   rec.unit = unit;
   unit.recs.add(rec);
   if (known) {
-    // 行の段取り(rowPlan)から:場所は解いてあり、行も分かっている
+    // 行のプラン(rowPlan)から:パスは解析してあり、行も分かっている
     rec.parsed = known.parsed;
     linkPath(inst, rec, known.parsed, true, known.at);
     if (known.other) { linkEq(inst, rec, known.other, known.at); rec.row = undefined; }
@@ -219,28 +219,28 @@ function addRec(inst: Instance, rec: Rec, pending: boolean, unit = unitFor(inst,
       linkPath(inst, rec, parsed, single);
       if (parsed.test?.bind !== undefined) {
         const other = parsePath(parsed.test.bind);
-        if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子の記録は、相手の欄が変わるたびに見る
+        if (rec.kind === "child") linkPath(inst, rec, other, false);   // 子のレコードは、相手のフィールドが変わるたびに見る
         else linkEq(inst, rec, other);
       }
     }
-    if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読む記録は、項目が変わったら必ず当て直す
+    if (rec.row && paths.length === 1 && parsePath(paths[0]!).test?.bind !== undefined) rec.row = undefined;   // 相手も読むレコードは、項目が変わったら必ず更新する
   }
   if (rec.kind === "bind" && rec.el.localName === "select" && rec.name === "value") inst.table.selects.add(rec);
   if (pending) inst.table.pending[rec.kind].add(rec);
 }
 
-/** 子の根の data-stanza-needs にある、束縛(props)の場所。 */
+/** 子のルート要素の data-stanza-needs にある、バインディング(props)のパス。 */
 function childPaths(el: Element): string[] {
   return needsOf(el)?.paths ?? [];
 }
 
 const TABLE_SELECTOR = "[data-bind],[data-init],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
 
-/** scope(とその中)にある、inst の束縛・条件・単位を表に足す。起動時と、行や条件で要素を置いたときに呼ぶ。 */
+/** scope(とその中)にある、inst のバインディング・条件・ユニットを表に足す。初期化時と、行や条件で要素を配置したときに呼ぶ。 */
 export function registerSubtree(inst: Instance, scope: Element) {
   const all = [...(scope.matches(TABLE_SELECTOR) ? [scope] : []), ...scope.querySelectorAll(TABLE_SELECTOR)];
   for (const el of all) {
-    // 子のスタンザの根は、置いた側(placementOwner)の単位に数える。それ以外は、要素の持ち主が inst のものだけ
+    // 子のスタンザのルート要素は、親スタンザ(placementOwner)のユニットに数える。それ以外は、要素の所有者が inst のものだけ
     if (el.hasAttribute("data-stanza")) {
       if (placementOwner(el) === inst.root && unitRootCandidate(el)) ensureUnit(inst, el);
     }
@@ -251,7 +251,7 @@ export function registerSubtree(inst: Instance, scope: Element) {
       if (el.hasAttribute("data-stanza-when")) addRec(inst, newRec("stanza-when", el, "", el.getAttribute("data-stanza-when")!), true);
       continue;
     }
-    applyInitials(inst, el);   // フォームの初期値は、置いたときに 1 回だけ入れる(表には載せない)
+    applyInitials(inst, el);   // フォームの初期値は、配置したときに 1 回だけ入れる(表には載せない)
     const bind = el.getAttribute("data-bind");
     if (bind === null) continue;
     for (const entry of bind.split(" ")) {
@@ -266,25 +266,25 @@ function newRec(kind: RecKind, el: Element, name: string, path: string): Rec {
   return { kind, el, name, path, parsed: undefined, unit: undefined, dead: false, unlinks: [], row: undefined, eq: undefined, at: undefined, group: undefined };
 }
 
-// ---- 行の段取り ----
-// 要素の行は、どれも同じテンプレートの複製なので、束縛のある要素の位置(根からの子の番号)と、解いた場所は行ごとに変わらない。
-// 最初の行で registerSubtree と同じように探して段取りに書き留め、2 行目からは位置をたどるだけで記録を作る
-// (querySelectorAll、持ち主の判定、data-bind の分解、parsePath を行ごとにしない)。
+// ---- 行のプラン ----
+// 要素の行は、どれも同じテンプレートのクローンなので、バインディングのある要素の位置(ルート要素からの子の番号)と、解析したパスは行ごとに変わらない。
+// 最初の行で registerSubtree と同じように探してプランに書き留め、2 行目からは位置をたどるだけでレコードを作る
+// (querySelectorAll、所有者の判定、data-bind の分解、parsePath を行ごとにしない)。
 
 interface PlanBind { name: string; path: string; parsed: ParsedPath; other: ParsedPath | undefined }
 interface PlanEntry {
-  /** 行の根から、子の要素の番号をたどる道 */
+  /** 行のルート要素から、子の要素の番号をたどる道 */
   steps: number[];
   init: boolean;
   binds: PlanBind[];
   when: string | undefined;
 }
-/** 定義 → 一覧の番号 → 行の段取り。null は段取りにできない行(行の中に子のスタンザや置いた要素がある) */
+/** 定義 → 一覧の番号 → 行のプラン。null はプランにできない行(行の中に子のスタンザや配置した要素がある) */
 const plans = new WeakMap<Def, (PlanEntry[] | null | undefined)[]>();
 
 /**
- * 新しく複製した要素の行の、束縛・条件・初期値を表に足す。at はその行。最初の行で段取りを作り、
- * 2 行目からは段取りに従う。段取りにできない行は registerSubtree に任せる。
+ * 新しくクローンした要素の行の、バインディング・条件・初期値を表に足す。at はその行。最初の行でプランを作り、
+ * 2 行目からはプランに従う。プランにできない行は registerSubtree に任せる。
  */
 export function registerRow(inst: Instance, row: Element, at: RowAt) {
   let byIndex = plans.get(inst.def);
@@ -293,7 +293,7 @@ export function registerRow(inst: Instance, row: Element, at: RowAt) {
   if (plan === undefined) plan = byIndex[at.site.index] = planOf(inst, row);
   if (plan === null) { registerSubtree(inst, row); return; }
   const unit = ensureUnit(inst, row);
-  // この行の項目だけを読む束縛は、行の記録 1 つにまとめる。外の値(状態、外側の行)を読む束縛は、それぞれ記録にする
+  // この行の項目だけを読むバインディングは、行グループ 1 つにまとめる。行の外の値(状態、外側の行)を読むバインディングは、それぞれレコードにする
   const own = `r${at.site.index}`;
   const group: GroupBind[] = [];
   for (const entry of plan) {
@@ -316,7 +316,7 @@ export function registerRow(inst: Instance, row: Element, at: RowAt) {
   inst.table.pending.bind.add(rec);
 }
 
-/** 行の記録を、行の項目の索引に載せる。 */
+/** 行グループを、行の項目のインデックスに載せる。 */
 function linkRow(inst: Instance, rec: Rec, at: RowAt) {
   const id = `${at.site.id}:${at.key}`;
   let set = inst.table.rowRecs.get(id);
@@ -325,18 +325,18 @@ function linkRow(inst: Instance, rec: Rec, at: RowAt) {
   rec.unlinks.push(() => { set.delete(rec); if (!set.size) inst.table.rowRecs.delete(id); });
 }
 
-/** 行の記録の束縛の、まだ書いていない印(last の初期値) */
+/** 行グループのバインディングの、まだ書いていないことを示すマーカー(last の初期値) */
 export const UNWRITTEN = NONE;
 
-// ---- 起動の段取り ----
-// スタンザの根も、起動するときはどれもテンプレートの複製なので、自分の束縛・条件・子のスタンザの位置は定義ごとに変わらない。
-// 最初の起動で registerSubtree と同じように探して書き留め、2 回目からは位置をたどる。差し込み口の中身(置いた側のもの)は
-// 置き場所ごとに違うが、自分のものではないので段取りに入らず、自分の要素の位置も変えない。
-// 念のため、たどった要素の印(data-bind、data-stanza、条件の場所)が書き留めたものと違えば、探す方に戻す。
+// ---- 初期化のプラン ----
+// スタンザのルート要素も、初期化するときはどれもテンプレートのクローンなので、自分のバインディング・条件・子のスタンザの位置はスタンザごとに変わらない。
+// 最初の初期化で registerSubtree と同じように探して書き留め、2 回目からは位置をたどる。スロットの子要素(親スタンザのもの)は
+// インスタンスごとに違うが、自分のものではないのでプランに入らず、自分の要素の位置も変えない。
+// 念のため、たどった要素のマーカー(data-bind、data-stanza、条件のパス)が書き留めたものと違えば、探す方に戻す。
 
 interface RootEntry {
   steps: number[];
-  /** 子のスタンザの根(置いた側の単位にする)なら、その ID */
+  /** 子のスタンザのルート要素(親スタンザのユニットにする)なら、その ID */
   child: string | undefined;
   /** data-bind の文字列(たどった先が同じ要素か確かめる) */
   bindText: string | null;
@@ -348,8 +348,8 @@ interface RootEntry {
 const rootPlans = new WeakMap<Def, RootEntry[] | null>();
 
 /**
- * 起動するスタンザの根の、束縛・条件・初期値・子の単位を表に足し、自分が置いた子のスタンザの根を返す。
- * 段取りがあれば位置をたどり、なければ探して段取りを作る。段取りが合わなければ探す(registerSubtree と ownedStanzas)。
+ * 初期化するスタンザのルート要素の、バインディング・条件・初期値・子のユニットを表に足し、自分が配置した子のスタンザのルート要素を返す。
+ * プランがあれば位置をたどり、なければ探してプランを作る。プランが合わなければ探す(registerSubtree と ownedStanzas)。
  */
 export function registerRoot(inst: Instance): Element[] {
   const root = inst.root;
@@ -372,7 +372,7 @@ export function registerRoot(inst: Instance): Element[] {
   return children;
 }
 
-/** 段取りの位置をたどる。印が合わなければ undefined */
+/** プランの位置をたどる。マーカーが合わなければ undefined */
 function followPlan(root: Element, plan: RootEntry[]): Element[] | undefined {
   const els: Element[] = [];
   for (const entry of plan) {
@@ -387,7 +387,7 @@ function followPlan(root: Element, plan: RootEntry[]): Element[] | undefined {
   return els;
 }
 
-/** 起動したばかりの根(テンプレートの複製)を探して、段取りを作る。行や条件で置いた要素があれば null(複製のままではない) */
+/** 初期化したばかりのルート要素(テンプレートのクローン)を探して、プランを作る。行や条件で配置した要素があれば null(クローンのままではない) */
 function rootPlanOf(inst: Instance): RootEntry[] | null {
   const root = inst.root;
   const entries: RootEntry[] = [];
@@ -421,7 +421,7 @@ function rootPlanOf(inst: Instance): RootEntry[] | null {
   return entries;
 }
 
-/** 行 row(DOM に置いたもの)を探して、段取りを作る。段取りにできなければ null。 */
+/** 行 row(DOM に配置したもの)を探して、プランを作る。プランにできなければ null。 */
 function planOf(inst: Instance, row: Element): PlanEntry[] | null {
   const entries: PlanEntry[] = [];
   const all = [...(row.matches(TABLE_SELECTOR) ? [row] : []), ...row.querySelectorAll(TABLE_SELECTOR)];
@@ -448,14 +448,14 @@ function planOf(inst: Instance, row: Element): PlanEntry[] | null {
   return entries;
 }
 
-/** inst が置いた子のインスタンスを、表に足す(止める単位と、束縛を受け取る子の記録)。 */
+/** inst が配置した子のインスタンスを、表に足す(止めるユニットと、バインディングを受け取る子のレコード)。 */
 export function trackChild(inst: Instance, el: Element) {
   const unit = unitFor(inst, el);
   unit.childEls.add(el);
   if (childPaths(el).length) addRec(inst, newRec("child", el, "", ""), false);
 }
 
-/** 変わった出どころの欄を読む記録を、当て直す対象に積む。描き直しの最初に呼ぶ。 */
+/** 変わったソースのフィールドを読むレコードを、更新する対象に積む。再描画の最初に呼ぶ。 */
 export function detectChanges(inst: Instance) {
   const { pending } = inst.table;
   const mark = (recs: Iterable<Rec>) => { for (const rec of recs) pending[rec.kind].add(rec); };
@@ -473,7 +473,7 @@ export function detectChanges(inst: Instance) {
       if (Object.is(now, group.last)) continue;
       const before = group.last;
       group.last = now;
-      // 相手が前の値から今の値に変わった。比べる値がそのどちらかの記録だけが、答えが変わる
+      // 相手が前の値から今の値に変わった。比べる値がそのどちらかのレコードだけが、答えが変わる
       const a = group.byValue.get(before);
       const b = group.byValue.get(now);
       if (a) mark(a);
@@ -482,7 +482,7 @@ export function detectChanges(inst: Instance) {
   }
 }
 
-/** 項目の変わった行の、項目を読む記録を、当て直す対象に積む。site は一覧の置き場所の番号。 */
+/** 項目の変わった行の、項目を読むレコードを、更新する対象に積む。site は一覧の行コンテナの番号。 */
 export function markRow(inst: Instance, site: number, key: string, item: object) {
   const recs = inst.table.rowRecs.get(`${site}:${key}`);
   if (!recs) return;
@@ -495,7 +495,7 @@ export function markRow(inst: Instance, site: number, key: string, item: object)
   }
 }
 
-/** 記録の行の項目の、いまの値(行の項目だけを読む記録が、当て直したあとに覚える)。 */
+/** レコードの行の項目の、いまの値(行の項目だけを読むレコードが、更新したあとに覚える)。 */
 export function rememberRow(inst: Instance, rec: Rec) {
   if (!rec.row || !rec.at) return;
   const item = rowsOf(inst, rec.at.site)?.get(rec.at.key);

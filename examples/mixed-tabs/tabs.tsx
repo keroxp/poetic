@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, defineEach, defineInitial } from "poetic";
+import { type Blueprint, html, css, type Props, defineState, defineRef, defineDerived, defineEach, defineInitial } from "poetic";
 import { editorChannel } from "./editor.channel.ts";
 import * as model from "./tabs.model.ts";
 
@@ -14,8 +14,8 @@ interface DocNeeds {
 }
 
 /** 文書。入力中の下書きと確定した本文を親の項目に保存する。 */
-export const DocView = (props: Props<DocNeeds>): StanzaDefinition => {
-  const draft = defineInitial(props, p => p.draft);   // 欄の初めの値。入力中の値は欄が持ち、input で親に返す
+export const DocView = (props: Props<DocNeeds>): Blueprint => {
+  const draft = defineInitial(props, p => p.draft);   // フォームコントロールの初めの値。入力中の値はフォームコントロールが持ち、input で親に返す
   const area = defineRef("textarea");
 
   return {
@@ -50,8 +50,8 @@ interface ImageNeeds {
   toggle: () => void;
 }
 
-/** 画像。拡大状態は親が持つ。画像を置いている間だけ z キーを受け取る。 */
-export const ImageView = (props: Props<ImageNeeds>): StanzaDefinition => {
+/** 画像。拡大状態は親が持つ。画像を配置している間だけ z キーを受け取る。 */
+export const ImageView = (props: Props<ImageNeeds>): Blueprint => {
   return {
     view: html(
       <figure class="image" data-zoomed={props.bind.zoomed}>
@@ -84,8 +84,8 @@ interface FontProps {
   fontDown: () => void;
 }
 
-/** 設定。値は親の状態にあり、束縛で受け取って表示し、親のアクションで変える */
-export const SettingsView = (props: Props<FontProps>): StanzaDefinition => {
+/** 設定。値は親の状態にあり、バインディングで受け取って表示し、親のアクションで変える */
+export const SettingsView = (props: Props<FontProps>): Blueprint => {
   return {
     view: html(
       <div class="settings">
@@ -109,8 +109,8 @@ interface BodyProps extends model.TabView, FontProps {
   toggleZoom: (id: string) => void;
 }
 
-/** キーで使い回す行。選択中だけパネルを置き、種類に応じて中身を切り替える。 */
-export const TabBody = (props: Props<BodyProps>): StanzaDefinition => {
+/** キーで再利用する行。選択中だけパネルを配置し、種類に応じて中身を切り替える。 */
+export const TabBody = (props: Props<BodyProps>): Blueprint => {
   return {
     view: html(
       <div class="body">
@@ -129,7 +129,7 @@ export const TabBody = (props: Props<BodyProps>): StanzaDefinition => {
 
 // ---- 全体 ----
 
-export const Workspace = (props: Props<FontProps>): StanzaDefinition => {
+export const Workspace = (props: Props<FontProps>): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const strip = defineEach(state, model.tabs, tab => tab.id);

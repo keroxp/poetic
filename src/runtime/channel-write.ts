@@ -7,7 +7,7 @@ import { guard } from "./error.ts";
 import { observeLive } from "./live.ts";
 import { runtimeWrite } from "./watch.ts";
 
-/** チャネルが書いている属性。開発時の見張りが使う。 */
+/** チャネルが書いている属性。開発時の DOM 変更検査が使う。 */
 export const channelAttrs = new Set<string>();
 
 function readChannel(write: ChannelWrite) {
@@ -25,7 +25,7 @@ export function startChannels(channels: readonly ChannelWrite[], signal: AbortSi
   const names = new Set<string>();
   for (const write of entries) {
     if (!(write instanceof ChannelWrite) || !isLive(write.source)) {
-      throw new TypeError("channels には channel.from(store または LiveValue, …) を並べます");
+      throw new TypeError("channels には channel.from(store または Feed, …) を並べます");
     }
     if (names.has(write.channel.name)) throw new Error(`チャネル ${write.channel.name} を channels に 2 回書いています`);
     names.add(write.channel.name);

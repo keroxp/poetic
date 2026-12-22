@@ -3,13 +3,13 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, Island, type StanzaDefinition, type LiveValue, type Props, defineState, defineRef, defineDerived, defineEach } from "../index.ts";
+import { html, Island, type Blueprint, type Feed, type Props, defineState, defineRef, defineDerived, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-/** 状態を持つカウンタ。定義は 1 つで、何か所に置いてもよい */
-const Counter = (): StanzaDefinition => {
+/** 状態を持つカウンタ。定義は 1 つで、何か所に配置してもよい */
+const Counter = (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [
     jsx("output", { children: state.bind.n }),
@@ -22,7 +22,7 @@ const stanzaId = (el: Element) => el.getAttribute("data-stanza")!;
 
 const text = (el: ParentNode, selector = "output") => el.querySelector(selector)?.textContent;
 
-/** LiveValue の購読の数と、渡された signal を記録する */
+/** Feed の購読の数と、渡された signal を記録する */
 function spyLive<T>(initial: T) {
   const v = live(initial);
   const signals: (AbortSignal | undefined)[] = [];
@@ -39,7 +39,7 @@ function spyLive<T>(initial: T) {
 
 // ---- props:固定値 ----
 
-const Title = (props: Props<{ text: string; count: number }>): StanzaDefinition => {
+const Title = (props: Props<{ text: string; count: number }>): Blueprint => {
   return {
     view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: props.bind.count })] })),
   };
@@ -47,17 +47,17 @@ const Title = (props: Props<{ text: string; count: number }>): StanzaDefinition 
 
 // ---- 起動の失敗 ----
 
-const FailsToConnect = (): StanzaDefinition => ({
+const FailsToConnect = (): Blueprint => ({
   view: html(jsx("p", {})),
   connect: () => { throw new Error("起動失敗"); },
 });
 
-// ---- 島の中への mount (W8 の回帰) ----
+// ---- Island の中への mount (W8 の回帰) ----
 
-/** 島 (<div data-island>) を持つスタンザの、島の要素を取り出す */
+/** Island (<div data-island>) を持つスタンザの、Island の要素を取り出す */
 const withIsland = () => {
   let island: Element | undefined;
-  const Host = (): StanzaDefinition => {
+  const Host = (): Blueprint => {
     const body = defineRef(Island);
     // IslandElement は Element に直接は代入できない(HTML の書き込みの口を外してある)。外へ渡すときは unsafeElement で出す
     return { view: html(jsx("div", { children: jsx(Island, { ref: body }) })), connect: ({ use, unsafeElement }) => { island = unsafeElement(use(body)); } };
@@ -67,7 +67,7 @@ const withIsland = () => {
   return { island: island!, place, hostMounted: m };
 };
 
-test("同じスタンザを何か所にも置け、インスタンスごとに状態が独立する", () => {
+test("同じスタンザを何か所にも配置でき、インスタンスごとに状態が独立する", () => {
   const a = host();
   const b = host();
   track(mount(Counter, a));
@@ -79,7 +79,7 @@ test("同じスタンザを何か所にも置け、インスタンスごとに�
   assert.equal(text(b), "1");
 });
 
-test("同じ置き場所に 2 回 mount すると、根の要素が 2 つ並び、互いに独立している", () => {
+test("同じマウント先に 2 回 mount すると、ルート要素が 2 つ並び、互いに独立している", () => {
   const place = host();
   const m1 = track(mount(Counter, place));
   const m2 = track(mount(Counter, place));
@@ -90,7 +90,7 @@ test("同じ置き場所に 2 回 mount すると、根の要素が 2 つ並び�
   assert.equal(text(m2.element), "1");
 });
 
-test("mount は置き場所の既存の子を残し、根の要素を末尾に足す", () => {
+test("mount はマウント先の既存の子を残し、ルート要素を末尾に足す", () => {
   const place = host();
   place.append(Object.assign(document.createElement("p"), { id: "static", textContent: "手書き" }));
   const m = track(mount(Counter, place));
@@ -101,7 +101,7 @@ test("mount は置き場所の既存の子を残し、根の要素を末尾に�
   assert.equal(place.firstElementChild?.id, "static");
 });
 
-test("mount の戻り値の element は、置き場所の子として描かれた根の要素", () => {
+test("mount の戻り値の element は、マウント先の子として描かれたルート要素", () => {
   const place = host();
   const m = track(mount(Counter, place));
   assert.equal(m.element.parentElement, place);
@@ -120,14 +120,14 @@ test("止めた 1 つが外れても、同じ定義の別のインスタンス�
   assert.equal(text(b), "1");
 });
 
-test("props の固定値(定数)が束縛に描かれる", () => {
+test("props の固定値(定数)がバインディングに描かれる", () => {
   const place = host();
   track(mount(Title, place, { props: { text: "目次", count: 3 } }));
   assert.equal(text(place, "b"), "目次");
   assert.equal(text(place, "i"), "3");
 });
 
-test("同じスタンザを違う props で置くと、それぞれの値で描かれる", () => {
+test("同じスタンザを違う props でマウントすると、それぞれの値で描かれる", () => {
   const a = host();
   const b = host();
   track(mount(Title, a, { props: { text: "A", count: 1 } }));
@@ -139,7 +139,7 @@ test("同じスタンザを違う props で置くと、それぞれの値で描�
 
 test("props の関数を子が呼べる(onclick に props の関数を書ける)", () => {
   const calls: unknown[][] = [];
-  const Button = (props: Props<{ go: (n: number) => void }>): StanzaDefinition => {
+  const Button = (props: Props<{ go: (n: number) => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go, children: "go" })) };
   };
   const place = host();
@@ -149,9 +149,9 @@ test("props の関数を子が呼べる(onclick に props の関数を書ける)
   assert.equal(calls.length, 2);
 });
 
-test("props の関数は、置き場所ごとに別の関数が呼ばれる", () => {
+test("props の関数は、マウント先ごとに別の関数が呼ばれる", () => {
   const seen: string[] = [];
-  const Button = (props: Props<{ go: () => void }>): StanzaDefinition => {
+  const Button = (props: Props<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
   const a = host();
@@ -163,9 +163,9 @@ test("props の関数は、置き場所ごとに別の関数が呼ばれる", ()
   assert.deepEqual(seen, ["b", "a"]);
 });
 
-test("connect の use(props) で、置いたときの固定値を読める", () => {
+test("connect の use(props) で、配置したときの固定値を読める", () => {
   let read: unknown;
-  const Probe = (props: Props<{ label: string }>): StanzaDefinition => {
+  const Probe = (props: Props<{ label: string }>): Blueprint => {
     const p = defineRef("p");
     return { view: html(jsx("p", { ref: p, children: props.bind.label })), connect: ({ use }) => { read = use(props).label; } };
   };
@@ -173,7 +173,7 @@ test("connect の use(props) で、置いたときの固定値を読める", () 
   assert.equal(read, "x");
 });
 
-test("props の LiveValue は、いまの値で描かれ、set の通知で描き直される", () => {
+test("props の Feed は、いまの値で描かれ、set の通知で再描画される", () => {
   const text$ = live("初め");
   const place = host();
   track(mount(Title, place, { props: { text: text$, count: 0 } }));
@@ -184,7 +184,7 @@ test("props の LiveValue は、いまの値で描かれ、set の通知で描�
   assert.equal(text(place, "b"), "さらに");
 });
 
-test("LiveValue と固定値を混ぜて渡せ、LiveValue の分だけが変わる", () => {
+test("Feed と固定値を混ぜて渡せ、Feed の分だけが変わる", () => {
   const count = live(1);
   const place = host();
   track(mount(Title, place, { props: { text: "固定", count } }));
@@ -193,7 +193,7 @@ test("LiveValue と固定値を混ぜて渡せ、LiveValue の分だけが変わ
   assert.equal(text(place, "i"), "2");
 });
 
-test("複数の LiveValue は、それぞれの通知で描き直される", () => {
+test("複数の Feed は、それぞれの通知で再描画される", () => {
   const t = live("a");
   const c = live(1);
   const place = host();
@@ -204,7 +204,7 @@ test("複数の LiveValue は、それぞれの通知で描き直される", () 
   assert.equal(text(place, "i"), "9");
 });
 
-test("同じ LiveValue を渡した 2 つのインスタンスは、どちらも描き直される", () => {
+test("同じ Feed を渡した 2 つのインスタンスは、どちらも再描画される", () => {
   const shared = live("共有");
   const a = host();
   const b = host();
@@ -215,7 +215,7 @@ test("同じ LiveValue を渡した 2 つのインスタンスは、どちらも
   assert.equal(text(b, "b"), "更新");
 });
 
-test("LiveValue が set されると、そのインスタンスだけが描き直され、同じ定義の別のインスタンスは描き直されない", () => {
+test("Feed が set されると、そのインスタンスだけが再描画され、同じ定義の別のインスタンスは再描画されない", () => {
   const t = live("a");
   const a = host();
   const b = host();
@@ -231,9 +231,9 @@ test("LiveValue が set されると、そのインスタンスだけが描き�
   assert.equal(text(b, "b"), "固定");
 });
 
-test("LiveValue の通知で描き直しても、自分の状態は保たれる", () => {
+test("Feed の通知で再描画しても、自分の状態は保たれる", () => {
   const label = live("L1");
-  const Both = (props: Props<{ label: string }>): StanzaDefinition => {
+  const Both = (props: Props<{ label: string }>): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc })] })) };
   };
@@ -246,9 +246,9 @@ test("LiveValue の通知で描き直しても、自分の状態は保たれる"
   assert.equal(text(place), "2");
 });
 
-test("props から作る defineDerived が、LiveValue の通知で変わる", () => {
+test("props から作る defineDerived が、Feed の通知で変わる", () => {
   const n = live(2);
-  const Double = (props: Props<{ n: number }>): StanzaDefinition => {
+  const Double = (props: Props<{ n: number }>): Blueprint => {
     const view = defineDerived(props, p => ({ twice: p.n * 2 }));
     return { view: html(jsx("output", { children: view.bind.twice })) };
   };
@@ -259,9 +259,9 @@ test("props から作る defineDerived が、LiveValue の通知で変わる", (
   assert.equal(text(place), "10");
 });
 
-test("props から作る defineEach が、LiveValue の通知で行を増やす", () => {
+test("props から作る defineEach が、Feed の通知で行を増やす", () => {
   const rows = live([{ id: "a", t: "A" }]);
-  const List = (props: Props<{ rows: { id: string; t: string }[] }>): StanzaDefinition => {
+  const List = (props: Props<{ rows: { id: string; t: string }[] }>): Blueprint => {
     const r = defineEach(props, p => p.rows, row => row.id);
     return { view: html(jsx("ul", { children: r.map(row => jsx("li", { children: row.bind.t })) })) };
   };
@@ -274,8 +274,8 @@ test("props から作る defineEach が、LiveValue の通知で行を増やす"
   assert.equal(place.querySelectorAll("li").length, 0);
 });
 
-test("mount した親の props の LiveValue が、子のスタンザまで伝わって描き直される", () => {
-  const Parent = (props: Props<{ label: string }>): StanzaDefinition => {
+test("mount した親の props の Feed が、子のスタンザまで伝わって再描画される", () => {
+  const Parent = (props: Props<{ label: string }>): Blueprint => {
     return {
       view: html(jsx("section", { children: jsx(Title, { text: props.bind.label, count: 0 }) })),
     };
@@ -288,9 +288,9 @@ test("mount した親の props の LiveValue が、子のスタンザまで伝�
   assert.equal(text(place, "b"), "子へ");
 });
 
-test("input の value は束縛でき、値が変わるとプロパティが差分同期される", () => {
+test("input の value はバインドでき、値が変わるとプロパティが差分同期される", () => {
   const v = live("初期");
-  const Field = (props: Props<{ v: string }>): StanzaDefinition => {
+  const Field = (props: Props<{ v: string }>): Blueprint => {
     return { view: html(jsx("input", { value: props.bind.v })) };
   };
   const place = host();
@@ -318,7 +318,7 @@ test("props を受け取らないスタンザに空の props を渡すのは許�
 });
 
 test("スタンザでないもの(ただの関数)を mount に渡すと例外になる", () => {
-  assert.throws(() => mount((() => null) as never, host()), /定義関数は.*を返します/);
+  assert.throws(() => mount((() => null) as never, host()), /スタンザは.*を返します/);
 });
 
 test("stop すると要素が外れる", () => {
@@ -329,7 +329,7 @@ test("stop すると要素が外れる", () => {
   assert.equal(m.element.isConnected, false);
 });
 
-test("stop は 2 回呼んでも安全で、置き場所の他の要素に影響しない", () => {
+test("stop は 2 回呼んでも安全で、マウント先の他の要素に影響しない", () => {
   const place = host();
   const other = track(mount(Counter, place));
   const m = mount(Counter, place);
@@ -338,7 +338,7 @@ test("stop は 2 回呼んでも安全で、置き場所の他の要素に影響
   assert.deepEqual([...place.children], [other.element]);
 });
 
-test("stop した後は、LiveValue が変わっても何も描かれず、例外にもならない", () => {
+test("stop した後は、Feed が変わっても何も描かれず、例外にもならない", () => {
   const t = live("a");
   const place = host();
   const m = mount(Title, place, { props: { text: t, count: 0 } });
@@ -349,7 +349,7 @@ test("stop した後は、LiveValue が変わっても何も描かれず、例�
   assert.equal(place.children.length, 0);
 });
 
-test("stop すると、LiveValue の subscribe に渡した signal が中断される", () => {
+test("stop すると、Feed の subscribe に渡した signal が中断される", () => {
   const t = spyLive("a");
   const m = mount(Title, host(), { props: { text: t, count: 0 } });
   assert.equal(t.signals.length, 1);
@@ -359,7 +359,7 @@ test("stop すると、LiveValue の subscribe に渡した signal が中断さ�
   assert.equal(t.signals[0].aborted, true);
 });
 
-test("LiveValue ごとに購読が 1 つで、stop で全部の signal が中断される", () => {
+test("Feed ごとに購読が 1 つで、stop で全部の signal が中断される", () => {
   const t = spyLive("a");
   const c = spyLive(1);
   const m = mount(Title, host(), { props: { text: t, count: c } });
@@ -369,10 +369,10 @@ test("LiveValue ごとに購読が 1 つで、stop で全部の signal が中断
   assert.ok([...t.signals, ...c.signals].every(s => s?.aborted));
 });
 
-test("stop すると、LiveValue の購読が解除される(live の購読者が残らない)", () => {
-  // subscribe に渡された signal で解除する LiveValue を作り、解除の後は通知が届かないことを見る
+test("stop すると、Feed の購読が解除される(live の購読者が残らない)", () => {
+  // subscribe に渡された signal で解除する Feed を作り、解除の後は通知が届かないことを見る
   const listeners = new Set<(value: string) => void>();
-  const v: LiveValue<string> = {
+  const v: Feed<string> = {
     get: () => "x",
     subscribe(listener: (value: string) => void, options?: { signal?: AbortSignal }) {
       listeners.add(listener);
@@ -386,7 +386,7 @@ test("stop すると、LiveValue の購読が解除される(live の購読者�
   assert.equal(listeners.size, 0);
 });
 
-test("options.signal を中断すると、要素が外れ、LiveValue の購読が解除される", () => {
+test("options.signal を中断すると、要素が外れ、Feed の購読が解除される", () => {
   const ac = new AbortController();
   const t = spyLive("a");
   const place = host();
@@ -397,7 +397,7 @@ test("options.signal を中断すると、要素が外れ、LiveValue の購読�
   assert.equal(t.signals[0]?.aborted, true);
 });
 
-test("中断済みの signal で mount すると、置き場所に残らない", () => {
+test("中断済みの signal で mount すると、マウント先に残らない", () => {
   const ac = new AbortController();
   ac.abort();
   const place = host();
@@ -418,7 +418,7 @@ test("options.signal の中断は、同じ定義の別のインスタンスに�
   assert.equal(text(b), "1");
 });
 
-test("止めた後は、根の要素を置き直してイベントを送っても、状態も DOM も変わらない", () => {
+test("止めた後は、ルート要素を配置し直してイベントを送っても、状態も DOM も変わらない", () => {
   const place = host();
   const m = mount(Counter, place);
   m.stop();
@@ -427,7 +427,7 @@ test("止めた後は、根の要素を置き直してイベントを送って�
   assert.equal(text(m.element), "0");
 });
 
-test("止めた置き場所に、同じスタンザをもう一度 mount できる", () => {
+test("止めたマウント先に、同じスタンザをもう一度 mount できる", () => {
   const place = host();
   const m1 = mount(Counter, place);
   click(m1.element.querySelector("button")!);
@@ -439,7 +439,7 @@ test("止めた置き場所に、同じスタンザをもう一度 mount でき�
 
 test("stop すると connect に渡した signal が中断され、片付けを書ける", () => {
   const log: string[] = [];
-  const Probe = (): StanzaDefinition => {
+  const Probe = (): Blueprint => {
     const p = defineRef("p");
     return { view: html(jsx("p", { ref: p })), connect: ({ signal }) => { log.push("connect"); signal.addEventListener("abort", () => log.push("abort")); } };
   };
@@ -451,7 +451,7 @@ test("stop すると connect に渡した signal が中断され、片付けを�
 
 test("connect が例外を投げると、mount は投げ直し、要素が外れ、signal が中断される", () => {
   let aborted = false;
-  const Bad = (): StanzaDefinition => {
+  const Bad = (): Blueprint => {
     const p = defineRef("p");
     return { view: html(jsx("p", { ref: p })), connect: ({ signal }) => { signal.addEventListener("abort", () => { aborted = true; }); throw new Error("起動失敗"); } };
   };
@@ -461,9 +461,9 @@ test("connect が例外を投げると、mount は投げ直し、要素が外れ
   assert.equal(aborted, true);
 });
 
-test("起動に失敗した mount の LiveValue の購読は解除される", () => {
+test("初期化に失敗した mount の Feed の購読は解除される", () => {
   const t = spyLive("a");
-  const Bad = (props: Props<{ text: string }>): StanzaDefinition => {
+  const Bad = (props: Props<{ text: string }>): Blueprint => {
     const p = defineRef("p");
     return { view: html(jsx("p", { ref: p, children: props.bind.text })), connect: () => { throw new Error("起動失敗"); } };
   };
@@ -471,7 +471,7 @@ test("起動に失敗した mount の LiveValue の購読は解除される", ()
   assert.equal(t.signals[0]?.aborted, true);
 });
 
-test("起動に失敗した後でも、同じ置き場所に別の mount ができる", () => {
+test("初期化に失敗した後でも、同じマウント先に別の mount ができる", () => {
   const place = host();
   assert.throws(() => mount(FailsToConnect, place), /起動失敗/);
   const m = track(mount(Counter, place));
@@ -479,7 +479,7 @@ test("起動に失敗した後でも、同じ置き場所に別の mount がで�
   assert.equal(text(m.element), "0");
 });
 
-test("島の中の要素に mount したスタンザは、束縛とイベントが動く", () => {
+test("Island の中の要素に mount したスタンザは、バインディングとイベントが動く", () => {
   const { island } = withIsland();
   const m = track(mount(Counter, island));
   assert.equal(m.element.parentElement, island);
@@ -489,7 +489,7 @@ test("島の中の要素に mount したスタンザは、束縛とイベント�
   assert.equal(text(m.element), "2");
 });
 
-test("島の中に mount した複数のスタンザは、独立して動く", () => {
+test("Island の中に mount した複数のスタンザは、独立して動く", () => {
   const { island } = withIsland();
   const m1 = track(mount(Counter, island));
   const m2 = track(mount(Counter, island));
@@ -498,8 +498,8 @@ test("島の中に mount した複数のスタンザは、独立して動く", (
   assert.equal(text(m2.element), "1");
 });
 
-test("島の中に mount したスタンザの一覧が動く(追加・並べ替え・削除)", () => {
-  const ListView = (): StanzaDefinition => {
+test("Island の中に mount したスタンザの一覧が動く(追加・並べ替え・削除)", () => {
+  const ListView = (): Blueprint => {
     const [state, actions] = defineState({ items: [{ id: "a" }, { id: "b" }] }, { rev: st => ({ items: [...st.items].reverse() }), add: st => ({ items: [...st.items, { id: "c" }] }), clear: () => ({ items: [] as { id: string }[] }) });
     const rows = defineEach(state, st => st.items, item => item.id);
     return { view: html(jsx("div", { children: [
@@ -521,16 +521,16 @@ test("島の中に mount したスタンザの一覧が動く(追加・並べ替
   assert.deepEqual(items(), []);
 });
 
-test("島の中に mount したスタンザに props の LiveValue を渡すと、描き直される", () => {
+test("Island の中に mount したスタンザに props の Feed を渡すと、再描画される", () => {
   const { island } = withIsland();
-  const t = live("島");
+  const t = live("Island");
   const m = track(mount(Title, island, { props: { text: t, count: 1 } }));
-  assert.equal(text(m.element, "b"), "島");
-  t.set("島 2");
-  assert.equal(text(m.element, "b"), "島 2");
+  assert.equal(text(m.element, "b"), "Island");
+  t.set("Island 2");
+  assert.equal(text(m.element, "b"), "Island 2");
 });
 
-test("島の中の mount を止めると、島の要素は残り、中の根だけが外れる", () => {
+test("Island の中の mount を止めると、Island の要素は残り、中のルート要素だけが外れる", () => {
   const { island, place } = withIsland();
   const m = mount(Counter, island);
   m.stop();
@@ -539,7 +539,7 @@ test("島の中の mount を止めると、島の要素は残り、中の根だ�
   assert.equal(place.querySelector("[data-island]"), island);
 });
 
-test("島の中に mount したスタンザの操作が、島の外のスタンザの状態を巻き込まない", () => {
+test("Island の中に mount したスタンザのアクションが、Island の外のスタンザの状態を巻き込まない", () => {
   const { island, place } = withIsland();
   const outside = track(mount(Counter, place));
   const inside = track(mount(Counter, island));
@@ -548,7 +548,7 @@ test("島の中に mount したスタンザの操作が、島の外のスタン�
   assert.equal(text(outside.element), "0");
 });
 
-test("置き場所の要素や兄弟に外から書き込んでも、開発時の見張りは何も言わない", async () => {
+test("マウント先の要素や兄弟に外から書き込んでも、開発時の DOM 変更検査は何も言わない", async () => {
   const place = host();
   const sibling = document.createElement("p");
   place.append(sibling);
@@ -563,7 +563,7 @@ test("置き場所の要素や兄弟に外から書き込んでも、開発時�
   assert.equal(devStats().violations[stanzaId(m.element)] ?? 0, 0);
 });
 
-test("mount した根の中への外からの書き込みは、開発時の見張りが検出する", async () => {
+test("mount したルート要素の中への外からの書き込みは、開発時の DOM 変更検査が検出する", async () => {
   const place = host();
   const errors = captureErrors();
   const m = track(mount(Counter, place));
@@ -574,7 +574,7 @@ test("mount した根の中への外からの書き込みは、開発時の見�
   assert.equal(devStats().violations[stanzaId(m.element)], 1);
 });
 
-test("島の中に mount したスタンザを操作しても、開発時の見張りは誤検知しない", async () => {
+test("Island の中に mount したスタンザを操作しても、開発時の DOM 変更検査は誤検知しない", async () => {
   const { island } = withIsland();
   const errors = captureErrors();
   const m = track(mount(Counter, island));
@@ -587,9 +587,9 @@ test("島の中に mount したスタンザを操作しても、開発時の見�
   assert.equal(devStats().violations[stanzaId(m.element)] ?? 0, 0);
 });
 
-test("島の中に mount したスタンザの中への外からの書き込みは、開発時の見張りが検出する", async () => {
+test("Island の中に mount したスタンザの中への外からの書き込みは、開発時の DOM 変更検査が検出する", async () => {
   const { island } = withIsland();
-  const Rogue = (): StanzaDefinition => {
+  const Rogue = (): Blueprint => {
     const p = defineRef("p");
     return { view: html(jsx("p", { ref: p, children: "x" })), connect: ({ use, unsafeElement }) => { unsafeElement(use(p)).setAttribute("data-rogue", "1"); } };
   };
@@ -602,14 +602,14 @@ test("島の中に mount したスタンザの中への外からの書き込み�
   assert.equal(devStats().violations[stanzaId(m.element)], 1);
 });
 
-test("定義関数が例外を投げるスタンザは、何度 mount しても同じ例外になる(未完成の定義で置かれない)", () => {
-  const Bad = (): StanzaDefinition => { throw new Error("壊れた定義"); };
+test("例外を投げるスタンザは、何度 mount しても同じ例外になる(未完成の定義で配置されない)", () => {
+  const Bad = (): Blueprint => { throw new Error("壊れた定義"); };
   const place = host();
   assert.throws(() => mount(Bad, place), /壊れた定義/);
   assert.throws(() => mount(Bad, place), /壊れた定義/);
   assert.equal(place.children.length, 0);
-  // 壊れた定義の後でも、ほかのスタンザは置ける
-  const Ok = (): StanzaDefinition => {
+  // 壊れた定義の後でも、ほかのスタンザは配置できる
+  const Ok = (): Blueprint => {
     return { view: html(jsx("p", { class: "ok", children: "ok" })) };
   };
   track(mount(Ok, place));

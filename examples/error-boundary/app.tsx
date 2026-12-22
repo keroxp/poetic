@@ -1,7 +1,7 @@
-import { type StanzaDefinition, html, css } from "poetic";
+import { type Blueprint, html, css } from "poetic";
 import { ErrorLog, Flaky, Healthy } from "./boundary.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   return {
     view: html(
       <div>
@@ -18,7 +18,7 @@ export const App = (): StanzaDefinition => {
           <ErrorLog />
           <p class="note">
             phase は例外の起きた所(event / render など)。stanza は例外が起きたスタンザの ID です。<br />
-            「描き直しで投げる」の後も、状態は進んでいて隣は動き続けます。「直す」で次の描き直しがやり直されます。
+            「再描画で投げる」の後も、状態は進んでいて隣は動き続けます。「直す」で次の再描画がやり直されます。
           </p>
         </main>
       </div>

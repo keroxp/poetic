@@ -1,39 +1,39 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionRef, Binding, collectDefs, css, defOf, html, type StanzaDefinition, createStore, type PropsHandle, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore } from "./define.ts";
+import { ActionRef, Binding, collectDefs, css, defOf, html, type Blueprint, createStore, type PropsHandle, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore } from "./define.ts";
 import { jsx } from "./jsx-runtime.ts";
 import { renderStanza, toHTML, type Rendered } from "./render.ts";
 import { renderChildren } from "./testing/render.ts";
 
-/** テストの置き場所になるスタンザの根 */
+/** テスト対象の親になるスタンザのルート要素 */
 const doc = (...children: unknown[]) => jsx("div", { children });
-/** 置き場所に描いたマークアップ */
+/** 親の中に描いたマークアップ */
 const markup = (rendered: Rendered) => rendered.mounts.map(m => toHTML(m.nodes)).join("");
-/** スタンザを 1 つ置いたページを描く */
-const place = (S: unknown) => markup(renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) })));
+/** スタンザを 1 つ配置したページを描く */
+const place = (S: unknown) => markup(renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) })));
 
-test("定義関数は { view, style, connect } を返す。ほかの欄や view の欠けはエラーにする", () => {
-  const ok = (): StanzaDefinition => {
+test("スタンザは { view, style, connect } を返す。ほかのフィールドや view の欠けはエラーにする", () => {
+  const ok = (): Blueprint => {
     return { view: html(jsx("p", {})), style: css`p { margin: 0; }`, connect: () => {} };
   };
   assert.equal(defOf(ok).css.length, 1);
   assert.equal(defOf(ok).connects.length, 1);
 
-  assert.throws(() => defOf((): StanzaDefinition => ({}) as never), /view にはマークアップを渡します/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: () => jsx("p", {}) }) as never), /view にはマークアップを渡します/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ html: html(jsx("p", {})) }) as never), /定義に html は書けません/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("p", {})), css: css`p {}` }) as never), /定義に css は書けません.*view、style、connect\)/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("p", {})), style: 1 }) as never), /style には css`…`/);
+  assert.throws(() => defOf((): Blueprint => ({}) as never), /view にはマークアップを渡します/);
+  assert.throws(() => defOf((): Blueprint => ({ view: () => jsx("p", {}) }) as never), /view にはマークアップを渡します/);
+  assert.throws(() => defOf((): Blueprint => ({ html: html(jsx("p", {})) }) as never), /定義に html は書けません/);
+  assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("p", {})), css: css`p {}` }) as never), /定義に css は書けません.*view、style、connect\)/);
+  assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("p", {})), style: 1 }) as never), /style には css`…`/);
 });
 
-test("根の直下の子は、書いた順に根の末尾に足す。ルートが持つ要素も置ける", () => {
-  const A = (): StanzaDefinition => {
+test("ルート要素の直下の子は、書いた順にルート要素の末尾に足す。ルートが持つ要素も配置できる", () => {
+  const A = (): Blueprint => {
     return { view: html(jsx("aside", {})) };
   };
-  const B = (): StanzaDefinition => {
+  const B = (): Blueprint => {
     return { view: html(jsx("nav", {})) };
   };
-  const r = renderChildren((): StanzaDefinition => ({ view: html(jsx("div", { children: [
+  const r = renderChildren((): Blueprint => ({ view: html(jsx("div", { children: [
     jsx("header", { children: "見出し" }),
     jsx(A, {}),
     jsx(B, {}),
@@ -44,12 +44,12 @@ test("根の直下の子は、書いた順に根の末尾に足す。ルート�
   ]);
 });
 
-test("mount のテンプレート:置き場所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
-  const Title = (props: PropsHandle<{ text: string }>): StanzaDefinition => {
+test("mount のテンプレート:親からの値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
+  const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     const [state] = defineState({ n: 3 }, {});
     return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
   };
-  const ids = collectDefs(defOf((): StanzaDefinition => ({ view: html(doc()) })));
+  const ids = collectDefs(defOf((): Blueprint => ({ view: html(doc()) })));
   collectDefs(defOf(Title), ids);
   assert.equal(defOf(Title).id, "1");
   const r = renderStanza(defOf(Title));
@@ -57,17 +57,17 @@ test("mount のテンプレート:置き場所の値なしで 1 回だけ描き�
   assert.match(r.css, /@scope \(\[data-stanza="1"\]\)/);
 });
 
-test("ID はルートから辿った順に振る。同じスタンザは何度置いても 1 つ", () => {
-  const Leaf = (): StanzaDefinition => {
+test("ID はルートから辿った順に振る。同じスタンザは何度配置しても 1 つ", () => {
+  const Leaf = (): Blueprint => {
     return { view: html(jsx("i", {})) };
   };
-  const Mid = (): StanzaDefinition => {
+  const Mid = (): Blueprint => {
     return { view: html(jsx("div", { children: [jsx(Leaf, {}), jsx(Leaf, {})] })) };
   };
-  const Side = (): StanzaDefinition => {
+  const Side = (): Blueprint => {
     return { view: html(jsx("aside", { children: jsx(Leaf, {}) })) };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(doc(jsx(Mid, {}), jsx(Side, {}))) };
   };
   const ids = collectDefs(defOf(App));
@@ -78,21 +78,21 @@ test("ID はルートから辿った順に振る。同じスタンザは何度�
   assert.match(markup(renderChildren(App)), /^<div data-stanza="1">/);
 });
 
-test("view は定義の時点で確定する。自分自身や後ろで定義したスタンザも置ける", () => {
-  const Tree = (): StanzaDefinition => {
+test("view はスタンザの実行時に確定する。自分自身や後ろで定義したスタンザも配置できる", () => {
+  const Tree = (): Blueprint => {
     return { view: html(jsx("li", { children: jsx("ul", { children: [jsx(Tree, {}), jsx(Later, {})] }) })) };
   };
-  const Later = (): StanzaDefinition => {
+  const Later = (): Blueprint => {
     return { view: html(jsx("b", {})) };
   };
-  const ids = collectDefs(defOf((): StanzaDefinition => ({ view: html(doc(jsx(Tree, {}))) })));
+  const ids = collectDefs(defOf((): Blueprint => ({ view: html(doc(jsx(Tree, {}))) })));
   assert.equal(ids.size, 3);
   assert.equal(ids.get("1"), defOf(Tree));
   assert.equal(ids.get("2"), defOf(Later));
 });
 
 test("ref の名前は宣言の順に振る", () => {
-  const Two = (): StanzaDefinition => {
+  const Two = (): Blueprint => {
     const a = defineRef("input");
     const b = defineRef("button");
     return { view: html(jsx("div", { children: [jsx("input", { ref: a }), jsx("button", { ref: b })] })) };
@@ -100,11 +100,11 @@ test("ref の名前は宣言の順に振る", () => {
   assert.deepEqual(Object.keys(defOf(Two).refs), ["0", "1"]);
 });
 
-test("present:束縛なら出し入れするテンプレートを書き、真偽値ならその場で決める", () => {
-  const Card = (): StanzaDefinition => {
+test("present:バインディングなら出し入れするテンプレートを書き、真偽値ならその場で決める", () => {
+  const Card = (): Blueprint => {
     return { view: html(jsx("aside", {})) };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state] = defineState({ open: false, tips: true }, {});
     return {
       view: html(doc(
@@ -122,30 +122,30 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
   assert.doesNotMatch(out, /never/);
   assert.match(out, /<p class="always">/);
 
-  assert.throws(() => jsx("p", { present: "yes" }), /present には真偽値の束縛/);
+  assert.throws(() => jsx("p", { present: "yes" }), /present には真偽値のバインディング/);
 });
 
-test("props を受け取るスタンザは、置き場所で受け取った値を描く", () => {
-  const Title = (props: PropsHandle<{ text: string }>): StanzaDefinition => {
+test("props を受け取るスタンザは、親から受け取った値を描く", () => {
+  const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     return { view: html(jsx("h1", { children: props.bind.text })) };
   };
   assert.equal(defOf(Title).needs, true);
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(doc(jsx(Title, { text: "やあ" }))) };
   };
   assert.match(markup(renderChildren(App)), /<h1[^>]*>やあ<\/h1>/);
 });
 
 test("view は html(…) で包む(包み忘れは型エラー)", () => {
-  const Bare = (): StanzaDefinition => {
+  const Bare = (): Blueprint => {
     // @ts-expect-error JSX をそのまま view に渡せない
     return { view: jsx("p", {}) };
   };
   assert.ok(defOf(Bare).tree);
 });
 
-test("defineName は衝突しない名前を返し、スタンザの大域の at-rule は defineName の名前に限る", () => {
-  const A = (): StanzaDefinition => {
+test("defineName は衝突しない名前を返し、スタンザのグローバルな at-rule は defineName の名前に限る", () => {
+  const A = (): Blueprint => {
     const spin = defineName("spin");
     const prop = defineName("angle");
     const face = defineName("brand");
@@ -157,10 +157,10 @@ test("defineName は衝突しない名前を返し、スタンザの大域の at
       @media (min-width: 1px) { :scope { gap: 1px; } }
     ` };
   };
-  const B = (): StanzaDefinition => {
+  const B = (): Blueprint => {
     return { view: html(jsx("p", {})), style: css`@keyframes ${defineName("spin")} { to { rotate: 1turn } }` };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(doc(jsx(A, {}), jsx(B, {}))) };
   };
   const out = renderChildren(App).css;
@@ -169,22 +169,22 @@ test("defineName は衝突しない名前を返し、スタンザの大域の at
   assert.notEqual(names[0], names[1]);
   assert.match(out, /@property --angle-\d+/);
 
-  const literal = (style: string) => (): StanzaDefinition => ({ view: html(doc(jsx((): StanzaDefinition => ({ view: html(jsx("p", {})), style: style as never }), {}))) });
-  assert.throws(() => renderChildren(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」は大域です.*defineName/);
+  const literal = (style: string) => (): Blueprint => ({ view: html(doc(jsx((): Blueprint => ({ view: html(jsx("p", {})), style: style as never }), {}))) });
+  assert.throws(() => renderChildren(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」はグローバルです.*defineName/);
   assert.throws(() => renderChildren(literal("@-webkit-keyframes spin { to { rotate: 1turn } }")), /@keyframes/);
   assert.throws(() => renderChildren(literal("@property --x { syntax: '<length>'; inherits: false; initial-value: 0px; }")), /@property の名前「x」/);
   assert.throws(() => renderChildren(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
   // コメントの中は見ない
   assert.doesNotThrow(() => renderChildren(literal("/* @keyframes spin */ :scope { margin: 0; }")));
-  // defineName の引数と、定義関数のあとの呼び出し
-  assert.throws(() => defOf((): StanzaDefinition => { defineName("1x"); return { view: html(jsx("p", {})) }; }), /defineName には英数字/);
+  // defineName の引数と、スタンザの実行後の呼び出し
+  assert.throws(() => defOf((): Blueprint => { defineName("1x"); return { view: html(jsx("p", {})) }; }), /defineName には英数字/);
   let late!: (label: string) => string;
-  defOf((): StanzaDefinition => { late = defineName; return { view: html(jsx("p", {})) }; });
-  assert.throws(() => late("x"), /defineName は定義関数の中で/);
+  defOf((): Blueprint => { late = defineName; return { view: html(jsx("p", {})) }; });
+  assert.throws(() => late("x"), /defineName はスタンザの中で/);
 });
 
 test("<style> と <script> の中身は書けない(style 属性と同じ安全策)。中身のない <script src> は書ける", () => {
-  const inside = (child: unknown) => (): StanzaDefinition => {
+  const inside = (child: unknown) => (): Blueprint => {
     const [state] = defineState({ css: ".a > b { color: red }" }, {});
     return { view: html(jsx("div", { children: typeof child === "function" ? child(state) : child })) };
   };
@@ -194,8 +194,8 @@ test("<style> と <script> の中身は書けない(style 属性と同じ安全�
   assert.match(place(inside(jsx("script", { type: "module", src: "/x.js" }))), /<script type="module" src="\/x.js"><\/script>/);
 });
 
-test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-on に書き出す", () => {
-  const S = (): StanzaDefinition => {
+test("名前付きの引数:.with({ … }) はバインディングと定数を混ぜて data-on に書き出す", () => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ id: "a", mode: "pin" as "pin" | "preview" }, {
       open: (st, arg: { id: string; mode: "pin" | "preview"; count?: number }) => ({ ...st, id: arg.id, mode: arg.mode }),
     });
@@ -206,16 +206,16 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
   assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { id: { b: "0.id" }, mode: { v: "preview" }, count: { v: 2 } });
   assert.ok(!/\s/.test(encoded));
 
-  assert.throws(() => defOf((): StanzaDefinition => {
+  assert.throws(() => defOf((): Blueprint => {
     const [, actions] = defineState({}, { go: (st, _: { x: object }) => st });
     return { view: html(jsx("button", { onclick: actions.go.with({ x: {} as never }) })) };
-  }), /書けるのは、束縛か、文字列・数値・真偽値・null/);
+  }), /書けるのは、バインディングか、文字列・数値・真偽値・null/);
 
-  const CheckActionFields = (): StanzaDefinition => {
+  const CheckActionFields = (): Blueprint => {
     const [, actions] = defineState({ n: 1 }, { go: (st, _: { id: string }) => st });
-    // @ts-expect-error 欄の型が違う
+    // @ts-expect-error フィールドの型が違う
     void actions.go.with({ id: 1 });
-    // @ts-expect-error ない欄
+    // @ts-expect-error ないフィールド
     void actions.go.with({ id: "a", extra: 1 });
     return { view: html(jsx("p", {})) };
   };
@@ -223,7 +223,7 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
 });
 
 test("defineState を複数書いて同じ名前のアクションがあっても、data-on は自分の状態の番号で書き分ける", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, a] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const [, b] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [jsx("button", { onclick: a.toggle }), jsx("button", { onclick: b.toggle })] })) };
@@ -233,8 +233,8 @@ test("defineState を複数書いて同じ名前のアクションがあって�
   assert.match(out, /data-on="click:1\.toggle"/);
 });
 
-test("defineTask は操作と状態(pending、error)を宣言し、マークアップに書ける", () => {
-  const S = (): StanzaDefinition => {
+test("defineTask はアクションと状態(pending、error)を宣言し、マークアップに書ける", () => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ body: "", id: "a" }, { loaded: (st, body: string) => ({ ...st, body }) });
     const load = defineTask(async (id: string) => `body of ${id}`, { mode: "replace", done: actions.loaded });
     const send = defineTask(async () => 1, { mode: "drop" });
@@ -250,19 +250,19 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
   assert.equal(defOf(S).tasks.length, 2);
   assert.equal(defOf(S).tasks[0]!.done, "0.loaded");
 
-  assert.throws(() => defOf((): StanzaDefinition => { defineTask(async () => 1, { mode: "later" as never }); return { view: html(jsx("p", {})) }; }), /mode は replace、queue、drop/);
-  assert.throws(() => defOf((): StanzaDefinition => {
+  assert.throws(() => defOf((): Blueprint => { defineTask(async () => 1, { mode: "later" as never }); return { view: html(jsx("p", {})) }; }), /mode は replace、queue、drop/);
+  assert.throws(() => defOf((): Blueprint => {
     const [state, actions] = defineState({ id: "a" }, { loaded: (st, _: string) => st });
     defineTask(async () => "x", { done: actions.loaded.with(state.bind.id) as never });
     return { view: html(jsx("p", {})) };
   }), /自分のアクションか、受け取った関数/);
 
-  const CheckTaskActions = (): StanzaDefinition => {
+  const CheckTaskActions = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { set: (st, n: number) => ({ n }) });
     // @ts-expect-error done の引数の型が結果と違う
     defineTask(async () => "x", { done: actions.set });
     const t = defineTask(async (id: string) => id);
-    // @ts-expect-error 引数の要る操作は、そのままでは引数なしの操作にならない(.with が要る)
+    // @ts-expect-error 引数の要るアクションは、そのままでは引数なしのアクションにならない(.with が要る)
     const bare: ActionRef<[]> = t.run;
     void bare;
     return { view: html(jsx("p", {})) };
@@ -270,7 +270,7 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
   void CheckTaskActions;
 });
 
-test("ストア:どの深さのスタンザも defineStore で束縛と操作を書く", () => {
+test("ストア:どの深さのスタンザも defineStore でバインディングとアクションを書く", () => {
   const editor = createStore({
     initial: { title: "a", dirty: false, items: [] as { id: string; text: string }[] },
     actions: {
@@ -278,7 +278,7 @@ test("ストア:どの深さのスタンザも defineStore で束縛と操作を
       open: (st, id: string) => ({ ...st, title: id }),
     },
   });
-  const Status = (): StanzaDefinition => {
+  const Status = (): Blueprint => {
     const ed = defineStore(editor);
     const rows = defineEach(ed, st => st.items, item => item.id);
     const view = defineDerived(ed, st => ({ count: st.items.length }));
@@ -290,14 +290,14 @@ test("ストア:どの深さのスタンザも defineStore で束縛と操作を
       jsx("ul", { children: rows.map(row => jsx("li", { onclick: ed.actions.open.with(row.bind.id), children: row.bind.text })) }),
     ] })) };
   };
-  const Button = (props: PropsHandle<{ go: () => void }>): StanzaDefinition => {
+  const Button = (props: PropsHandle<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
-  const Middle = (): StanzaDefinition => {
+  const Middle = (): Blueprint => {
     const ed = defineStore(editor);
     return { view: html(jsx("div", { children: [jsx(Status, {}), jsx(Button, { go: ed.actions.save })] })) };
   };
-  const App = (): StanzaDefinition => ({ view: html(doc(jsx(Middle, {}))) });
+  const App = (): Blueprint => ({ view: html(doc(jsx(Middle, {}))) });
   const out = markup(renderChildren(App));
   // 値は実行時に決まるので、テンプレートには場所だけを書く
   assert.match(out, /<span data-bind="#text:s0\.title"><\/span>/);
@@ -307,9 +307,9 @@ test("ストア:どの深さのスタンザも defineStore で束縛と操作を
   assert.match(out, /data-stanza-needs="\{&quot;go&quot;:\{&quot;store&quot;:&quot;0\.save&quot;\}\}"/);
   assert.equal(defOf(Status).stores[0], editor);
 
-  const CheckStoreRead = (): StanzaDefinition => {
+  const CheckStoreRead = (): Blueprint => {
     const ed = defineStore(editor);
-    // @ts-expect-error ない欄
+    // @ts-expect-error ないフィールド
     void ed.bind.nope;
     // @ts-expect-error 引数の型が違う
     void ed.actions.open.with({ id: 1 } as never as Binding<number>);

@@ -1,9 +1,9 @@
 import { appearanceStore } from "./appearance.store.ts";
-import { type StanzaDefinition, html, css, defineStore } from "poetic";
+import { type Blueprint, html, css, defineStore } from "poetic";
 import { settingsChannel } from "./settings.channel.ts";
 import { Settings } from "./settings.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const appearance = defineStore(appearanceStore);
 
   return {

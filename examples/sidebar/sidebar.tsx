@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineHandler, defineRef } from "poetic";
+import { type Blueprint, html, css, type Props, defineHandler, defineRef } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 
 interface SidebarProps {
@@ -10,7 +10,7 @@ interface SidebarProps {
 }
 
 /** サイドバー本体と、幅を変えるつまみ。 */
-export const Sidebar = (props: Props<SidebarProps>): StanzaDefinition => {
+export const Sidebar = (props: Props<SidebarProps>): Blueprint => {
   const sidebar = defineRef("aside");
   const resizer = defineRef("div");
   const nudge = defineHandler<KeyboardEvent>(({ use }, event) => {
@@ -85,7 +85,7 @@ export const Toolbar = (props: Props<{
   open: boolean;
   toggle: () => void;
   reset: () => void;
-}>): StanzaDefinition => {
+}>): Blueprint => {
   return {
     view: html(
       <div class="actions">

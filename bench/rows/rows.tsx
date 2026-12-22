@@ -1,12 +1,12 @@
-// 計測:一覧に行を一度に足すときの「置く固定費」(registerSubtree)を、素の DOM の書き方と比べる。
-// - poetic   :Poetic のスタンザ。行を複製し、registerSubtree で束縛を探して表に足し、値を当てる
-// - 素・位置  :同じ行のマークアップを複製し、決まった位置(子の番号)に値を書く。コンパイル時に位置を知る方式(Solid / Svelte)の下限
+// 計測:一覧に行を一度に足すときの「配置する固定費」(registerSubtree)を、素の DOM の書き方と比べる。
+// - poetic   :Poetic のスタンザ。行をクローンし、registerSubtree でバインディングを探して表に足し、値を当てる
+// - 素・位置  :同じ行のマークアップをクローンし、決まった位置(子の番号)に値を書く。コンパイル時に位置を知る方式(Solid / Svelte)の下限
 // - 素・探索  :「素・位置」に、registerSubtree と同じ探索(querySelectorAll、closest 2 回、data-bind の分解、parsePath)を足したもの
-// 素・探索 − 素・位置 が「探して解く」費用、poetic − 素・探索 が「表と索引に足す」費用とその他の上乗せ、の目安になる。
+// 素・探索 − 素・位置 が「探して解く」費用、poetic − 素・探索 が「表とインデックスに足す」費用とその他の上乗せ、の目安になる。
 // parsePath は文字列ごとに覚えるので、「解く」費用は最初の 1 回だけで、ほとんどは探す費用になる。
 // 時間は操作を呼んでから戻るまで(同期の JS と DOM の操作)。その後のレイアウトと描画は含まない。
 
-import { createRoot, defineEach, defineInitial, defineState, html, type Props, type StanzaDefinition } from "poetic";
+import { createRoot, defineEach, defineInitial, defineState, html, type Props, type Blueprint } from "poetic";
 import { parsePath } from "../../src/define.ts";
 
 interface Item { id: string; title: string; meta: string; done: boolean }
@@ -23,9 +23,9 @@ const retitle = (items: readonly Item[]): Item[] => items.map(item => ({ ...item
 interface Api { set(items: Item[]): void }
 type Shape = "plain" | "rich" | "stanza";
 
-/** 束縛 1 つの行:<li>{title}</li> */
+/** バインディング 1 つの行:<li>{title}</li> */
 function plainList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, item => item.id);
     return {
@@ -37,7 +37,7 @@ function plainList(api: { current?: Api }) {
 
 /** よくある行:属性 2 つ(うち 1 つは状態と比べる)、初期値 1 つ、テキスト 2 つ、引数つきのイベント 1 つ */
 function richList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[], current: "" }, {
       set: (st, items: Item[]) => ({ ...st, items }),
       pick: (st, current: string) => ({ ...st, current }),
@@ -63,7 +63,7 @@ function richList(api: { current?: Api }) {
 }
 
 /** 行がスタンザの一覧:行ごとにインスタンスができ、props(テキスト 2 つ、属性 1 つ)と自前の状態(数)を持つ */
-const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): StanzaDefinition => {
+const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(
@@ -77,7 +77,7 @@ const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): 
   };
 };
 function stanzaList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, item => item.id);
     return {
@@ -109,7 +109,7 @@ class Vanilla {
     this.byKey.clear();
     this.last.clear();
   }
-  /** 行をキーで揃える。新しいキーの行だけ複製し、なくなったキーの行を外す */
+  /** 行をキーで揃える。新しいキーの行だけクローンし、なくなったキーの行を外す */
   set(items: readonly Item[]) {
     const keep = new Set<string>();
     for (const item of items) {
@@ -150,7 +150,7 @@ class Vanilla {
 }
 
 const SELECTOR = "[data-bind],[data-init],[data-key],[data-when-shown],[data-stanza],template[data-when],template[data-stanza-when]";
-/** registerSubtree と同じ探し方と解き方(表と索引には足さない)。結果は捨てずに数えて、最適化で消されないようにする */
+/** registerSubtree と同じ探し方と解き方(表とインデックスには足さない)。結果は捨てずに数えて、最適化で消されないようにする */
 let sink = 0;
 function discover(scope: Element) {
   const all = [...(scope.matches(SELECTOR) ? [scope] : []), ...scope.querySelectorAll(SELECTOR)];
@@ -177,7 +177,7 @@ interface Case { shape: Shape; op: Op; n: number; base: number }
 interface Target { name: string; set(items: Item[]): void; reset(): void }
 export interface Result { shape: Shape; op: Op; n: number; base: number; target: string; median: number; min: number; samples: number[] }
 
-/** 1 つの場合を、前準備(base 件を置く)→ 計測 → 片付け、で repeat 回まわす */
+/** 1 つの場合を、前準備(base 件を配置する)→ 計測 → 片付け、で repeat 回まわす */
 async function measure(target: Target, c: Case, repeat: number): Promise<Omit<Result, keyof Case | "target">> {
   const samples: number[] = [];
   for (let i = 0; i <= repeat; i++) {   // 最初の 1 回は温め

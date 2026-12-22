@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState, defineRef, defineEach } from "../index.ts";
+import { html, type Blueprint, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 /** present={open} の要素の中に一覧がある。connect で use(rows) を取り出す */
 function hiddenList(open: boolean, items: string[]) {
   const box: { rows?: { element(key: string): unknown; keyOf(event: Event): string | undefined; ref(key: string, ref: unknown): unknown }; mark?: unknown } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const mark = defineRef("li");
     box.mark = mark;
     const [state] = defineState({ open, items }, { noop: st => st });
@@ -26,7 +26,7 @@ function hiddenList(open: boolean, items: string[]) {
   return { S, box };
 }
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("use(rows).element は、一覧が空でも存在しないキーでも undefined を返す", () => {
   const empty = hiddenList(true, []);

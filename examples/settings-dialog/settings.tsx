@@ -1,12 +1,12 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
+import { type Blueprint, html, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
 import { AppearancePanel, FontPreview, GeneralPanel, ShortcutsPanel } from "./panels.tsx";
 import * as model from "./settings.model.ts";
 
 /**
- * 開いているタブのパネルだけを置き、再表示するときに使う状態は設定側が持つ。
+ * 開いているタブのパネルだけを配置し、再表示するときに使う状態は設定側が持つ。
  * 配色と文字の大きさはページから受け取る。
  */
-export const Settings = (props: Props<model.Appearance>): StanzaDefinition => {
+export const Settings = (props: Props<model.Appearance>): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const dialog = defineRef("dialog");

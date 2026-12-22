@@ -1,9 +1,9 @@
 // 対象:src/runtime/task.ts
-// defineTask(非同期の操作)の振る舞い。非同期は deferred を自分で解決して制御し、実時間は待たない
+// defineTask(タスク)の振る舞い。非同期は deferred を自分で解決して制御し、実時間は待たない
 
 import { captureErrors, click, deferred, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, type Props, defineState, defineTask } from "../index.ts";
+import { html, type Blueprint, type Props, defineState, defineTask } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -14,13 +14,13 @@ type Call = { arg: unknown; signal: AbortSignal; gate: ReturnType<typeof deferre
 
 /**
  * タスクを 1 つ持つスタンザ。fn は呼ばれるたびに calls に記録され、gate を解決するまで終わらない。
- * log は done / fail が受け取った値。表示は pending / error / 結果。connect で use(task) した実体は live に入る。
+ * log は done / fail が受け取った値。表示は pending / error / 結果。connect で use(task) した値は live に入る。
  */
 function make(mode?: Mode) {
   const calls: Call[] = [];
   const log: string[] = [];
   const live: { task?: Handle } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState(
       { result: "" },
       { done: (st, v: string) => { log.push(`done:${v}`); return { ...st, result: v }; }, fail: (st, m: string) => { log.push(`fail:${m}`); return st; } },
@@ -58,7 +58,7 @@ test("run は fn を引数と { signal } で呼ぶ", async () => {
   await p;
 });
 
-test("pending は実行中だけ true で、束縛に反映される", async () => {
+test("pending は実行中だけ true で、バインディングに反映される", async () => {
   const t = make();
   assert.equal(t.text("pending"), "false");
   assert.equal(t.live.task!.get().pending, false);
@@ -120,7 +120,7 @@ test("次の実行が成功すると error は null に戻る", async () => {
 test("fn が同期的に throw しても、失敗として扱われ run は解決する", async () => {
   const log: string[] = [];
   let h: Handle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { failed: (st, m: string) => { log.push(m); return st; } });
     const task = defineTask((): Promise<void> => { throw new Error("sync"); }, { fail: actions.failed });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };
@@ -134,7 +134,7 @@ test("fn が同期的に throw しても、失敗として扱われ run は解�
 test("done も fail も省略できる(結果は捨てられ、状態だけ動く)", async () => {
   let live: Handle | undefined;
   const gate = deferred<number>();
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const task = defineTask(async () => gate.promise);
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
   };
@@ -252,7 +252,7 @@ test("drop:実行中の呼び出しは捨てられ(fn は呼ばれず、Promise 
   assert.deepEqual(t.log, ["done:r1", "done:r3"]);
 });
 
-test("スタンザを止めると signal が中断され、後から終わった結果は反映されない", async () => {
+test("インスタンスを止めると signal が中断され、後から終わった結果は反映されない", async () => {
   const t = make();
   const p = t.run();
   const { signal } = t.calls[0]!;
@@ -265,7 +265,7 @@ test("スタンザを止めると signal が中断され、後から終わった
   assert.equal(t.live.task!.get().error, null);
 });
 
-test("スタンザを止めた後の失敗は fail を呼ばない", async () => {
+test("インスタンスを止めた後の失敗は fail を呼ばない", async () => {
   const t = make();
   const p = t.run();
   t.m.stop();
@@ -331,16 +331,16 @@ test("onclick={task.run}(.with なし)で実行できる", async () => {
   assert.equal(t.text("result"), "ok");
 });
 
-test("task.run.with に束縛でも欄のオブジェクトでもない値を渡すと例外", () => {
-  assert.throws(() => mount((): StanzaDefinition => {
+test("task.run.with にバインディングでもフィールドのオブジェクトでもない値を渡すと例外", () => {
+  assert.throws(() => mount((): Blueprint => {
     const t = defineTask(async (_: string) => 1);
     return { view: html(jsx("button", { onclick: t.run.with("x" as never) })) };
-  }, host()), /with には束縛か、欄ごとの値のオブジェクト/);
+  }, host()), /with にはバインディングか、フィールドごとの値のオブジェクト/);
 });
 
-test("束縛の値(state.bind)を .with で引数に渡せ、押した時点の値で実行される", async () => {
+test("バインディングの値(state.bind)を .with で引数に渡せ、押した時点の値で実行される", async () => {
   const seen: unknown[] = [];
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ id: "a" }, { setId: (_st, { id }: { id: string }) => ({ id }) });
     const load = defineTask(async (id: string) => { seen.push(id); return id; });
     return {
@@ -376,7 +376,7 @@ test("subscribe は signal で解除できる", async () => {
   const seen: string[] = [];
   let live: Handle | undefined;
   const gate = deferred<void>();
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const task = defineTask(async () => gate.promise);
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
   };
@@ -396,7 +396,7 @@ test("subscribe は signal で解除できる", async () => {
 test("done の結果が undefined(戻り値なし)でも、done は呼ばれる", async () => {
   const calls: unknown[] = [];
   let live: Handle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { finished: (st, v: unknown) => { calls.push(v); return st; } });
     const task = defineTask(async () => {}, { done: actions.finished });
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
@@ -409,7 +409,7 @@ test("done の結果が undefined(戻り値なし)でも、done は呼ばれる"
 test("同期の戻り値を返す fn でも動く", async () => {
   const log: unknown[] = [];
   let live: Handle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { got: (st, v: number) => { log.push(v); return st; } });
     const task = defineTask((n: number) => n * 2, { done: actions.got });
     return { view: html(jsx("p", {})), connect({ use }) { live = use(task); } };
@@ -421,27 +421,27 @@ test("同期の戻り値を返す fn でも動く", async () => {
 
 test("使えるのは自分のスタンザのタスクだけ:別のスタンザのタスクを use するとエラー", () => {
   let other: unknown;
-  const Other = (): StanzaDefinition => { other = defineTask(async () => 1); return { view: html(jsx("p", {})) }; };
+  const Other = (): Blueprint => { other = defineTask(async () => 1); return { view: html(jsx("p", {})) }; };
   track(mount(Other, host()));
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     return { view: html(jsx("p", {})), connect({ use }) { use(other as never); } };
   };
   assert.throws(() => mount(S, host()), /別のスタンザ\(.*\)のハンドルを use しています/);
 });
 
 test("fail に .with 付きのアクションを渡すと例外", () => {
-  assert.throws(() => mount((): StanzaDefinition => {
+  assert.throws(() => mount((): Blueprint => {
     const [, a] = defineState({ n: 0 }, { x: (st, _m: { k: string }) => st });
     defineTask(async () => 1, { fail: a.x.with({ k: "k" }) as never });
     return { view: html(jsx("p", {})) };
   }, host()), /fail には自分のアクション/);
 });
 
-test("done / fail に、置き場所で受け取った関数を渡すと、結果とメッセージで呼ばれる", async () => {
+test("done / fail に、親から受け取った関数を渡すと、結果とメッセージで呼ばれる", async () => {
   const got: string[] = [];
   let h: Handle | undefined;
   const gates: ReturnType<typeof deferred<string>>[] = [];
-  const S = (props: Props<{ ok: (v: string) => void; ng: (m: string) => void }>): StanzaDefinition => {
+  const S = (props: Props<{ ok: (v: string) => void; ng: (m: string) => void }>): Blueprint => {
     const task = defineTask(async () => { const g = deferred<string>(); gates.push(g); return g.promise; }, { done: props.ok, fail: props.ng });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };
   };
@@ -458,7 +458,7 @@ test("done / fail に、置き場所で受け取った関数を渡すと、結�
 test("1 つのスタンザに defineTask が 2 つあっても、pending / error は取り違えない", async () => {
   const gates: Record<string, ReturnType<typeof deferred<void>>> = { a: deferred<void>(), b: deferred<void>() };
   let ha: Handle | undefined, hb: Handle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const a = defineTask(async () => gates.a!.promise);
     const b = defineTask(async () => gates.b!.promise);
     return {
@@ -497,7 +497,7 @@ test("queue:done が例外を投げても、待っていた次の実行は続く
   const calls: ReturnType<typeof deferred<string>>[] = [];
   const seen: string[] = [];
   let h: Handle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { done: (st, v: string) => { seen.push(v); if (v === "r1") throw new Error("done 失敗"); return st; } });
     const task = defineTask(async () => { const g = deferred<string>(); calls.push(g); return g.promise; }, { mode: "queue", done: actions.done });
     return { view: html(jsx("p", {})), connect({ use }) { h = use(task); } };

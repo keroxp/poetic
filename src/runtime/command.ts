@@ -1,21 +1,21 @@
-// 命令(createCommand の契約)を送り、受けているスタンザの関数を呼ぶ。命令は状態に残らない一度きりの出来事。
-// 受け手は文書に 1 組。受け手は connect の signal で外れるので、ルートを止めると解除される。
+// コマンド(createCommand の契約)を送り、受けているインスタンスの関数を呼ぶ。コマンドは状態に残らない一度きりの出来事。
+// 受け手は文書に 1 組。受け手は connect の signal で解除されるので、ルートを止めると解除される。
 
 import type { CommandContract } from "../define.ts";
 import { guard } from "./error.ts";
 import { userCode } from "./watch.ts";
 
 interface Handler {
-  /** 受けたスタンザの ID(例外を知らせるときに使う) */
+  /** 受けたスタンザの ID(例外を通知するときに使う) */
   stanza: string;
   fn: (arg: unknown) => void;
 }
 
-/** 命令 → 受けている関数(受けた順) */
+/** コマンド → 受けている関数(受けた順) */
 const handlers = new Map<CommandContract<any>, Set<Handler>>();
 
 /**
- * 命令を送る。受けている関数を、受けた順にその場で呼ぶ。1 つが投げても残りは呼び、例外は受けたスタンザのものとして
+ * コマンドを送る。受けている関数を、受けた順にその場で呼ぶ。1 つが投げても残りは呼び、例外は受けたスタンザのものとして
  * onError に送る(送った側には投げない)。呼んでいる途中で外れた受け手は呼ばない
  */
 export function sendCommand(command: CommandContract<any>, arg: unknown): void {
@@ -27,11 +27,11 @@ export function sendCommand(command: CommandContract<any>, arg: unknown): void {
   }
 }
 
-/** 命令を受ける。signal(connect のもの)で外れる。戻り値でも外せる */
+/** コマンドを受ける。signal(connect のもの)で解除される。戻り値でも解除できる */
 export function handleCommand(stanza: string, command: CommandContract<any>, fn: unknown, options: { signal?: unknown } | undefined): () => void {
-  if (typeof fn !== "function") throw new TypeError(`${stanza}: 命令 ${command.name} の handle には関数を渡します`);
+  if (typeof fn !== "function") throw new TypeError(`${stanza}: コマンド ${command.name} の handle には関数を渡します`);
   const signal = options?.signal;
-  if (!(signal instanceof AbortSignal)) throw new Error(`${stanza}: 命令 ${command.name} の handle には connect の signal を渡します(handle(fn, { signal }))`);
+  if (!(signal instanceof AbortSignal)) throw new Error(`${stanza}: コマンド ${command.name} の handle には connect の signal を渡します(handle(fn, { signal }))`);
   if (signal.aborted) return () => {};
   let set = handlers.get(command);
   if (!set) handlers.set(command, set = new Set());

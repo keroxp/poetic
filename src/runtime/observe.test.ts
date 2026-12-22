@@ -1,10 +1,10 @@
-// 対象:src/runtime/observe.ts。明示的セレクタ購読 watch。
+// 対象:src/runtime/observe.ts。セレクターによる購読 watch。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStore, defineState, defineStore, html, watch, type StanzaDefinition } from "../index.ts";
+import { createStore, defineState, defineStore, html, watch, type Blueprint } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 
 test("watch は選択した値が変わったときだけ effect を呼び、初回は呼ばない", () => {
@@ -101,7 +101,7 @@ test("watch は signal の中断で解除され、すでに中断済みの signa
   assert.deepEqual(liveLog, [1]);
 });
 
-test("watch は signal を見ない外部 LiveValue の解除関数も中断時に 1 回だけ呼ぶ", () => {
+test("watch は signal を見ない外部 Feed の解除関数も中断時に 1 回だけ呼ぶ", () => {
   const src = live(1);
   let unsubscribes = 0;
   const wrapped = {
@@ -137,7 +137,7 @@ test("watch の immediate effect が同期的に状態を変えても、その�
   off();
 });
 
-test("watch の immediate effect が投げると購読を外して例外を投げ直す", () => {
+test("watch の immediate effect が投げると購読を解除して例外を投げ直す", () => {
   const store = createStore({
     initial: { n: 0 },
     actions: { inc: st => ({ n: st.n + 1 }) },
@@ -160,7 +160,7 @@ test("connect 内で use(store) / use(state) と組み合わせて使え、stop 
     },
   });
   const log: string[] = [];
-  const Panel = (): StanzaDefinition => {
+  const Panel = (): Blueprint => {
     const shared = defineStore(store);
     const [local, actions] = defineState({ step: 0 }, { next: st => ({ step: st.step + 1 }) });
     return {

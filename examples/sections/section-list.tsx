@@ -1,13 +1,13 @@
-import { type EachHandle, type StanzaDefinition, html, css, defineState, defineRef, defineEach } from "poetic";
+import { type EachHandle, type Blueprint, html, css, defineState, defineRef, defineEach } from "poetic";
 import * as model from "./sections.model.ts";
 
 /**
  * セクション付きの作業の一覧。1 つのスタンザの中で、一覧を 3 段に入れ子にする(セクション → 作業 → タグ)。
  * - 内側の一覧は、外側の行の map の中で row.each(…) と宣言する
- * - 内側の行から、外側の行(section.bind.title)と状態(state.bind.current)を束縛でき、操作の引数にも渡せる
+ * - 内側の行から、外側の行(section.bind.title)と状態(state.bind.current)をバインドでき、アクションの引数にも渡せる
  * - connect では、外側から内側までのキーの列で行を引く(tasks.ref(["todo", "1"], main))
  */
-export const SectionList = (): StanzaDefinition => {
+export const SectionList = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const reverse = defineRef("button");
   const board = defineRef("div");
@@ -42,7 +42,7 @@ export const SectionList = (): StanzaDefinition => {
                     <button type="button" class="check" aria-label="済みにする" aria-pressed={task.bind.done} onclick={actions.toggleDone.with(task.bind.id)}>✓</button>
                     <button type="button" class="main" ref={main} onclick={actions.select.with(task.bind.id)}>
                       <span class="task-title">{task.bind.title}</span>
-                      {/* 内側の行から、外側の行の欄を読む */}
+                      {/* 内側の行から、外側の行のフィールドを読む */}
                       <span class="where">{section.bind.title}</span>
                     </button>
                     <span class="tags">
@@ -94,7 +94,7 @@ export const SectionList = (): StanzaDefinition => {
 
       use(reverse).addEventListener("click", () => live.reverse(), { signal });
 
-      // 追加:押したセクションのキーを外側の一覧から引き、足した作業にフォーカスを移す。アクションから戻った時点で、DOM は描き直し済み
+      // 追加:押したセクションのキーを外側の一覧から引き、足した作業にフォーカスを移す。アクションから戻った時点で、DOM は再描画済み
       use(board).addEventListener("click", event => {
         const section = outer.keyOf(event, add);
         if (!section) return;

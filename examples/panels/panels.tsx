@@ -1,11 +1,11 @@
-import { type StanzaDefinition, html, Slot, css, type Props, defineState, defineEach, defineInitial } from "poetic";
+import { type Blueprint, html, Slot, css, type Props, defineState, defineEach, defineInitial } from "poetic";
 import * as model from "./board.model.ts";
 
 /**
- * 開閉する枠。中身(children)を知らない。開閉の状態だけを持ち、差し込み口の要素(.body)を CSS で隠す。
- * 枠の CSS は差し込み口の要素までしか届かず、中身には届かない。
+ * 開閉するラッパー。子要素(children)を知らない。開閉の状態だけを持ち、スロットの要素(.body)を CSS で隠す。
+ * ラッパーの CSS はスロットの要素までしか届かず、子要素には届かない。
  */
-export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition => {
+export const Collapsible = (props: Props<{ title: string }>): Blueprint => {
   const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
 
   return {
@@ -26,8 +26,8 @@ export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition =
   };
 };
 
-/** 見出しのある枠。状態を持たない */
-export const Card = (props: Props<{ heading: string }>): StanzaDefinition => {
+/** 見出しのあるラッパー。状態を持たない */
+export const Card = (props: Props<{ heading: string }>): Blueprint => {
   return {
     view: html(
       <aside class="card">
@@ -42,8 +42,8 @@ export const Card = (props: Props<{ heading: string }>): StanzaDefinition => {
   };
 };
 
-/** 中身に置く小さなスタンザ。置いたのは Board なので、依存も Board から受け取る */
-export const Counter = (props: Props<{ value: number; reset: () => void }>): StanzaDefinition => {
+/** 子要素に配置する小さなスタンザ。配置したのは Board なので、props も Board から受け取る */
+export const Counter = (props: Props<{ value: number; reset: () => void }>): Blueprint => {
   return {
     view: html(
       <div class="counter">
@@ -59,13 +59,13 @@ export const Counter = (props: Props<{ value: number; reset: () => void }>): Sta
 };
 
 /**
- * 中身の持ち主。枠に children を渡す。中身の束縛・イベント・一覧・置いたスタンザは、すべて Board のもの。
- * Board の CSS は、枠の中にある中身にも効く(枠の要素には効かない)。
+ * 子要素の所有者。ラッパーに children を渡す。子要素のバインディング・イベント・一覧・配置したスタンザは、すべて Board のもの。
+ * Board の CSS は、ラッパーの中にある子要素にも効く(ラッパーの要素には効かない)。
  */
-export const Board = (): StanzaDefinition => {
+export const Board = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const notes = defineEach(state, st => st.notes, note => note.id);
-  const showTips = defineInitial(state, st => st.showTips);   // チェックの初期値。後はクリックで欄と状態が一緒に変わる
+  const showTips = defineInitial(state, st => st.showTips);   // チェックの初期値。後はクリックでフォームコントロールと状態が一緒に変わる
 
   return {
     view: html(
@@ -87,14 +87,14 @@ export const Board = (): StanzaDefinition => {
           <button type="button" class="add" onclick={actions.add}>メモを追加</button>
         </Collapsible>
 
-        <Collapsible title="入れ子の枠">
-          <p>外の枠の中身に、もう 1 つ枠を置いています。</p>
+        <Collapsible title="入れ子のラッパー">
+          <p>外のラッパーの子要素に、もう 1 つラッパーを配置しています。</p>
           <Collapsible title="内側">
             <p class="line">内側からも同じ状態を読めます:<b>{state.bind.count}</b></p>
           </Collapsible>
         </Collapsible>
 
-        <label class="tips"><input type="checkbox" checked={showTips} onchange={actions.toggleTips} /> ヒントを出す(枠ごと出し入れする)</label>
+        <label class="tips"><input type="checkbox" checked={showTips} onchange={actions.toggleTips} /> ヒントを出す(ラッパーごと出し入れする)</label>
         <Card present={state.bind.showTips} heading="ヒント">
           <p class="line">いまの回数は <b>{state.bind.count}</b>。閉じても状態は Board にあるので、開き直しても同じ値です。</p>
           <Counter value={state.bind.count} reset={actions.reset} />

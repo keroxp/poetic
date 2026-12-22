@@ -1,4 +1,4 @@
-// 対象:src/runtime/island-html.ts と handle.ts の islandOf。島の setHTML / setTrustedHTML が、Sanitizer 既定と同じ方針で消すこと。
+// 対象:src/runtime/island-html.ts と handle.ts の islandOf。Island の setHTML / setTrustedHTML が、Sanitizer 既定と同じ方針で消すこと。
 // ブラウザの Element.setHTML がなければ簡易な消し方に落ちる。ここでは落ちた先を調べ、あれば使う方も差し替えて調べる。
 
 import "../testing/dom.ts";

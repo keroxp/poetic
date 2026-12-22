@@ -1,10 +1,10 @@
-import { type StanzaDefinition, html, css, defineState, defineName } from "poetic";
+import { type Blueprint, html, css, defineState, defineName } from "poetic";
 
 /**
- * 回るリング。@keyframes と @property は @scope の中に書いても大域になるので、名前は defineName で得る。
+ * 回るリング。@keyframes と @property は @scope の中に書いてもグローバルになるので、名前は defineName で得る。
  * Pulse も同じラベル "spin" を使うが、返る名前が違うので衝突しない。
  */
-export const Spinner = (): StanzaDefinition => {
+export const Spinner = (): Blueprint => {
   const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
   const spin = defineName("spin");
   const angle = defineName("angle");
@@ -32,7 +32,7 @@ export const Spinner = (): StanzaDefinition => {
 };
 
 /** 拡大縮小する点。ラベルは Spinner と同じ "spin" だが、別の @keyframes になる */
-export const Pulse = (): StanzaDefinition => {
+export const Pulse = (): Blueprint => {
   const [state, actions] = defineState({ running: true }, { toggle: st => ({ running: !st.running }) });
   const spin = defineName("spin");
 

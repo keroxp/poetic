@@ -1,13 +1,13 @@
-import { type StanzaDefinition, html, css, defineState, defineDerived, defineEach, defineHandler, defineStore } from "poetic";
+import { type Blueprint, html, css, defineState, defineDerived, defineEach, defineHandler, defineStore } from "poetic";
 import { errorStore } from "./errors.store.ts";
 
 /** 例外を投げるスタンザ。投げても、閉じ込められるのはこのスタンザの中だけ。 */
-export const Flaky = (): StanzaDefinition => {
+export const Flaky = (): Blueprint => {
   const [state, actions] = defineState({ poisoned: false }, {
     poison: st => ({ ...st, poisoned: true }),
     heal: st => ({ ...st, poisoned: false }),
   });
-  // 派生の関数が投げると、描き直しの例外(phase: render)になる。状態は進んでいる
+  // 派生の関数が投げると、再描画の例外(phase: render)になる。状態は進んでいる
   const view = defineDerived(state, st => {
     if (st.poisoned) throw new Error("派生の計算で失敗しました");
     return { label: "正常" };
@@ -26,7 +26,7 @@ export const Flaky = (): StanzaDefinition => {
         <div class="row">
           <button type="button" onclick={throwSync}>イベントで投げる</button>
           <button type="button" onclick={rejectAsync}>Promise を拒否する</button>
-          <button type="button" onclick={actions.poison}>描き直しで投げる</button>
+          <button type="button" onclick={actions.poison}>再描画で投げる</button>
           <button type="button" onclick={actions.heal}>直す</button>
         </div>
       </div>
@@ -39,7 +39,7 @@ export const Flaky = (): StanzaDefinition => {
 };
 
 /** 何も起きていないスタンザ。隣が投げても動き続ける。 */
-export const Healthy = (): StanzaDefinition => {
+export const Healthy = (): Blueprint => {
   const [state, actions] = defineState({ count: 0 }, { up: st => ({ ...st, count: st.count + 1 }) });
   return {
     view: html(
@@ -51,7 +51,7 @@ export const Healthy = (): StanzaDefinition => {
 };
 
 /** onError に届いた例外の記録。 */
-export const ErrorLog = (): StanzaDefinition => {
+export const ErrorLog = (): Blueprint => {
   const log = defineStore(errorStore);
   const rows = defineEach(log, st => st.entries, entry => entry.id);
   const empty = log.bind.entries.map(entries => entries.length === 0);

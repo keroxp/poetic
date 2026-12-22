@@ -1,7 +1,7 @@
 import { captureErrors, flush, host, live, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bool, createChannel, createRoot, createStore, defineState, html, oneOf, px, type StanzaDefinition } from "../index.ts";
+import { bool, createChannel, createRoot, createStore, defineState, html, oneOf, px, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 const layout = createChannel("layout", {
@@ -16,7 +16,7 @@ const makeStore = () => createStore({
 const mode = () => document.documentElement.getAttribute("data-layout-mode");
 const gap = () => document.documentElement.style.getPropertyValue("--layout-gap");
 
-test("createRoot はマウント前にストアと LiveValue の値を <html> に写し、その後の値にも追従する", () => {
+test("createRoot はマウント前にストアと Feed の値を <html> に写し、その後の値にも追従する", () => {
   const store = makeStore();
   const density = live({ dense: false });
   const root = track(createRoot({ channels: [layout.from(store, st => st), dense.from(density, st => st)] }));
@@ -74,7 +74,7 @@ test("重複・無効な書き込み元・不正な初期値は起動前に拒�
   const valid = layout.from(makeStore(), st => st);
   assert.throws(() => createRoot({ channels: [valid, valid] }), /2 回書いています/);
   assert.throws(() => createRoot({ channels: [{} as never] }), /channel.from/);
-  assert.throws(() => createRoot({ channels: [layout.from({} as never, () => ({ mode: "list", gap: 0 }))] }), /LiveValue/);
+  assert.throws(() => createRoot({ channels: [layout.from({} as never, () => ({ mode: "list", gap: 0 }))] }), /Feed/);
   const invalid = dense.from(live(1), () => ({ dense: "bad" as never }));
   document.documentElement.setAttribute("data-layout-mode", "old");
   assert.throws(() => createRoot({ channels: [valid, invalid] }), /真偽値/);
@@ -85,7 +85,7 @@ test("重複・無効な書き込み元・不正な初期値は起動前に拒�
   assert.equal(mode(), null);
 });
 
-test("購読が途中で失敗すると先に設定した購読を外し、既存の値を保つ", () => {
+test("購読が途中で失敗すると先に設定した購読を解除し、既存の値を保つ", () => {
   let offs = 0;
   const source = {
     get: () => ({ mode: "list" as const, gap: 1 }),
@@ -130,9 +130,9 @@ test("更新時の不正な値を onError に送り、同じチャネルの前�
 });
 
 test("Stanza の戻り値ではチャネルの書き込み元を指定できない", () => {
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state] = defineState({ mode: "list" as const, gap: 8 }, {});
-    // @ts-expect-error チャネルの元にはインスタンスの状態ハンドルを渡さない
+    // @ts-expect-error チャネルのソースにはインスタンスの状態ハンドルを渡さない
     void layout.from(state, () => ({ mode: "list", gap: 8 }));
     // @ts-expect-error channels を指定できるのは createRoot だけ
     return { view: html(jsx("p", {})), channels: [layout.from(makeStore(), st => st)] };

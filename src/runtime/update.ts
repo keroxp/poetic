@@ -1,4 +1,4 @@
-// 状態の変化を描き直しの列に積み、購読者には描画後の値を知らせる。
+// 状態の変化を再描画の列に積み、購読者には描画後の値を通知する。
 
 import { DEV } from "../env.ts";
 import { batch, queueNotification, queueRender } from "./batch.ts";
@@ -16,7 +16,7 @@ export function renderInitial(inst: Instance) {
   batch(() => paint(inst));
 }
 
-/** すでに置かれたスタンザの描き直しを予約する。 */
+/** すでに配置されたインスタンスの再描画を予約する。 */
 export function update(inst: Instance) {
   inst.deriveRound?.clear();
   if (inst.signal.aborted) return;
@@ -30,14 +30,14 @@ function paint(inst: Instance) {
   try {
     let rounds = 0;
     do {
-      if (++rounds > 100) throw new Error(`${inst.def.id}: 描き直しの中で状態が変わり続けています`);
+      if (++rounds > 100) throw new Error(`${inst.def.id}: 再描画の中で状態が変わり続けています`);
       inst.dirty = false;
       runtimeWrite(() => render(inst));
     } while (inst.dirty);
   } catch (error) {
     inst.deriveRound = undefined;
     // 最初の描画(起動の中)は呼び出し元に投げる。起動した後は、このスタンザで閉じ込める:
-    // 描きかけの DOM はそのまま、止まった記録は次の描き直しでやり直し、変わった状態の知らせは続けて配る
+    // 描きかけの DOM はそのまま、止まったレコードは次の再描画でやり直し、変わった状態の通知は続けて送る
     if (!inst.mounted) throw error;
     fail(inst.def.id, "render", error);
   } finally {
@@ -107,15 +107,15 @@ function render(inst: Instance) {
   reconcile(inst);
   for (;;) {
     runWhens(inst);
-    // 子を起動した先(connect)で、この単位が止まることがある。止まったら続きは描かない
+    // 子を初期化した先(connect)で、このインスタンスが止まることがある。止まったら続きは描かない
     if (inst.signal.aborted) return;
     flushPending(inst, "bind");
     if (inst.signal.aborted) return;
-    // 差し込み口の中身を置いたら、その束縛と一覧も描く
+    // スロットの子要素を挿入したら、そのバインディングと一覧も描く
     if (!lifecycle(inst)) break;
     if (inst.signal.aborted) return;
     reconcile(inst);
   }
-  // 親の束縛を受け取っている子は、その値が変わったときだけ描き直す(一覧の行の子も、ここで描き直す)
+  // 親のバインディングを受け取っている子は、その値が変わったときだけ再描画する(一覧の行の子も、ここで再描画する)
   flushPending(inst, "child");
 }

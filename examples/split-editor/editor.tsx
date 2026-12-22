@@ -1,8 +1,8 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach } from "poetic";
+import { type Blueprint, html, css, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import * as model from "./editor.model.ts";
 
-/** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */
-const DraftPair = (): StanzaDefinition => {
+/** 2 つの下書きと入れ替え操作を、同じスタンザに書く。 */
+const DraftPair = (): Blueprint => {
   const draftA = defineRef("textarea");
   const draftB = defineRef("textarea");
   const swap = defineRef("button");
@@ -40,7 +40,7 @@ const DraftPair = (): StanzaDefinition => {
   };
 };
 
-export const Workspace = (): StanzaDefinition => {
+export const Workspace = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const panes = defineEach(state, model.panes, pane => pane.id);

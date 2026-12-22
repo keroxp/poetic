@@ -1,4 +1,4 @@
-// 一覧:キーから項目への表、行の索引、行の複製・並べ替え・取り外し。
+// 一覧:キーから項目への表、行のインデックス、行のクローン・並べ替え・削除。
 
 import type { EachSite, Instance } from "./context.ts";
 import { stanzaTemplate } from "./install.ts";
@@ -11,8 +11,8 @@ import { runWhens } from "./when.ts";
 // ---- 一覧 ----
 
 /**
- * 外側の一覧ごとに、キーから項目への表を作る。行の中の条件(present)と束縛がこの表を引くので、描き直しの最初に作る。
- * 出どころが前と同じ(状態とストア)なら項目も同じなので、一覧ごと飛ばす。項目が前と違う行は、その行の記録を当て直す対象に積む。
+ * 外側の一覧ごとに、キーから項目への表を作る。行の中の条件(present)とバインディングがこの表を引くので、再描画の最初に作る。
+ * ソースが前と同じ(状態とストア)なら項目も同じなので、一覧ごと飛ばす。項目が前と違う行は、その行のレコードを更新する対象に積む。
  * 行の中の一覧(row.each)の表は、外側の行を合わせたあとに reconcile が作る。
  */
 export function collectRows(inst: Instance) {
@@ -42,7 +42,7 @@ function rowTable(inst: Instance, items: readonly object[], key: (item: object) 
   return rows;
 }
 
-/** 並びと数が前と同じなら、キーの配列は前のものを使い回す(reconcile が、同じ配列なら飛ばす) */
+/** 並びと数が前と同じなら、キーの配列は前のものを再利用する(reconcile が、同じ配列なら飛ばす) */
 function sameKeys(prev: string[] | undefined, rows: Map<string, object>): string[] {
   const keys = [...rows.keys()];
   return prev !== undefined && prev.length === keys.length && prev.every((k, i) => k === keys[i]) ? prev : keys;
@@ -52,12 +52,12 @@ function markChanged(inst: Instance, site: EachSite, before: Map<string, object>
   for (const [key, item] of rows) if (!before || before.get(key) !== item) markRow(inst, site.id, key, item);
 }
 
-/** 一覧の行の項目の表。外側の一覧はインスタンスに、行の中の一覧は置き場所ごとに持つ。 */
+/** 一覧の行の項目の表。外側の一覧はインスタンスに、行の中の一覧は行コンテナごとに持つ。 */
 export function rowsOf(inst: Instance, site: EachSite): Map<string, object> | undefined {
   return inst.def.eaches[site.index]!.parent === undefined ? inst.rows[site.index] : site.rows;
 }
 
-/** テンプレートの置き場所を作るか、前に作ったものを返す。行の表は 1 度だけ子を走査して作る。 */
+/** テンプレートの行コンテナを作るか、前に作ったものを返す。行の表は 1 度だけ子を走査して作る。 */
 function siteFor(inst: Instance, template: HTMLTemplateElement): EachSite {
   const container = template.parentElement!;
   let site = inst.sites.get(container);
@@ -77,7 +77,7 @@ function siteFor(inst: Instance, template: HTMLTemplateElement): EachSite {
   return site;
 }
 
-/** 外側の一覧の置き場所を返す。テンプレートが外れていたら引き直す。置かれていなければ undefined。 */
+/** 外側の一覧の行コンテナを返す。テンプレートが外れていたら引き直す。配置されていなければ undefined。 */
 export function eachSite(inst: Instance, index: number): EachSite | undefined {
   const site = inst.eachSites[index];
   if (site && inst.root.contains(site.template)) return site;
@@ -87,7 +87,7 @@ export function eachSite(inst: Instance, index: number): EachSite | undefined {
   return siteFor(inst, template);
 }
 
-/** 外側の行 row の中にある、行の中の一覧 index の置き場所。置かれていなければ undefined。 */
+/** 外側の行 row の中にある、行の中の一覧 index の行コンテナ。配置されていなければ undefined。 */
 const innerSites = new WeakMap<Element, Map<number, { site: EachSite | undefined; version: number }>>();
 function innerSite(inst: Instance, row: Element, index: number): EachSite | undefined {
   let byIndex = innerSites.get(row);
@@ -102,7 +102,7 @@ function innerSite(inst: Instance, row: Element, index: number): EachSite | unde
   return site;
 }
 
-/** 一覧 index の置き場所を、外側から順にすべて回る。 */
+/** 一覧 index の行コンテナを、外側から順にすべて回る。 */
 function forEachSite(inst: Instance, index: number, fn: (site: EachSite) => void) {
   const parent = inst.def.eaches[index]!.parent;
   if (parent === undefined) { const site = eachSite(inst, index); if (site) fn(site); return; }
@@ -114,7 +114,7 @@ function forEachSite(inst: Instance, index: number, fn: (site: EachSite) => void
   });
 }
 
-/** 行の要素から、その行の置き場所。行の要素でなければ undefined。 */
+/** 行の要素から、その行の行コンテナ。行の要素でなければ undefined。 */
 export function siteOfRow(inst: Instance, row: Element): EachSite | undefined {
   const container = row.parentElement;
   if (!container) return undefined;
@@ -127,19 +127,19 @@ export function siteOfRow(inst: Instance, row: Element): EachSite | undefined {
   return undefined;
 }
 
-/** 行を探した結果:置き場所と、キーと、行の要素。 */
+/** 行を探した結果:行コンテナと、キーと、行の要素。 */
 export interface RowAt { site: EachSite; key: string; row: Element }
 
 /**
  * el を含む、一覧 index の行。内側の行から外へたどるので、行の中の一覧の行からも外側の行が引ける。
- * インスタンスの根の外へは出ない。
+ * インスタンスのルート要素の外へは出ない。
  */
 const foundRows = new WeakMap<Element, (RowAt | undefined)[]>();
 export function findRow(inst: Instance, el: Element, index: number): RowAt | undefined {
   // 行は要素より長く生きる(要素が行を移ることはない)ので、覚えておく。行が外されていたら探し直す
   let cache = foundRows.get(el);
   const hit = cache?.[index];
-  // 同じ要素を別のインスタンスが引くこともある(行のスタンザの根)。番号はインスタンスごとなので、置き場所の持ち主も確かめる
+  // 同じ要素を別のインスタンスが引くこともある(行のスタンザのルート要素)。番号はインスタンスごとなので、行コンテナの所有者も確かめる
   if (hit && inst.sites.get(hit.site.container) === hit.site && hit.site.byKey.get(hit.key) === hit.row) return hit;
   const at = searchRow(inst, el, index);
   if (at) { if (!cache) foundRows.set(el, cache = []); cache[index] = at; }
@@ -203,13 +203,13 @@ export function keyPath(inst: Instance, index: number, row: Element): string | s
   return keys.length === 1 ? keys[0]! : keys;
 }
 
-/** 一覧 index のどれかの置き場所の、行の要素の親か(keyOf がイベントの起きた行を探すときに使う)。 */
+/** 一覧 index のどれかの行コンテナの、行の要素の親か(keyOf がイベントの起きた行を探すときに使う)。 */
 export function siteOfContainer(inst: Instance, container: Element, index: number): EachSite | undefined {
   const site = inst.sites.get(container);
   return site && site.index === index && site.template.parentElement === container ? site : undefined;
 }
 
-/** 行ごとの、ref 名 → 要素の索引(最初に引いたときに作る。要素が外れていたら作り直す)。 */
+/** 行ごとの、ref 名 → 要素のインデックス(最初に引いたときに作る。要素が外れていたら作り直す)。 */
 const rowRefs = new WeakMap<Element, Map<string, Element | undefined>>();
 
 export function rowRef(inst: Instance, row: Element, name: string): Element | undefined {
@@ -217,7 +217,7 @@ export function rowRef(inst: Instance, row: Element, name: string): Element | un
   if (!refs) rowRefs.set(row, refs = new Map());
   const cached = refs.get(name);
   if (cached && row.contains(cached)) return cached;
-  // 行の中に後から置かれた要素(行の中の present)があるので、見つからなかったときも毎回探し直す
+  // 行の中に後から配置された要素(行の中の present)があるので、見つからなかったときも毎回探し直す
   const all = [row, ...row.querySelectorAll(`[data-ref="${name}"]`)]
     .filter(e => e.getAttribute("data-ref") === name && ownerElement(e) === inst.root);
   // 行の中の一覧の行にある ref は、この行のものではない(どの内側の行か決まらない)
@@ -228,8 +228,8 @@ export function rowRef(inst: Instance, row: Element, name: string): Element | un
 }
 
 /**
- * 一覧を項目に合わせる。キーが同じ行は同じ要素を使い回し(フォーカスや入力中の値が残る)、
- * 新しいキーだけ <template data-each> を複製し、なくなったキーの行は外す。並びは moveBefore で直す。
+ * 一覧を項目に合わせて差分適用する。キーが同じ行は同じ要素を再利用(フォーカスや入力中の値が残る)、
+ * 新しいキーだけ <template data-each> をクローンし、なくなったキーの行は削除する。並びは moveBefore で直す。
  * キーの並びが前に合わせたときと同じなら、何もしない。
  * なくなった行を先に外してから並べ、相対順が変わらない行は動かさない(W44)。並べ替えでは、前の並びのうち
  * 新しい並びでも順の変わらない最長の行(最長増加部分列)を動かさず、それ以外だけを動かす。フォーカスか選択を
@@ -242,7 +242,7 @@ export function reconcile(inst: Instance) {
     if (inst.signal.aborted) return;
     const each = eaches[index]!;
     if (each.parent === undefined) {
-      // 一覧が present の付いた要素の中にあって、いまは置かれていない
+      // 一覧が present の付いた要素の中にあって、いまは配置されていない
       const site = eachSite(inst, index);
       if (site) reconcileSite(inst, site, inst.rows[index]!, inst.eachState[index]!.keys);
       continue;
@@ -257,7 +257,7 @@ export function reconcile(inst: Instance) {
         reconcileSite(inst, site, site.rows!, site.keys!);
       }
     });
-    // 内側の項目が変わった行の条件は、ここで初めて積まれる。さらに内側の一覧が、その条件で置く要素の中にあるかもしれないので、先に当てる
+    // 内側の項目が変わった行の条件は、ここで初めて積まれる。さらに内側の一覧が、その条件で配置する要素の中にあるかもしれないので、先に当てる
     runWhens(inst);
   }
 }
@@ -268,7 +268,7 @@ function collectInner(inst: Instance, site: EachSite, from: object) {
   const each = inst.def.eaches[site.index]!;
   const items = each.items(from);
   if (site.items === items) { site.from = from; return; }
-  // キーが重複していたら、ここで投げる(元を覚えないので、次の描き直しでも知らせる)
+  // キーが重複していたら、ここで投げる(ソースを覚えないので、次の再描画でも通知する)
   const rows = rowTable(inst, items, each.key);
   const before = site.rows;
   site.from = from;
@@ -281,7 +281,7 @@ function collectInner(inst: Instance, site: EachSite, from: object) {
 function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>, keys: string[]) {
   const { template, container, byKey: existing } = site;
   if (site.applied !== keys) {
-    // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)を複製する
+    // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)をクローンする
     const rowStanza = template.getAttribute("data-row-stanza");
     const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
     const needs = template.getAttribute("data-stanza-needs");
@@ -306,8 +306,8 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
         container.insertBefore(el, cursor.nextSibling);
         existing.set(key, el);
         created.push(el);
-        // 新しい行の束縛と条件。要素の行は段取りで足す(行がスタンザなら、その条件は行のスタンザが見る)
-        // 行のスタンザの中は子のもの(子要素は渡せないので、置いた側の束縛はない)。単位だけ作る
+        // 新しい行のバインディングと条件。要素の行はプランで足す(行がスタンザなら、その条件は行のスタンザが見る)
+        // 行のスタンザの中は子のもの(子要素は渡せないので、親スタンザのバインディングはない)。ユニットだけ作る
         if (rowStanza === null) registerRow(inst, el, { site, key, row: el });
         else ensureUnit(inst, el);
       } else if (stable !== "all" && !stable.has(i) && cursor.nextElementSibling !== el) {
@@ -323,11 +323,11 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
         for (const sel of inst.table.selects) if (!sel.dead && sel.el.contains(container)) inst.table.pending.bind.add(sel);
       }
     }
-    site.applied = keys;   // 例外で止まったら、次の描き直しでやり直す(作った行は表に載っている)
+    site.applied = keys;   // 例外で止まったら、次の再描画でやり直す(作った行は表に載っている)
   }
-  // 行がスタンザなら、キーごとにインスタンスを作る(作ったあとは、束縛が変わったときに記録が描き直す)。起動できた行だけ待ちから外す
+  // 行がスタンザなら、キーごとにインスタンスを作る(作ったあとは、バインディングが変わったときにレコードが再描画する)。初期化できた行だけ待ちから外す
   while (site.unstarted.length) {
-    if (inst.signal.aborted) return;   // 行の connect が単位を止めた
+    if (inst.signal.aborted) return;   // 行の connect がインスタンスを止めた
     const el = site.unstarted[0]!;
     if (el.isConnected && !inst.attached.has(el)) {
       const started = startChild(inst, el);
@@ -412,7 +412,7 @@ function increasing(values: readonly number[], from: number, to: number, low: nu
   for (let i = tails.at(-1); i !== undefined; i = prev.get(i)) out.add(i);
 }
 
-/** el(とその中)にある、inst が置いたインスタンスを止めて忘れる。 */
+/** el(とその中)にある、inst が配置したインスタンスを止めて忘れる。 */
 export function stopInside(inst: Instance, el: Element) {
   const unit = inst.table.units.get(el);
   const stop = (u: UnitNode) => {
@@ -501,7 +501,7 @@ const pendingSelections = new WeakMap<Element, () => void>();
 
 /**
  * host の編集できる部分が次にフォーカスを受けたとき、一度だけ range の選択に戻す。ただし、その間に選択が host の中の別の位置に
- * 置かれた(クリックや、持ち主のライブラリが置いた)か、host の中の DOM が変わった(フォーカスのない間の編集)なら、
+ * 配置された(クリックや、所有者のライブラリが置いた)か、host の中の DOM が変わった(フォーカスのない間の編集)なら、
  * 古い位置は当てにならないので戻さない。
  */
 function restoreOnFocus(host: HTMLElement, selection: Selection, range: SelectionPoints) {

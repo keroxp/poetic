@@ -1,9 +1,9 @@
-// 対象:src/runtime/initial.ts。defineInitial:フォームの欄の初期値を、置いたときに 1 回だけ入れる(W18)。
+// 対象:src/runtime/initial.ts。defineInitial:フォームコントロールの初期値を、配置したときに 1 回だけ入れる(W18)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, defineEach, defineInitial, defineState, defineStore, html, type Props, type StanzaDefinition } from "../index.ts";
+import { createStore, defineEach, defineInitial, defineState, defineStore, html, type Props, type Blueprint } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 test("props から計算した初期値を input の value と checked に入れ、props が変わっても書き直さない", async () => {
   const title = live("はじめ");
   const done = live(true);
-  const Form = (props: Props<{ title: string; done: boolean }>): StanzaDefinition => {
+  const Form = (props: Props<{ title: string; done: boolean }>): Blueprint => {
     const t = defineInitial(props, p => p.title);
     const d = defineInitial(props, p => p.done);
     return { view: html(jsx("form", { children: [jsx("input", { class: "t", value: t }), jsx("input", { class: "d", type: "checkbox", checked: d })] })) };
@@ -24,20 +24,20 @@ test("props から計算した初期値を input の value と checked に入れ
   assert.equal(t.getAttribute("value"), "はじめ");   // フォームの reset で戻る値
   assert.equal(d.checked, true);
   assert.equal(d.hasAttribute("checked"), true);
-  input(t, "利用者が書いた");
+  input(t, "ユーザーが書いた");
   title.set("後から");
   done.set(false);
-  assert.equal(t.value, "利用者が書いた");
+  assert.equal(t.value, "ユーザーが書いた");
   assert.equal(d.checked, true);
   assert.equal(t.getAttribute("value"), "はじめ");
   await flush();
   assertDev();
-  assert.deepEqual(devStats().violations, {});   // 初期値の書き込みはランタイムのもの(見張りに数えない)
+  assert.deepEqual(devStats().violations, {});   // 初期値の書き込みはランタイムのもの(DOM 変更検査に数えない)
 });
 
 test("状態から計算した初期値を textarea の中身に入れ、状態が変わっても書き直さない", () => {
   let api!: { set(text: string): void };
-  const Note = (): StanzaDefinition => {
+  const Note = (): Blueprint => {
     const [state, actions] = defineState({ body: "本文" }, { set: (_st, body: string) => ({ body }) });
     const body = defineInitial(state, st => st.body);
     return { view: html(jsx("textarea", { children: body })), connect: ({ use }) => { api = use(actions); } };
@@ -53,7 +53,7 @@ test("状態から計算した初期値を textarea の中身に入れ、状態�
 
 test("ストアから計算した初期値を option の selected に入れる", () => {
   const store = createStore({ initial: { pick: "b" }, actions: {} });
-  const Picker = (): StanzaDefinition => {
+  const Picker = (): Blueprint => {
     const s = defineStore(store);
     const a = defineInitial(s, st => st.pick === "a");
     const b = defineInitial(s, st => st.pick === "b");
@@ -64,9 +64,9 @@ test("ストアから計算した初期値を option の selected に入れる",
   assert.equal(place.querySelector("select")!.value, "b");
 });
 
-test("行ごとの初期値は行を足したときに入れ、項目や並びが変わっても、利用者が書いた値を残す", () => {
+test("行ごとの初期値は行を足したときに入れ、項目や並びが変わっても、ユーザーが書いた値を残す", () => {
   let api!: { add(text: string): void; rename(id: string, text: string): void; reverse(): void };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: [{ id: "1", text: "一" }] }, {
       add: (st, text: string) => ({ items: [...st.items, { id: String(st.items.length + 1), text }] }),
       rename: (st, id: string, text: string) => ({ items: st.items.map(item => (item.id === id ? { ...item, text } : item)) }),
@@ -83,18 +83,18 @@ test("行ごとの初期値は行を足したときに入れ、項目や並び�
   track(mount(List, place));
   const first = () => place.querySelector<HTMLInputElement>('[data-key="1"] input')!;
   assert.equal(first().value, "一");
-  input(first(), "利用者");
+  input(first(), "ユーザー");
   api.add("二");
   assert.equal(place.querySelector<HTMLInputElement>('[data-key="2"] input')!.value, "二");
   api.rename("1", "名前を変えた");
   api.reverse();
-  assert.equal(first().value, "利用者");
+  assert.equal(first().value, "ユーザー");
   assert.equal([...place.querySelectorAll("li")].map(li => li.getAttribute("data-key")).join(), "2,1");
 });
 
-test("present で後から置いた欄には、置いたときの元の値を入れる", () => {
+test("present で後から配置したフォームコントロールには、配置したときのソースの値を入れる", () => {
   let api!: { open(): void; close(): void; set(text: string): void };
-  const Editor = (): StanzaDefinition => {
+  const Editor = (): Blueprint => {
     const [state, actions] = defineState({ editing: false, title: "最初" }, {
       open: st => ({ ...st, editing: true }),
       close: st => ({ ...st, editing: false }),
@@ -118,10 +118,10 @@ test("present で後から置いた欄には、置いたときの元の値を入
   assert.equal(place.querySelector("input")!.value, "もう一度");
 });
 
-test("use(init).get() は、いまの元から初期値を計算し直した値。行ごとならキーで引く", () => {
+test("use(init).get() は、いまのソースから初期値を計算し直した値。行ごとならキーで引く", () => {
   let got!: { one(): unknown; row(key: string): unknown };
   let api!: { set(text: string): void };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ title: "a", items: [{ id: "x", text: "行" }] }, { set: (st, title: string) => ({ ...st, title }) });
     const title = defineInitial(state, st => st.title);
     const rows = defineEach(state, st => st.items, item => item.id);
@@ -142,12 +142,12 @@ test("use(init).get() は、いまの元から初期値を計算し直した値�
   assert.equal(got.row("ない"), undefined);
 });
 
-test("option の selected の束縛と、置けない場所の初期値は、置くときに例外になる", () => {
-  const cases: [string, () => StanzaDefinition, RegExp][] = [
-    ["selected の束縛", () => {
+test("option の selected のバインディングと、書けない場所の初期値は、配置するときに例外になる", () => {
+  const cases: [string, () => Blueprint, RegExp][] = [
+    ["selected のバインディング", () => {
       const [state] = defineState({ on: true }, {});
       return { view: html(jsx("select", { children: jsx("option", { selected: state.bind.on, children: "a" }) })) };
-    }, /<option> の selected は束縛できません/],
+    }, /<option> の selected はバインドできません/],
     ["ほかの属性の初期値", () => {
       const [state] = defineState({ text: "a" }, {});
       const init = defineInitial(state, st => st.text);
@@ -170,9 +170,9 @@ test("option の selected の束縛と、置けない場所の初期値は、置
   }
 });
 
-test("button の文字や meter の値は初期値ではないので、今までどおり束縛できる", () => {
+test("button の文字や meter の値は初期値ではないので、今までどおりバインドできる", () => {
   let api!: { inc(): void };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("meter", { value: state.bind.n, max: 10 }), jsx("button", { onclick: actions.inc, children: "+" })] })),
@@ -188,7 +188,7 @@ test("button の文字や meter の値は初期値ではないので、今まで
 });
 
 test("一覧の行の中の textarea の中身にも、行ごとの初期値を入れられる", () => {
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "1", text: "一" }, { id: "2", text: "二" }] }, {});
     const rows = defineEach(state, st => st.items, item => item.id);
     const text = defineInitial(rows, item => item.text);

@@ -1,10 +1,10 @@
 import { host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoot, defineRef, html, Island, type IslandElement, type Props, type StanzaDefinition } from "../index.ts";
+import { createRoot, defineRef, html, Island, type IslandElement, type Props, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
-const Title = (props: Props<{ text: string }>): StanzaDefinition =>
+const Title = (props: Props<{ text: string }>): Blueprint =>
   ({ view: html(jsx("h2", { children: props.bind.text })) });
 
 test("ルートの mount で props を渡せ、片方だけ停止できる", () => {
@@ -23,9 +23,9 @@ test("ルートの mount で props を渡せ、片方だけ停止できる", () 
   });
 });
 
-test("スタンザが管理する要素への mount は拒否され、島の要素には置ける", () => {
+test("スタンザが管理する要素への mount は拒否され、Island の要素にはマウントできる", () => {
   let island!: IslandElement;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const ref = defineRef(Island);
     return {
       view: html(jsx("section", { children: [jsx("p", {}), jsx(Island, { ref })] })),

@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, type Props, defineState, defineDerived, defineEach } from "poetic";
+import { type Blueprint, html, css, type Props, defineState, defineDerived, defineEach } from "poetic";
 import * as model from "./tree.model.ts";
 
 interface NodeProps {
@@ -7,10 +7,10 @@ interface NodeProps {
 }
 
 /**
- * ツリーの 1 項目。自分の子の一覧に、自分自身を置く(再帰)。
- * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと置かない(`<ul present={state.bind.open}>…</ul>`)。
+ * ツリーの 1 項目。自分の子の一覧に、自分自身を配置する(再帰)。
+ * 開閉はインスタンスごとの状態で、閉じている間は子の一覧を DOM ごと配置しない(`<ul present={state.bind.open}>…</ul>`)。
  */
-export const TreeNode = (props: Props<NodeProps>): StanzaDefinition => {
+export const TreeNode = (props: Props<NodeProps>): Blueprint => {
   const item = props.bind.item;
   const [state, actions] = defineState({ open: false }, { toggle: s => ({ open: !s.open }) });
   const children = defineEach(props, p => p.item.children, child => child.path);
@@ -42,8 +42,8 @@ export const TreeNode = (props: Props<NodeProps>): StanzaDefinition => {
   };
 };
 
-/** ファイルツリー。木のデータと選択はここに置き、項目には行の項目として渡す。 */
-export const FileTree = (): StanzaDefinition => {
+/** ファイルツリー。木のデータと選択はここに持ち、項目には行の項目として渡す。 */
+export const FileTree = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, model.view);
   const top = defineEach(state, model.tree, item => item.path);

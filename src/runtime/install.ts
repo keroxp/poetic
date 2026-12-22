@@ -1,4 +1,4 @@
-// 定義ごとのテンプレートと CSS を文書に入れる(定義ごとに 1 回)。
+// スタンザごとのテンプレートと CSS を文書に入れる(スタンザごとに 1 回)。
 
 import { DEV } from "../env.ts";
 import { type Rendered, toDOM } from "../render.ts";
@@ -6,18 +6,18 @@ import { listenFor } from "./events.ts";
 import { keepsAtProperty } from "./support.ts";
 import { reportViolation } from "./watch.ts";
 
-/** 定義ごとの CSS(構築可能なスタイルシート)。差し込み口の持ち主になって CSS が変わったら差し替える */
+/** スタンザごとの CSS(構築可能なスタイルシート)。スロットの所有者になって CSS が変わったら差し替える */
 const sheets = new Map<string, CSSStyleSheet>();
 
 /**
- * スタンザの CSS を入れるカスケードレイヤー。レイヤーの外にある導入先の CSS は、詳細度に関係なくスタンザに勝つ
+ * スタンザの CSS を入れるカスケードレイヤー。レイヤーの外にあるホストアプリの CSS は、詳細度に関係なくスタンザに勝つ
  * (スタンザの CSS は既定の見た目)。順序はランタイムが宣言しない。構築可能なシートは文書のシートより後ろに並ぶので、
- * 導入先が宣言したレイヤー(Tailwind v4 など)にはスタンザが勝つ。位置を決めたい導入先は、自分の宣言に poetic を書く
+ * ホストアプリが宣言したレイヤー(Tailwind v4 など)にはスタンザが勝つ。位置を決めたいホストアプリは、自分の宣言に poetic を書く
  * (@layer theme, base, poetic, components, utilities;)
  */
 const LAYER = "poetic";
 
-/** 描いた結果の、テンプレートと CSS を文書に入れる(定義ごとに 1 回) */
+/** 描いた結果の、テンプレートと CSS を文書に入れる(スタンザごとに 1 回) */
 export function install(rendered: Rendered) {
   for (const [id, node] of rendered.templates) {
     if (stanzaTemplates.has(id) || document.querySelector(`template[data-stanza-template="${CSS.escape(id)}"]`)) continue;
@@ -28,7 +28,7 @@ export function install(rendered: Rendered) {
     listenFor(template.content);
   }
   for (const { id, css: scoped, island } of rendered.styles) {
-    // css.island の分はレイヤーの外に置き、島の中に CSS を挿す外のライブラリと詳細度で勝負する
+    // css.island の分はレイヤーの外に置き、Island の中に CSS を挿す外のライブラリと詳細度で勝負する
     const css = [scoped && `@layer ${LAYER} {\n${scoped}\n}`, island].filter(Boolean).join("\n");
     let sheet = sheets.get(id);
     if (!sheet) {
@@ -46,9 +46,9 @@ export function install(rendered: Rendered) {
 }
 
 /**
- * 開発時だけ:束縛したカスタムプロパティの @property を、ブラウザが受け付けたか確かめる(syntax と initial-value が合わないと、
+ * 開発時だけ:バインドしたカスタムプロパティの @property を、ブラウザが受け付けたか確かめる(syntax と initial-value が合わないと、
  * ブラウザは黙って規則を捨て、変数は子孫へ受け継がれる)。値は自前で判定せず、挿したシートに規則が残ったかをブラウザに聞く。
- * 外れていたら、開発時の見張りと同じ道(違反の数と console.error)で知らせる。例外にしないのは、ページは動くから(遅くなるだけ)。
+ * 外れていたら、開発時の DOM 変更検査と同じ道(違反の数と console.error)で通知する。例外にしないのは、ページは動くから(遅くなるだけ)。
  * @property を残さない環境(happy-dom)では確かめない。残るかどうかは keep で差し替えられる(テスト用)。
  */
 export function checkRegistered(sheet: { cssRules: ArrayLike<unknown> }, id: string, names: readonly string[], keep: () => boolean = keepsAtProperty) {

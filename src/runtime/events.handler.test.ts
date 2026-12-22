@@ -2,7 +2,7 @@ import { click, fire, flush, host, live, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createStore, defineEach, defineHandler, defineRef, defineStore, html, Island,
-  type HandlerRef, type Props, type StanzaDefinition } from "../index.ts";
+  type HandlerRef, type Props, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { collectErrors, createRoot, mount } from "../testing/mount.ts";
 import { checkView } from "../check.ts";
@@ -11,7 +11,7 @@ test("defineHandler は発火時にインスタンスごとの props とスト�
   const store = createStore({ initial: { n: 0 }, actions: { add: st => ({ n: st.n + 1 }) } });
   const calls: string[] = [];
   let received: MouseEvent | undefined;
-  const Row = (props: Props<{ id: string; open(id: string, pinned: boolean): void }>): StanzaDefinition => {
+  const Row = (props: Props<{ id: string; open(id: string, pinned: boolean): void }>): Blueprint => {
     const counter = defineStore(store);
     const output = defineRef("input");
     const open = defineHandler<MouseEvent>(({ use }, event) => {
@@ -42,10 +42,10 @@ test("defineHandler は発火時にインスタンスごとの props とスト�
   assert.deepEqual(calls, ["newtrue", "1", "b", "2"]);
 });
 
-test("キーの再利用、行の削除、present の付け直しと停止で配達が重ならない", () => {
+test("キーの再利用、行の削除、present の付け直しと停止でディスパッチが重ならない", () => {
   const calls: string[] = [];
   const signals: AbortSignal[] = [];
-  const Row = (props: Props<{ name: string; shown: boolean }>): StanzaDefinition => {
+  const Row = (props: Props<{ name: string; shown: boolean }>): Blueprint => {
     const hit = defineHandler(({ use, signal }) => {
       calls.push(use(props).name);
       signals.push(signal);
@@ -54,7 +54,7 @@ test("キーの再利用、行の削除、present の付け直しと停止で配
   };
   type Item = { id: string; name: string; shown: boolean };
   const store = createStore({ initial: { items: [] as Item[] }, actions: { set: (_, items: Item[]) => ({ items }) } });
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const rows = defineEach(defineStore(store), s => s.items, row => row.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx(Row, { name: row.bind.name, shown: row.bind.shown })) })) };
   };
@@ -84,7 +84,7 @@ test("キーの再利用、行の削除、present の付け直しと停止で配
 
 test("IME とキーに応じて既定動作と伝播を同期的に止め、.on の bubble も尊重する", () => {
   const calls: string[] = [];
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const outer = defineHandler(() => calls.push("outer"));
     const key = defineHandler<KeyboardEvent>((_, event) => {
       if (!event.isComposing && event.key === "Enter") {
@@ -105,9 +105,9 @@ test("IME とキーに応じて既定動作と伝播を同期的に止め、.on 
   assert.deepEqual(calls, ["outer", "native", "enter"]);
 });
 
-test("ハンドラの例外と Promise の拒否を event の例外として知らせる", async () => {
+test("ハンドラの例外と Promise の拒否を event の例外として通知する", async () => {
   const errors = collectErrors();
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const sync = defineHandler(() => { throw new Error("sync"); });
     const asyncHit = defineHandler(async () => { throw new Error("async"); });
     return { view: html(jsx("button", { onclick: sync, oncontextmenu: asyncHit.on({ prevent: true }) })) };
@@ -130,16 +130,16 @@ test("定義外、関数以外、別のスタンザのハンドラを拒む", ()
   assert.throws(() => checkView(() => ({ view: html(jsx("button", { onclick: foreign })) })), /別のスタンザ/);
 });
 
-test("島に mount したハンドラの preventDefault は、bubble で要求した外への配達を妨げない", () => {
+test("Island に mount したハンドラの preventDefault は、bubble で要求した外へのディスパッチを妨げない", () => {
   const calls: string[] = [];
-  const Inner = (): StanzaDefinition => {
+  const Inner = (): Blueprint => {
     const drag = defineHandler<DragEvent>((_, event) => {
       calls.push("inner");
       event.preventDefault();
     });
     return { view: html(jsx("button", { ondragover: drag.on({ bubble: true }) })) };
   };
-  const Outer = (): StanzaDefinition => {
+  const Outer = (): Blueprint => {
     const island = defineRef(Island);
     const drag = defineHandler<DragEvent>((_, event) => calls.push(event.defaultPrevented ? "prevented" : "outer"));
     return {
@@ -158,7 +158,7 @@ test("島に mount したハンドラの preventDefault は、bubble で要求�
 
 test("ルートを作り直しても Promise の拒否はイベントを受けたルートに届く", async () => {
   const calls: string[] = [];
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const hit = defineHandler(async () => { throw new Error("late"); });
     return { view: html(jsx("button", { onclick: hit })) };
   };
@@ -170,9 +170,9 @@ test("ルートを作り直しても Promise の拒否はイベントを受け�
   assert.deepEqual(calls, ["first event Error: late"]);
 });
 
-test("委譲先の別のリスナーが伝播を止めても同じ根の操作は bubble で外側に届く", () => {
+test("委譲先の別のリスナーが伝播を止めても同じマウント先のアクションは bubble で外側に届く", () => {
   const calls: string[] = [];
-  const App = (props: Props<{ inner(): void; outer(): void }>): StanzaDefinition => ({
+  const App = (props: Props<{ inner(): void; outer(): void }>): Blueprint => ({
     view: html(jsx("div", { onclick: props.outer, children: jsx("button", { onclick: props.inner.on({ bubble: true }) }) })),
   });
   const place = host();

@@ -7,7 +7,7 @@ import { handleOf, islandOf } from "./handle.ts";
 
 /** use(rows):一覧の行の要素と、行の中の ref を引く。行の中の一覧は、外側からのキーの列で引く。 */
 export function rowsLive(inst: Instance, index: number): RowsLive<string | readonly string[]> {
-  // 一覧が present の付いた要素の中にあって、いまは置かれていないなら、行はない(空の一覧と同じに扱う)
+  // 一覧が present の付いた要素の中にあって、いまは配置されていないなら、行はない(空の一覧と同じに扱う)
   const checkRef = (ref: RefMarker) => {
     if (ref.owner !== inst.def) throw new Error(`${inst.def.id}: 別のスタンザの ref です`);
   };
@@ -21,7 +21,7 @@ export function rowsLive(inst: Instance, index: number): RowsLive<string | reado
       const row = rowByKey(inst, index, key);
       if (!row) return undefined as never;
       const el = rowRef(inst, row, ref.name);
-      if (el && ref.tag === "island") return islandOf(el) as never;   // 島は生の要素
+      if (el && ref.tag === "island") return islandOf(el) as never;   // Island は DOM 要素
       return (el && handleOf(el)) as never;
     },
     keyOf(event, ref) {

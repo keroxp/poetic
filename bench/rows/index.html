@@ -10,14 +10,14 @@
     table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
     th, td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: right; }
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
-    .stage { height: 1px; overflow: hidden; }   /* 行は置くが、画面には出さない(レイアウトを小さく保つ) */
+    .stage { height: 1px; overflow: hidden; }   /* 行は配置するが、画面には出さない(レイアウトを小さく保つ) */
     .note { color: var(--muted); font-size: 13px; }
   </style>
 </head>
 <body>
   <header class="sample-header">
     <h1>計測:一覧に行を一度に足す</h1>
-    <p>行を置くときの固定費(束縛を探して解き、表に足す)を、素の DOM の書き方と比べる。<a href="/index.html">一覧へ</a></p>
+    <p>行を配置するときの固定費(バインディングを探して解き、表に足す)を、素の DOM の書き方と比べる。<a href="/index.html">一覧へ</a></p>
   </header>
   <main>
     <p><button type="button" id="run">計測する</button> <span id="mode" class="note"></span></p>
@@ -28,7 +28,7 @@
     <p class="note">
       時間は、操作を呼んでから戻るまで(同期の JS と DOM の操作)。レイアウトと描画は含まない。<br>
       素・位置:決まった位置に値を書く(コンパイル時に位置を知る方式の下限)。素・探索:それに registerSubtree と同じ探索と解析を足したもの。<br>
-      開発サーバーでは開発時の見張り(MutationObserver)が動くので、本番の束(<code>vite build</code>)でも測る。
+      開発サーバーでは開発時の DOM 変更検査(MutationObserver)が動くので、本番のバンドル(<code>vite build</code>)でも測る。
     </p>
     <div class="stage" id="stage"></div>
   </main>
@@ -36,7 +36,7 @@
     import { runAll } from "./rows.tsx";
     const out = document.querySelector("#out");
     const mode = document.querySelector("#mode");
-    mode.textContent = import.meta.env.DEV ? "開発時(見張りあり)" : "本番の束";
+    mode.textContent = import.meta.env.DEV ? "開発時(DOM 変更検査あり)" : "本番のバンドル";
     const label = { create: "作る", append: "足す", replace: "入れ替える", update: "文字を変える" };
     const baseline = new Map();
     async function run() {

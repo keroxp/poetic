@@ -1,13 +1,13 @@
-import { type StanzaDefinition, html, css } from "poetic";
+import { type Blueprint, html, css } from "poetic";
 import { FileTree } from "./file-tree.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   return {
     view: html(
       <div>
         <header class="sample-header">
           <h1>ファイルツリー:再帰と、条件で出し入れする要素</h1>
-          <p>項目のスタンザが、自分の子の一覧に自分自身を置く。閉じたフォルダの子は DOM にない。<a href="/index.html">一覧へ</a></p>
+          <p>項目のスタンザが、自分の子の一覧に自分自身を配置する。閉じたフォルダの子は DOM にない。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <FileTree />
