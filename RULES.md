@@ -67,7 +67,7 @@ export const ThemeSwitch = (props: Props<{
 ```
 
 - `.tsx` で `export const X = (): Blueprint => { … };` と書く。スタンザは中でデファイナ(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineContext`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
-- 配置箇所から値やコールバックを受け取る場合は、スタンザの引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかはスタンザの引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(props を受け取らないスタンザとして扱われる)。スタンザは `<X />` として配置する。
+- 親から値やコールバックを受け取る場合は、スタンザの引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかはスタンザの引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(props を受け取らないスタンザとして扱われる)。スタンザは `<X />` として配置する。
 - ブループリントのフィールド:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ほかのフィールドを返すと例外になる。文書のチャネルの書き込み元は `createRoot({ channels })` で指定する。
 - **`view` は、スタンザが実行された時点で確定する。**JSX はスタンザの中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれをクローンする。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの関数で、`view` フィールドに渡すマーカー(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
 - スタンザの ID は、`createRoot` と `mount` で出会った順にランタイムが振る。ID を自分で書かない。ID を localStorage のキーなどに使わない。
@@ -94,7 +94,7 @@ export const ThemeSwitch = (props: Props<{
 |---|---|---|
 | `defineState` | `const [state, actions] = defineState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `defineRef` | `const button = defineRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は DOM 要素ではなく要素ハンドルを返す(8 章)。`defineRef(Island)` は Island への参照で、`use(body)` は DOM 要素(8 章) |
-| `props` | `const Title = (props: Props<{ title: string }>): Blueprint => { … };` | スタンザの引数で、配置箇所の属性から受け取る props を宣言する(8 章) |
+| `props` | `const Title = (props: Props<{ title: string }>): Blueprint => { … };` | スタンザの引数で、親が JSX の属性で渡す props を宣言する(8 章) |
 | `defineEach` | `const rows = defineEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`defineEach(props, p => p.rows, r => r.id)`) |
 | `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | タスクを宣言する(下の「タスク」)。`onclick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `defineStore` | `const editor = defineStore(editorStore)` | 共有ストアを読む(9 章)。`editor.bind.x` でバインドし、`editor.actions.save` でアクションを呼ぶ。`defineEach` / `defineDerived` のソースにもできる。`use(editor)` で `get` / `subscribe` / `actions` |
@@ -182,7 +182,7 @@ view: html(
 - `href`、`src`、`action` などの URL 属性は、描くときも実行中も属性名に応じて検査する。相対 URL と `http:`・`https:` を使え、リンク先には `mailto:`・`tel:` も使える。`data:` は `<img>` の `src` と画像候補(`srcset`、`imagesrcset`)で画像を指定する場合に使える。許可されない値の属性は省かれる。
 - **`style` 属性は書けない。**見た目は `style` フィールドに、値はチャネルで渡す。
 - **`<style>` と `<script>` の中身は書けない**(テキストもバインディングもテンプレート生成エラー)。中身は HTML のエスケープが効かない生のテキストで、値をバインドすると閉じタグで要素を抜けられる。見た目は `style` フィールドに、変わる値はチャネルで CSS 変数に、振る舞いは `connect` に書く。中身のない `<script src>` は書ける。
-- **イベント**:`onclick={actions.toggle}` のように引数なしのアクション参照、または `defineHandler` で宣言したハンドラを書く。**引数の要るアクション参照はそのままでは書けない**(`onclick={actions.resize}` は型エラー)。引数が 1 つで、その値がバインディングにあるなら `.with(…)` で渡す:`onclick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要るアクションは、名前付きの 1 つの値で受け取る**:`onclick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、アクションは `open: (st, { id, mode }) => …`。フィールドごとにバインディングか定数(文字列・数値・真偽値・`null`)を書け、型はアクションの引数のフィールドで縛られる。配置箇所で受け取った関数(`props`)も同じように書ける:`onclick={props.select.with(props.bind.path)}`。入力の値、現在時刻、乱数などは `defineHandler` や `connect` の中で読み、アクションに渡す。アクションを分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名そのまま(小文字:`onclick`、`ondblclick`、`onkeydown`、`onpointerdown`、`onfocusin`)。DOM の `onclick` プロパティと同じ名前だが、値は文字列ではなくアクションかハンドラのハンドルで、文字列(`onclick="alert(1)"`)は例外になる。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前(`onclik`)は実行時の例外(型は HTML 要素の属性なら型エラー。SVG とカスタム要素の書き間違いは実行時だけ)。React の書き方(`onClick`、`onKeyDown`、`onDoubleClick`)や大文字小文字の混在(`onCLICK`、`oNclick`)は実行時の例外で、小文字の名前を案内する(型で止まるのは `on` の直後が大文字の名前。SVG とカスタム要素の `oNclick` のような混在は実行時だけ)。`Island` には `on` で始まる属性を一切書けない。バブリングしないイベント(`onfocus`、`onblur`、`onmouseenter` など)も書ける(ランタイムがキャプチャフェーズで受ける)。
+- **イベント**:`onclick={actions.toggle}` のように引数なしのアクション、または `defineHandler` で宣言したハンドラを書く。**引数の要るアクションはそのままでは書けない**(`onclick={actions.resize}` は型エラー)。引数が 1 つで、その値がバインディングにあるなら `.with(…)` で渡す:`onclick={actions.select.with(row.bind.id)}`。値はイベントのときに引く。**複数の値の要るアクションは、名前付きの 1 つの値で受け取る**:`onclick={actions.open.with({ id: row.bind.id, mode: "pin" })}` と書き、アクションは `open: (st, { id, mode }) => …`。フィールドごとにバインディングか定数(文字列・数値・真偽値・`null`)を書け、型はアクションの引数のフィールドで縛られる。親から受け取った関数(`props`)も同じように書ける:`onclick={props.select.with(props.bind.path)}`。入力の値、現在時刻、乱数などは `defineHandler` や `connect` の中で読み、アクションに渡す。アクションを分ける(`open` と `openPinned`)必要はない。イベント名は `on` + DOM のイベント名そのまま(小文字:`onclick`、`ondblclick`、`onkeydown`、`onpointerdown`、`onfocusin`)。DOM の `onclick` プロパティと同じ名前だが、値は文字列ではなくアクションかハンドラのハンドルで、文字列(`onclick="alert(1)"`)は例外になる。書き方は 1 つのイベントに 1 つで、一覧(`dom-names.ts` の `EVENTS`)にない名前(`onclik`)は実行時の例外(型は HTML 要素の属性なら型エラー。SVG とカスタム要素の書き間違いは実行時だけ)。React の書き方(`onClick`、`onKeyDown`、`onDoubleClick`)や大文字小文字の混在(`onCLICK`、`oNclick`)は実行時の例外で、小文字の名前を案内する(型で止まるのは `on` の直後が大文字の名前。SVG とカスタム要素の `oNclick` のような混在は実行時だけ)。`Island` には `on` で始まる属性を一切書けない。バブリングしないイベント(`onfocus`、`onblur`、`onmouseenter` など)も書ける(ランタイムがキャプチャフェーズで受ける)。
 - **DOM イベントの情報が要るときは `defineHandler` を使う。** 行のスタンザでクリック回数を読み、親にその行の ID と固定するかどうかを渡す例。
 
 ```tsx
@@ -415,7 +415,7 @@ style: css`
 
 ## 8. connect と子のスタンザ
 
-`connect` の相手は、自分の DOM とブラウザの API。使えるツールは `use`、`signal`、`unsafeElement`。書くのは、連続するジェスチャー、ポインターキャプチャ、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存。子のスタンザの DOM には触らない。子に渡す値は、配置箇所の属性で渡す(下の「props と配置箇所の属性」)。
+`connect` の相手は、自分の DOM とブラウザの API。使えるツールは `use`、`signal`、`unsafeElement`。書くのは、連続するジェスチャー、ポインターキャプチャ、`focus()` などのブラウザの API、Observer、タイマー、`fetch`、グローバルなキー、保存。子のスタンザの DOM には触らない。子に渡す値は、JSX の属性で渡す(下の「props の渡し方」)。
 
 - `connect` のリスナーや購読には、必ず `{ signal }` を付ける(要素ハンドルの `addEventListener` は、`signal` がないと例外)。
 
@@ -534,7 +534,7 @@ style: [
 - **単発のクリックやキーは `connect` ではなく、アクションと `onclick` で書く。**`props` で受け取った関数も `onclick={props.x}` と書ける。DOM の値を読むアクションは、その要素を持つスタンザの `connect` のリスナーで書く。
 - 起動時は、すでに配置された子を初期化し、自分の最初の描画を終えてから `connect` を呼ぶ。一覧や条件で追加された子は、配置されたときに初期化する。
 
-### props と配置箇所の属性
+### props の渡し方
 
 ```tsx
 import { html, type Props, type Blueprint } from "poetic";
@@ -563,7 +563,7 @@ export const Header = (props: Props<{ title: string; close: () => void }>): Blue
 
 - 渡せるのはこの 4 種類。props は描くときに `data-stanza-needs` に書き出され、ランタイムがそこから組み立てる(クロージャは渡せない)。
 - 他のスタンザが持つハンドルは渡せない(テンプレート生成エラー)。
-- スタンザが引数で `props` を受け取る場合は、配置箇所に属性が要る。`props` を受け取らないスタンザに属性を渡すとテンプレート生成エラーになる。
+- スタンザが引数で `props` を受け取る場合は、親の JSX に属性が要る。`props` を受け取らないスタンザに属性を渡すとテンプレート生成エラーになる。
 - **受け取った値をマークアップでバインドする(props)**:`<span>{props.bind.title}</span>`、`<img src={props.bind.src} />`、オブジェクトならフィールドまで下りて `{props.bind.doc.bind.title}`(途中が `null` なら空)。`connect` では `use(props).title` で今の値を読める(読むたびに親の値を引く)。
 - 受け取った値から計算するときは `defineDerived(props, d => ({ … }))`。変わったことを `connect` で知るには、その派生の値を `use(view).subscribe(…)` する。
 - 条件(`<X present={x} />`)を付けても、型から `null` は外れない。親のバインディングが `Doc | null` なら、子も `doc: Doc | null` と受け取る。
@@ -659,7 +659,7 @@ connect: ({ use, signal }) => {
 
 - 条件が false になるとアンマウントし、子孫の `connect` に渡した `signal` も中断する。あとで表示を戻したときに要る値は、親スタンザの状態に持ち、属性で渡す。
 - DOM を保ったまま表示を切り替えるときは `hidden` や CSS を使う。
-- **一覧の行に配置するスタンザ**も、配置箇所の属性で `props` を受け取る。表示などに必要なフィールドは `rows.map(row => <Row title={row.bind.title} />)`、項目全体が要る場合は `rows.map(row => <TreeNode item={row.value} />)` と書く。属性の型は TypeScript で確認できる。
+- **一覧の行に配置するスタンザ**も、JSX の属性で `props` を受け取る。表示などに必要なフィールドは `rows.map(row => <Row title={row.bind.title} />)`、項目全体が要る場合は `rows.map(row => <TreeNode item={row.value} />)` と書く。属性の型は TypeScript で確認できる。
   - 行ごとの一時的な状態(記録中かどうかなど)は、そのスタンザの `defineState` に持ち、自分のルート要素の `data-*` にバインドする。他から見たければ CSS の `:has()` で読む。チャネルは使わない(チャネルは `:root` に 1 つしか書けない)。
   - アクションに行のキーが要るなら、`id={row.bind.id}` と渡し、子で `props.pick.with(props.bind.id)` と書く。親スタンザで `pick={actions.pick.with(row.bind.id)}` と引数をバインドしてもよい。
 

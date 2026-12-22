@@ -437,7 +437,7 @@ test("fail に .with 付きのアクションを渡すと例外", () => {
   }, host()), /fail には自分のアクション/);
 });
 
-test("done / fail に、配置箇所で受け取った関数を渡すと、結果とメッセージで呼ばれる", async () => {
+test("done / fail に、親から受け取った関数を渡すと、結果とメッセージで呼ばれる", async () => {
   const got: string[] = [];
   let h: Handle | undefined;
   const gates: ReturnType<typeof deferred<string>>[] = [];

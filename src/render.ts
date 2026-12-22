@@ -85,7 +85,7 @@ interface Context {
   styleVars: Map<string, Def>;
 }
 
-/** 描いた結果。ブラウザのランタイムが、配置箇所に足し、テンプレートと CSS を文書に入れる。 */
+/** 描いた結果。ブラウザのランタイムが、親の要素に足し、テンプレートと CSS を文書に入れる。 */
 export interface Rendered {
   /** 配置するスタンザのルート要素のノード */
   mounts: { nodes: OutNode[] }[];
@@ -113,7 +113,7 @@ function finish(ctx: Context, mounts: Rendered["mounts"]): Rendered {
 }
 
 /**
- * 1 つのスタンザを、配置箇所から渡される値なしで描く(mount のテンプレート)。スタンザごとに 1 回だけ呼ばれ、
+ * 1 つのスタンザを、親から渡される値なしで描く(mount のテンプレート)。スタンザごとに 1 回だけ呼ばれ、
  * インスタンスはこれをクローンして、最初の描画で状態と props の値に揃える。ID は先に振っておく。
  */
 export function renderStanza(def: Def, template = true): Rendered {
@@ -155,7 +155,7 @@ function renderChild(child: Child, owner: Def, ctx: Context, row: Row | undefine
 }
 
 /**
- * 配置箇所で受け取った props のビルド時の値。描いているスタンザごとに積む(再帰で同じスタンザを描いても、いちばん上が今のもの)。
+ * 親から受け取った props のビルド時の値。描いているスタンザごとに積む(再帰で同じスタンザを描いても、いちばん上が今のもの)。
  * values が null なら、テンプレートを描いているとき。
  */
 const needStack: { def: Def; values: Record<string, { value: unknown } | null> | null }[] = [];
@@ -233,7 +233,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   if (containsSlot(node.row)) throw new Error(`${owner.id}: 一覧の行の中に Slot は配置できません`);
   const each = owner.eaches[node.index]!;
   // 行の中の一覧は、外側の行の中に描く。外の一覧(defineEach)は行の中に描けない(どの行にも同じ一覧が並び、行を引けない)
-  // 行の中の一覧は、その行のすぐ中に描く(さらに内側の行の中に描くと、外側の行 1 つに配置箇所がいくつもでき、行を引けない)
+  // 行の中の一覧は、その行のすぐ中に描く(さらに内側の行の中に描くと、外側の行 1 つに同じ一覧がいくつもでき、行を引けない)
   const outer = each.parent !== undefined && row?.index === each.parent ? row : undefined;
   if (each.parent !== undefined && !outer) throw new Error(`${owner.id}: row.each(…) の一覧は、その行の中(さらに内側の一覧の行の外)に描きます`);
   if (each.parent === undefined && row) throw new Error(`${owner.id}: defineEach の一覧は、別の一覧の行の中に描けません。行の中の一覧は row.each(…) で宣言します`);
@@ -242,7 +242,7 @@ function renderEach(node: EachNode, owner: Def, ctx: Context, row: Row | undefin
   if (roots.length !== 1 || typeof root !== "object" || root === null || (root.kind !== "element" && root.kind !== "place")) {
     throw new Error(`${owner.id}: 一覧の行はルート要素(またはスタンザ)を 1 つにします`);
   }
-  // 行がスタンザなら、行ごとにインスタンスができ、配置箇所から props を受け取る
+  // 行がスタンザなら、行ごとにインスタンスができ、JSX の属性から props を受け取る
   const def = root.kind === "place" ? defOf(root.stanza) : undefined;
   if (root.kind === "place") {
     if (root.when) throw new Error(`${owner.id}: 一覧の行のスタンザに条件は付けられません(行を出し入れするのは一覧の項目です)`);
@@ -347,7 +347,7 @@ function renderSlot(node: SlotNode, host: Def, ctx: Context): OutNode {
   let inner: OutNode[] = [];
   if (entry) {
     attrs.set("data-slot-owner", entry.owner.id);
-    // 子要素の中のスロットは、さらに外の配置箇所のもの。いまの配置箇所を外してから描く
+    // 子要素の中のスロットは、さらに外側の親が渡した子要素を描く。いまの分をスタックから外してから描く
     const at = slotStack.lastIndexOf(entry);
     const [taken] = slotStack.splice(at, 1);
     try { inner = renderChildren(entry.children, entry.owner, ctx, entry.row, entry.node); }
@@ -427,7 +427,7 @@ function renderPlaceInner(node: PlaceNode, def: Def, owner: Def, ctx: Context, r
 const RESERVED_ATTRS = new Set(["data-on", "data-bind", "data-init", "data-stanza", "data-stanza-needs", "data-stanza-when", "data-stanza-template", "data-key", "data-ref", "data-slot", "data-slot-owner", "data-island", "data-when", "data-when-shown", "data-each", "data-row-stanza"]);
 
 /**
- * 配置箇所の属性で渡した子の props を、data-stanza-needs に JSON で書き出す。
+ * JSX の属性で渡した子の props を、data-stanza-needs に JSON で書き出す。
  * 渡せるのは名前で指せる値だけ:親のアクション、親の状態(読むだけ)、文字列・数値・真偽値。
  */
 function needsAttr(node: PlaceNode, owner: Def, def: Def, row: Row | undefined): { attrs: Map<string, string>; values: Record<string, { value: unknown } | null> } | undefined {
@@ -527,7 +527,7 @@ function renderElement(node: ElementNode, owner: Def, ctx: Context, options: { s
       const type = eventName(name.slice(2));
       if (!type) throw new Error(`${owner.id}: ${name} というイベントはありません。on の後ろは DOM のイベント名(onclick、onkeydown、ondblclick)です`);
       // onclick="…" のような、文字列を実行するイベント属性は書かせない
-      if (!(value instanceof ActionRef || value instanceof HandlerRef)) throw new Error(`${owner.id}: ${name} にはアクション参照か defineHandler の戻り値を渡します(文字列は書けません)`);
+      if (!(value instanceof ActionRef || value instanceof HandlerRef)) throw new Error(`${owner.id}: ${name} にはアクションか、props の関数か、defineHandler の戻り値を渡します(文字列は書けません)`);
       if (value.owner !== owner) throw new Error(`${owner.id}: 別のスタンザのアクションです`);
       const arg = value instanceof ActionRef ? value.arg : undefined;
       if (arg) for (const b of argBindings(arg)) valueOf(b, owner, row);

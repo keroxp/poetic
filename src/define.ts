@@ -16,7 +16,7 @@ type Live<L> = { readonly [LIVE]?: L };
  * - "0":状態(`state.bind.x`、State の番号)
  * - "r0":一覧の行の項目(`row.value`、`row.bind.x`、Each の番号)
  * - "d0":状態から計算した値(`view.bind.x`、Derive の番号)
- * - "n":配置箇所で受け取った値(`props.bind.x`)
+ * - "n":親から受け取った値(`props.bind.x`)
  * - "s0":ストアの値(`editor.bind.x`、defineStore の番号)
  */
 /** バインディングに当てる比べ方。eq は固定の値、bind は相手のバインディング(行と状態を比べる選択:`row.bind.id.is(state.bind.cursor)`)。 */
@@ -204,7 +204,7 @@ export interface EventOptions {
 }
 
 function checkOptions(owner: Def, name: string, previous: Readonly<EventOptions> | undefined, options: EventOptions) {
-  if (previous) throw new Error(`${owner.id}: アクション参照 ${name} にはもう .on でイベントの扱いを付けています`);
+  if (previous) throw new Error(`${owner.id}: アクション ${name} にはもう .on でイベントの扱いを付けています`);
   if (!options || typeof options !== "object" || Array.isArray(options)) throw new TypeError(`${owner.id}: ${name}.on には { prevent, bubble } を渡します`);
   for (const [key, value] of Object.entries(options)) {
     if (key !== "prevent" && key !== "bubble") throw new TypeError(`${owner.id}: ${name}.on に書けるのは prevent と bubble です(${key} は書けません)`);
@@ -237,9 +237,9 @@ export class HandlerRef<E extends Event> {
 }
 
 /**
- * アクション参照。via が "action" なら自分の defineState のアクション、"need" なら配置箇所で受け取った props の関数、
+ * マークアップに書くアクション。呼ぶ関数そのものではなく、名前で指す(イベントが起きたときに、インスタンスの関数を引く)。via が "action" なら自分の defineState のアクション、"need" なら親から受け取った props の関数、
  * "store" なら defineStore したストアのアクション(name は "番号.名前")、
- * "context" なら defineContext で解決した依存の関数(name は "番号.名前")。
+ * "context" なら defineContext で受け取った値の関数(name は "番号.名前")。
  */
 export class ActionRef<Args extends unknown[] = unknown[]> {
   declare readonly __args?: Args;
@@ -267,7 +267,7 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
    *   アクションは 1 つのオブジェクトで受け取る(`open: (st, { id, mode }) => …`)。複数の値の要るアクションはこの形にする
    */
   with<T>(this: ActionRef<[T]>, arg: Binding<T> | NamedArg<T>): ActionRef<[]> {
-    if (this.arg) throw new Error(`${this.owner.id}: アクション参照 ${this.name} にはもう引数を渡しています`);
+    if (this.arg) throw new Error(`${this.owner.id}: アクション ${this.name} にはもう引数を渡しています`);
     if (!(arg instanceof Binding)) {
       if (!arg || typeof arg !== "object" || Array.isArray(arg)) throw new TypeError(`${this.owner.id}: ${this.name}.with にはバインディングか、フィールドごとの値のオブジェクトを渡します`);
       for (const [key, value] of Object.entries(arg)) {
@@ -277,7 +277,7 @@ export class ActionRef<Args extends unknown[] = unknown[]> {
     }
     return new ActionRef(this.owner, this.name, arg as ArgSpec, this.via, this.options);
   }
-  /** data-on と data-stanza-needs に書く名前。依存の関数は @、ストアのアクションは ^、コンテキストの関数は ~ を付ける */
+  /** data-on と data-stanza-needs に書く名前。props の関数は @、ストアのアクションは ^、コンテキストの関数は ~ を付ける */
   get target() { return this.via === "need" ? `@${this.name}` : this.via === "store" ? `^${this.name}` : this.via === "context" ? `~${this.name}` : this.name; }
 }
 
@@ -380,7 +380,7 @@ export const Island = Object.assign(
 // ---- スロット ----
 
 /**
- * スロット:配置箇所で渡された children を描く位置。`<Panel title="…">中身</Panel>` と配置されたスタンザが、自分の html に `<Slot />` と書く。
+ * スロット:親から渡された children を描く位置。`<Panel title="…">中身</Panel>` と配置されたスタンザが、自分の html に `<Slot />` と書く。
  * 子要素の所有者は、それを書いたスタンザ。中のバインディング・イベント・ref・配置したスタンザは、すべて親のものになる。
  */
 export const SLOT = Symbol("poetic.stanza.slot");
@@ -483,7 +483,7 @@ export interface StoreLive<S, A> extends StateView<S> {
   readonly actions: A;
 }
 
-/** defineStore の戻り値。自分の状態と同じく、バインディング・一覧・派生値のソース・アクション参照に使える */
+/** defineStore の戻り値。自分の状態と同じく、バインディング・一覧・派生値のソース・アクションに使える */
 export type StoreHandle<S extends object, A extends StoreActions<A>> = Live<StoreLive<S, A>> & {
   readonly kind: "store";
   readonly bind: { readonly [K in keyof S]-?: Binding<S[K]> };
@@ -517,7 +517,7 @@ export interface TaskStatus {
   /** 最後の実行が失敗したときのエラーメッセージ(成功したら null) */
   readonly error: string | null;
 }
-/** 実行の引数。引数のないアクション参照は run() */
+/** 実行の引数。引数のないアクションは run() */
 type TaskArgs<A> = [A] extends [void] ? [] : [A];
 /** connect で use(task) すると得られる値。run は終わったら(取り消された・捨てられたときも)解決する */
 export interface TaskLive<A> extends StateView<TaskStatus> {
@@ -526,7 +526,7 @@ export interface TaskLive<A> extends StateView<TaskStatus> {
 export type TaskHandle<A> = Live<TaskLive<A>> & {
   readonly kind: "task";
   readonly bind: { readonly [K in keyof TaskStatus]: Binding<TaskStatus[K]> };
-  /** マークアップに書くアクション参照:`onclick={save.run}`、引数があれば `onclick={load.run.with(row.bind.id)}` */
+  /** マークアップに書くアクション:`onclick={save.run}`、引数があれば `onclick={load.run.with(row.bind.id)}` */
   readonly run: ActionRef<TaskArgs<A>>;
 };
 /**
@@ -613,13 +613,13 @@ export type ElementOf<T extends string> = T extends Tag ? HTMLElementTagNameMap[
 export type RefHandle<T extends string> = RefMarker<T> & Live<HandleOf<ElementOf<T>>>;
 
 /**
- * 配置箇所で受け取る props。connect で use(props) すると値が得られる。
- * 関数の props は、マークアップでもアクション参照として書ける(onclick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
+ * 親から受け取る props。connect で use(props) すると値が得られる。
+ * 関数の props は、マークアップでもアクションと同じように書ける(onclick={props.select.with(props.bind.path)}、<Child select={props.select} />)。
  */
 export type PropsHandle<T> = Live<T> & { readonly kind: "needs" } & {
   readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] extends (...args: infer P) => unknown ? ActionRef<P> : never;
 } & {
-  /** 配置箇所で受け取った値へのバインディング:`<span>{props.bind.title}</span>`。親がバインディングを渡していれば、親の再描画で変わる */
+  /** 親から受け取った値へのバインディング:`<span>{props.bind.title}</span>`。親がバインディングを渡していれば、親の再描画で変わる */
   readonly bind: { readonly [K in keyof T as T[K] extends (...args: any[]) => unknown ? never : K]-?: Binding<T[K]> };
 };
 
@@ -679,7 +679,7 @@ export type EachHandle<I, K extends RowKey = string> = Live<RowsLive<K>> & {
 };
 
 /**
- * 配置箇所の JSX で、子の props に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
+ * JSX の属性で、子の props に渡せる値。どれも名前で指せるので、ビルドが HTML に書き出せる。
  * - 関数 → 親のアクション(actions.x。.with(…) で引数をバインドしてもよい)
  * - 読むだけの状態(StateView)→ 親の状態のハンドル
  * - 文字列・数値・真偽値 → そのままか、親のバインディング(子は props.bind.x で読み、親の再描画で変わる)
@@ -731,7 +731,7 @@ interface Definers {
   defineRef(island: typeof Island): IslandRef;
   /** 状態から値を計算する。描画のたびに計算し直す。 */
   defineDerived<S extends object, D extends object>(state: StateHandle<S>, fn: (state: S) => D): DeriveHandle<D>;
-  /** 配置箇所で受け取った値から計算する(親のバインディングが変われば計算し直す) */
+  /** 親から受け取った値から計算する(親のバインディングが変われば計算し直す) */
   defineDerived<T, D extends object>(props: PropsHandle<T>, fn: (props: T) => D): DeriveHandle<D>;
   /** ストアの値から計算する(ストアが変われば計算し直す) */
   defineDerived<S extends object, D extends object>(store: StoreHandle<S, any>, fn: (state: S) => D): DeriveHandle<D>;
@@ -741,7 +741,7 @@ interface Definers {
    * フォームの値はバインドできない(ユーザーが触った後は、属性を書いても表示が変わらないため)。入れ直すときは connect で要素ハンドルに書く
    */
   defineInitial<S extends object, T extends FormValue>(state: StateHandle<S>, fn: (state: S) => T): InitialHandle<T>;
-  /** 配置箇所で受け取った値から初期値を計算する */
+  /** 親から受け取った値から初期値を計算する */
   defineInitial<P, T extends FormValue>(props: PropsHandle<P>, fn: (props: P) => T): InitialHandle<T>;
   /** ストアの値から初期値を計算する */
   defineInitial<S extends object, T extends FormValue>(store: StoreHandle<S, any>, fn: (state: S) => T): InitialHandle<T>;
@@ -749,7 +749,7 @@ interface Definers {
   defineInitial<I extends object, T extends FormValue, K extends RowKey>(rows: EachHandle<I, K>, fn: (item: I) => T): RowInitialHandle<T, K>;
   /** 状態から一覧の項目を作る。key は行の同一性で、並べ替えても同じ要素が再利用される。 */
   defineEach<S extends object, I extends object>(state: StateHandle<S>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
-  /** 配置箇所で受け取った値から一覧を作る */
+  /** 親から受け取った値から一覧を作る */
   defineEach<T, I extends object>(props: PropsHandle<T>, items: (props: T) => readonly I[], key: (item: I) => string): EachHandle<I>;
   /** ストアの値から一覧を作る */
   defineEach<S extends object, I extends object>(store: StoreHandle<S, any>, items: (state: S) => readonly I[], key: (item: I) => string): EachHandle<I>;
@@ -933,7 +933,7 @@ export function ensureDefined(def: Def): Def {
 }
 
 /**
- * ページから配置箇所を辿り、出会った順に定義へ ID を振る。ビルドとブラウザで同じ順になるので、
+ * ページからスタンザを辿り、出会った順に定義へ ID を振る。ビルドとブラウザで同じ順になるので、
  * HTML の data-stanza から定義を引ける。同じ定義を別のページで使えば、ページごとに振り直す。
  */
 export function collectDefs(start: Def, ids = new Map<string, Def>()): Map<string, Def> {

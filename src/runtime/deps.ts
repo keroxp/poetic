@@ -1,11 +1,11 @@
-// 子に渡す props(配置箇所の属性から作る)と、親のバインディングを受け取る子の再描画の判定。
+// 子に渡す props(JSX の属性から作る)と、親のバインディングを受け取る子の再描画の判定。
 
 import type { Instance, NeedSpec } from "./context.ts";
 import { operation } from "./operation.ts";
 import { update } from "./update.ts";
 import { argValue, valueAt } from "./values.ts";
 
-/** data-stanza-needs の中身を解いたもの。同じ配置箇所の行はどれも同じ文字列なので、文字列ごとに 1 回だけ解く */
+/** data-stanza-needs の中身を解いたもの。同じ一覧の行はどれも同じ文字列なので、文字列ごとに 1 回だけ解く */
 interface Needs { spec: [string, NeedSpec][]; bound: string[]; paths: string[] }
 const needsCache = new Map<string, Needs>();
 export function needsOf(el: Element): Needs | undefined {
@@ -24,7 +24,7 @@ export function needsOf(el: Element): Needs | undefined {
   return needs;
 }
 
-/** 配置箇所で受け取ったバインディングの名前(親が再描画したら、値が変わったときだけ子も再描画する)。 */
+/** 親から受け取ったバインディングの名前(親が再描画したら、値が変わったときだけ子も再描画する)。 */
 function boundNeeds(el: Element): string[] {
   return needsOf(el)?.bound ?? [];
 }
@@ -44,7 +44,7 @@ export function updateIfChanged(child: Instance) {
 }
 
 /**
- * 子のルート要素の data-stanza-needs(配置箇所の属性)から、子に渡す props を作る。
+ * 子のルート要素の data-stanza-needs(JSX の属性を書き出したもの)から、子に渡す props を作る。
  * アクションは呼べる関数、状態は読むだけの値。バインディングは親の現在値を返す。
  */
 export function resolveDeps(inst: Instance, el: Element): Record<string, unknown> | undefined {

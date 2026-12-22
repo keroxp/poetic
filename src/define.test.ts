@@ -1,5 +1,5 @@
 // define.ts の単体テスト(DOM を使わない)。render.test.ts が確かめている出力の書式は重ねない。
-// バインディング・アクション参照・デファイナの誤用・ID の振り方・遅延評価・ストアのストアを、公開の形で確かめる。
+// バインディング・アクション・デファイナの誤用・ID の振り方・遅延評価・ストアのストアを、公開の形で確かめる。
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -253,7 +253,7 @@ test("ActionRef.with:バインディングか名前付きの値を渡す。元�
     assert.equal(actions.pick.arg, undefined);
     const named = actions.open.with({ id: state.bind.id, mode: "pin" });
     assert.deepEqual(Object.keys(named.arg as object), ["id", "mode"]);
-    assert.throws(() => (picked as unknown as ActionRef<[string]>).with(state.bind.id), /アクション参照 0\.pick にはもう引数を渡しています/);
+    assert.throws(() => (picked as unknown as ActionRef<[string]>).with(state.bind.id), /アクション 0\.pick にはもう引数を渡しています/);
     assert.throws(() => (named as unknown as ActionRef<[{}]>).with({}), /もう引数を渡しています/);
     return { view: p() };
   });
@@ -415,7 +415,7 @@ test("defineTask の誤用:関数でない、done / fail が自分のアクシ�
   });
 });
 
-test("defineTask:既定の mode は replace。done / fail はアクション参照(自分は 番号.名前、props は @名前)で持つ", () => {
+test("defineTask:既定の mode は replace。done / fail は ActionRef(自分は 番号.名前、props は @名前)で持つ", () => {
   const def = defOf((props: PropsHandle<{ cb: (m: string) => void }>): Blueprint => {
     const [, actions] = defineState({}, { done: (st, _r: string) => st });
     defineTask(async () => "");
@@ -496,7 +496,7 @@ test("入れ子の定義の中で作った関数を、外側の定義が動い�
   assert.deepEqual(outer.states.map(s => s.initial), [{ late: 1 }]);
 });
 
-test("props を分割代入で受け取っても needs になり、関数はアクション参照になる", () => {
+test("props を分割代入で受け取っても needs になり、関数は ActionRef になる", () => {
   const def = defOf(({ bind, go }: PropsHandle<{ title: string; go: () => void }>): Blueprint => {
     assert.equal(bind.title.path, "n.title");
     assert.ok(go instanceof ActionRef);
@@ -514,7 +514,7 @@ test("スタンザが投げても、次のスタンザのハンドルは正し�
 
 // ---- props ----
 
-test("props を引数に取るスタンザだけが needs になる。props の値はバインディング、関数はアクション参照", () => {
+test("props を引数に取るスタンザだけが needs になる。props の値はバインディング、関数は ActionRef", () => {
   assert.equal(defOf((): Blueprint => ({ view: p() })).needs, false);
   assert.equal(defOf((_props: PropsHandle<{}>): Blueprint => ({ view: p() })).needs, true);
   defOf((props: PropsHandle<{ title: string; go: () => void }>): Blueprint => {

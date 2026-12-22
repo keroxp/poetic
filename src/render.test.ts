@@ -5,9 +5,9 @@ import { jsx } from "./jsx-runtime.ts";
 import { renderStanza, toHTML, type Rendered } from "./render.ts";
 import { renderChildren } from "./testing/render.ts";
 
-/** テストの配置箇所になるスタンザのルート要素 */
+/** テスト対象の親になるスタンザのルート要素 */
 const doc = (...children: unknown[]) => jsx("div", { children });
-/** 配置箇所に描いたマークアップ */
+/** 親の中に描いたマークアップ */
 const markup = (rendered: Rendered) => rendered.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ配置したページを描く */
 const place = (S: unknown) => markup(renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) })));
@@ -44,7 +44,7 @@ test("ルート要素の直下の子は、書いた順にルート要素の末�
   ]);
 });
 
-test("mount のテンプレート:配置箇所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
+test("mount のテンプレート:親からの値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
   const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     const [state] = defineState({ n: 3 }, {});
     return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
@@ -125,7 +125,7 @@ test("present:バインディングなら出し入れするテンプレートを
   assert.throws(() => jsx("p", { present: "yes" }), /present には真偽値のバインディング/);
 });
 
-test("props を受け取るスタンザは、配置箇所で受け取った値を描く", () => {
+test("props を受け取るスタンザは、親から受け取った値を描く", () => {
   const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     return { view: html(jsx("h1", { children: props.bind.text })) };
   };
@@ -262,7 +262,7 @@ test("defineTask はアクションと状態(pending、error)を宣言し、マ�
     // @ts-expect-error done の引数の型が結果と違う
     defineTask(async () => "x", { done: actions.set });
     const t = defineTask(async (id: string) => id);
-    // @ts-expect-error 引数の要るアクション参照は、そのままでは引数なしのアクション参照にならない(.with が要る)
+    // @ts-expect-error 引数の要るアクションは、そのままでは引数なしのアクションにならない(.with が要る)
     const bare: ActionRef<[]> = t.run;
     void bare;
     return { view: html(jsx("p", {})) };

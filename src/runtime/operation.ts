@@ -1,8 +1,8 @@
-// アクションの名前から関数を引く(自分のアクション、配置箇所で受け取った props、ストアのアクション)。
+// アクションの名前から関数を引く(自分のアクション、親から受け取った props、ストアのアクション)。
 
 import type { Instance } from "./context.ts";
 
-/** アクションの名前から関数を引く。@ で始まるなら配置箇所で受け取った propsの関数、^ で始まるならストアのアクション("^番号.名前")、~ で始まるならコンテキストの関数("~番号.名前")。 */
+/** アクションの名前から関数を引く。@ で始まるなら親から受け取った props の関数、^ で始まるならストアのアクション("^番号.名前")、~ で始まるならコンテキストの関数("~番号.名前")。 */
 export function operation(inst: Instance, target: string): (...args: unknown[]) => void {
   let fn: unknown;
   if (target.startsWith("@")) fn = (inst.deps as Record<string, unknown> | undefined)?.[target.slice(1)];
@@ -22,6 +22,6 @@ export function operation(inst: Instance, target: string): (...args: unknown[]) 
     const dot = target.indexOf(".");
     fn = dot < 0 ? inst.actions.at(-1)?.[target] : inst.actions[Number(target.slice(0, dot))]?.[target.slice(dot + 1)];
   }
-  if (typeof fn !== "function") throw new Error(`${inst.def.id}: アクション参照 ${target} がありません`);
+  if (typeof fn !== "function") throw new Error(`${inst.def.id}: アクション ${target} がありません`);
   return fn as (...args: unknown[]) => void;
 }

@@ -10,7 +10,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-test("スロットの子要素が配置箇所ごとに違っても、同じスタンザの 2 つ目からの初期化は自分のバインディングと子を正しく引く", () => {
+test("スロットの子要素がインスタンスごとに違っても、同じスタンザの 2 つ目からの初期化は自分のバインディングと子を正しく引く", () => {
   const started: string[] = [];
   const Badge = (props: Props<{ label: string }>): Blueprint => ({
     view: html(jsx("b", { children: props.bind.label })),

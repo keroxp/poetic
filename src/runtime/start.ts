@@ -45,7 +45,7 @@ export function start(
     ...def.tasks.map((task, i) => [`$task${i}`, createTask(inst, task)]),
     ...def.commands.map((command, i) => [`$cmd${i}`, (...args: unknown[]) => { if (!inst.signal.aborted) sendCommand(command, args[0]); }]),
   ]));
-  if (def.needs && !deps) throw new Error(`${def.id} はスタンザの引数で props を受け取りますが、配置箇所で属性が渡されていません`);
+  if (def.needs && !deps) throw new Error(`${def.id} はスタンザの引数で props を受け取りますが、JSX の属性が渡されていません`);
   // 初期化に失敗したら、ここまでに付けた購読を解除する(親が生きていても残らない)
   try { boot(inst); } catch (error) { own.abort(); throw error; }
   return inst;
@@ -99,6 +99,6 @@ export function startChild(inst: Instance, el: Element): Instance | undefined {
 
 export function defById(id: string): Def {
   const def = defs.get(id);
-  if (!def) throw new Error(`スタンザ ${id} の定義が見つかりません。HTML とページの配置箇所が食い違っています`);
+  if (!def) throw new Error(`スタンザ ${id} の定義が見つかりません。HTML とページのスタンザが食い違っています`);
   return def;
 }

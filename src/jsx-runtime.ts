@@ -1,4 +1,4 @@
-// view の JSX を、静的な木にする。ビルドはこの木から HTML を書き、ブラウザは起動時にこの木から配置箇所を辿る(ID を振る)。
+// view の JSX を、静的な木にする。ビルドはこの木から HTML を書き、ブラウザは起動時にこの木からスタンザを辿る(ID を振る)。
 // 構文の書き換えはしない。TS / oxc の標準の JSX 変換(jsxImportSource: "poetic")だけで動く。
 
 import { EVENTS, ELEMENT_ATTRS, GLOBAL_ATTRS, type INITIAL_ATTRS } from "./dom-names.ts";
@@ -81,7 +81,7 @@ export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown
     return applyPresent({ kind: "element", tag: "div", props: rest, children: [], island: true }, present);
   }
   if (type === Slot) {
-    if (children !== undefined) throw new Error("Slot に子要素は書けません。子要素は配置箇所で渡されます");
+    if (children !== undefined) throw new Error("Slot に子要素は書けません。子要素は、スタンザを使う親が渡します");
     if (present !== undefined) throw new Error("Slot に present は付けられません。子要素の出し入れは、親スタンザが present で書きます");
     return { kind: "slot", props: rest };
   }
@@ -122,7 +122,7 @@ type PoeticProps<T extends string> = {
   children?: string extends T ? JSX.Element | InitialMarker : T extends "textarea" ? TextareaChildren : JSX.Element;
 };
 
-/** onclick のような on + DOM のイベント名は、引数なしのアクション参照か、対応する DOM イベントを受け取れるハンドラ。文字列は書けない。 */
+/** onclick のような on + DOM のイベント名は、引数なしのアクションか、対応する DOM イベントを受け取れるハンドラ。文字列は書けない。 */
 type EventProps = {
   [K in (typeof EVENTS)[number] as `on${K}`]?: ActionRef<[]> | HandlerRef<HTMLElementEventMap[K]>
 };

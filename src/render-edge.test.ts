@@ -129,9 +129,9 @@ test("style 属性は、要素にも Island にも書けない", () => {
 });
 
 test("イベント属性:文字列・生の関数・null、別のスタンザのアクションはテンプレート生成エラー", () => {
-  assert.throws(() => place(plain(jsx("button", { onclick: "alert(1)" }))), /onclick にはアクション参照/);
-  assert.throws(() => place(plain(jsx("button", { onclick: () => {} }))), /onclick にはアクション参照/);
-  assert.throws(() => place(plain(jsx("button", { onclick: null }))), /onclick にはアクション参照/);
+  assert.throws(() => place(plain(jsx("button", { onclick: "alert(1)" }))), /onclick にはアクション/);
+  assert.throws(() => place(plain(jsx("button", { onclick: () => {} }))), /onclick にはアクション/);
+  assert.throws(() => place(plain(jsx("button", { onclick: null }))), /onclick にはアクション/);
   let foreign: any;
   defOf((): Blueprint => { [, foreign] = defineState({}, { go: s => s }); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(plain(jsx("button", { onclick: foreign.go }))), /別のスタンザのアクションです/);
@@ -286,7 +286,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
     return { view: html(jsx("div", { children: [jsx("ul", { children: list }), jsx("ol", { children: inner.map(() => jsx("li", {})) })] })) };
   };
   assert.throws(() => place(escaped), /row\.each\(…\) の一覧は、その行の中/);
-  // 外側の行の row.each を、さらに内側の一覧の行の中に描くと、外側の行 1 つに配置箇所がいくつもできるので例外
+  // 外側の行の row.each を、さらに内側の一覧の行の中に描くと、外側の行 1 つに同じ一覧がいくつもできるので例外
   const deeper = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }], tags: [{ id: "t" }] }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
@@ -453,7 +453,7 @@ test("Island:class や contenteditable などのバインディングでない�
   assert.doesNotMatch(out, /javascript:|src=|hidden/);
 });
 
-test("配置箇所の属性(props):受け取らないスタンザに渡す、受け取るのに渡さない、渡せない値はテンプレート生成エラー", () => {
+test("JSX の属性(props):受け取らないスタンザに渡す、受け取るのに渡さない、渡せない値はテンプレート生成エラー", () => {
   const NoProps = plain(jsx("p", {}));
   const WithProps = (props: PropsHandle<{ a: string }>): Blueprint => {
     return { view: html(jsx("p", { children: props.bind.a })) };
@@ -483,7 +483,7 @@ test("props に別のスタンザのアクション・状態を渡すとテン�
   assert.match(place(via(({ state, actions }) => ({ f: actions.go, v: state.bind.label }))), /<button [^>]*>親の値<\/button>/);
 });
 
-test("props の引数付きのアクション参照は、使える場所のバインディングだけを渡せる", () => {
+test("props の引数付きのアクションは、使える場所のバインディングだけを渡せる", () => {
   const Child = (props: PropsHandle<{ pick: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.pick })) };
   };
@@ -908,7 +908,7 @@ test("jsx:タグでも関数でもないものは例外。文字列と関数、I
   }
 });
 
-test("jsx:関数コンポーネントは、スタンザの定義でなくても配置箇所の木になる。描くときに戻り値を検査する", () => {
+test("jsx:関数コンポーネントは、スタンザの定義でなくても JSX の木になる。描くときに戻り値を検査する", () => {
   const plainFn = () => jsx("p", {});
   const node = jsx(plainFn, { a: 1 }) as any;
   assert.equal(node.kind, "place");
@@ -1091,14 +1091,14 @@ test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き�
   assert.throws(() => place(withEvent("onClik")), /onClik というイベントはありません/);
   // 文字列を実行する onclick="…" の本体:値が文字列(や関数)なら例外
   const withValue = (value: unknown) => (): Blueprint => ({ view: html(jsx("button", { onclick: value })) });
-  assert.throws(() => place(withValue("alert(1)")), /onclick にはアクション参照か defineHandler の戻り値を渡します/);
-  assert.throws(() => place(withValue(() => {})), /onclick にはアクション参照か defineHandler の戻り値を渡します/);
+  assert.throws(() => place(withValue("alert(1)")), /onclick にはアクションか、props の関数か、defineHandler の戻り値を渡します/);
+  assert.throws(() => place(withValue(() => {})), /onclick にはアクションか、props の関数か、defineHandler の戻り値を渡します/);
 });
 
 test("SVG、MathML、カスタム要素でも、文字列のイベント属性と camelCase は例外で、onclick= は出力されない", () => {
   for (const tag of ["svg", "math", "x-el"]) {
-    assert.throws(() => place(plain(jsx(tag, { onclick: "alert(1)" }))), /onclick にはアクション参照か defineHandler の戻り値を渡します/, tag);
-    assert.throws(() => place(plain(jsx(tag, { onerror: "alert(1)" }))), /onerror にはアクション参照か defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onclick: "alert(1)" }))), /onclick にはアクションか、props の関数か、defineHandler の戻り値を渡します/, tag);
+    assert.throws(() => place(plain(jsx(tag, { onerror: "alert(1)" }))), /onerror にはアクションか、props の関数か、defineHandler の戻り値を渡します/, tag);
     assert.throws(() => place(plain(jsx(tag, { onfoo: "x" }))), /onfoo というイベントはありません/, tag);
     assert.throws(() => place(plain(jsx(tag, { ONCLICK: "alert(1)" }))), /ONCLICK は書けません。DOM の名前のまま onclick と書きます/, tag);
     const S = (): Blueprint => {

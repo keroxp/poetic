@@ -127,7 +127,7 @@ export const Handled = (): Blueprint => {
         <li onclick={actions.pick.with(state.bind.id).on({ prevent: true, bubble: true })}></li>
         {/* @ts-expect-error 知らないフィールド(stop はない) */}
         <form onsubmit={actions.save.on({ stop: true })}></form>
-        {/* @ts-expect-error 引数のあるアクション参照は .on の後も .with が要る */}
+        {/* @ts-expect-error 引数のあるアクションは .on の後も .with が要る */}
         <li onclick={pick}></li>
       </div>
     ),
@@ -153,7 +153,7 @@ void (() => {
   root.mount(App, document.body);
   // @ts-expect-error createRoot は設定を受け取る
   createRoot(App);
-  // @ts-expect-error JSX の配置箇所では doc が必須
+  // @ts-expect-error JSX では doc 属性が必須
   void <DocView />;
 
   const Selected = Math.random() < 0.5 ? Text : Count;
