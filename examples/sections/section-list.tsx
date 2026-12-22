@@ -1,4 +1,4 @@
-import { type EachHandle, type StanzaDefinition, html, css, defineState, defineRef, defineEach } from "poetic";
+import { type EachHandle, type Blueprint, html, css, defineState, defineRef, defineEach } from "poetic";
 import * as model from "./sections.model.ts";
 
 /**
@@ -7,7 +7,7 @@ import * as model from "./sections.model.ts";
  * - 内側の行から、外側の行(section.bind.title)と状態(state.bind.current)を束縛でき、操作の引数にも渡せる
  * - connect では、外側から内側までのキーの列で行を引く(tasks.ref(["todo", "1"], main))
  */
-export const SectionList = (): StanzaDefinition => {
+export const SectionList = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const reverse = defineRef("button");
   const board = defineRef("div");

@@ -3,7 +3,7 @@
 
 import { host, sheetText, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { css, html, type StanzaDefinition, defineState, defineRef } from "../index.ts";
+import { css, html, type Blueprint, defineState, defineRef } from "../index.ts";
 import { createRoot, mountApp } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 const withApp = () => document.body.replaceChildren();
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-const Clicker = () => (): StanzaDefinition => {
+const Clicker = () => (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
@@ -20,10 +20,10 @@ const Clicker = () => (): StanzaDefinition => {
 test("親スタンザの connect は、置いた子(根の直下と、その要素の中)の connect の後に呼ばれる", () => {
   withApp();
   const order: string[] = [];
-  const Child = (name: string) => (): StanzaDefinition => ({ view: html(jsx("p", { children: name })), connect: () => { order.push(name); } });
+  const Child = (name: string) => (): Blueprint => ({ view: html(jsx("p", { children: name })), connect: () => { order.push(name); } });
   const Direct = Child("direct");
   const Nested = Child("nested");
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return {
       view: html(jsx("div", { children: [jsx(Direct, {}), jsx("div", { id: "app", children: jsx(Nested, {}) })] })),
       connect: () => { order.push("parent"); },
@@ -38,7 +38,7 @@ test("親スタンザの connect は、置いた子(根の直下と、その要�
 test("親スタンザの connect で、use(state) が読め、use(ref) が根の直下の要素の取っ手を返す", () => {
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     const badge = defineRef("span");
     return {
@@ -58,7 +58,7 @@ test("親スタンザの connect で、use(state) が読め、use(ref) が根の
 test("親スタンザの use(actions) で状態を変えると、根の直下の束縛が同期で変わる", () => {
   withApp();
   let inc!: () => void;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: jsx("output", { children: state.bind.n }) })),
@@ -74,7 +74,7 @@ test("親スタンザの use(actions) で状態を変えると、根の直下の
 test("親スタンザの style は @scope で、スタンザの根の data-stanza を起点に包まれる", () => {
   withApp();
   const before = document.adoptedStyleSheets.length;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return {
       view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx("i", {}) }) })),
       style: css`:scope { margin: 0; }`,
@@ -91,11 +91,11 @@ test("親スタンザの style は @scope で、スタンザの根の data-stanz
 });
 
 test("子の connect が失敗しても同じルートから配置し直せる", () => {
-  const Broken = (): StanzaDefinition => ({
+  const Broken = (): Blueprint => ({
     view: html(jsx("p", {})),
     connect: () => { throw new Error("子の connect が失敗"); },
   });
-  const App = (): StanzaDefinition => ({ view: html(jsx("div", { children: jsx(Broken, {}) })) });
+  const App = (): Blueprint => ({ view: html(jsx("div", { children: jsx(Broken, {}) })) });
   const target = host();
   const root = track(createRoot());
   assert.throws(() => root.mount(App, target), /子の connect が失敗/);

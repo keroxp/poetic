@@ -1,10 +1,10 @@
 import { captureErrors, click, flush, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoot, defineState, html, type StanzaDefinition } from "../index.ts";
+import { createRoot, defineState, html, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
-const Counter = (): StanzaDefinition => {
+const Counter = (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { bump: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("button", { onclick: actions.bump, children: state.bind.n })) };
 };
@@ -62,7 +62,7 @@ test("スタンザは mount に渡し、<html> と <body> は静的な HTML に�
   assert.throws(() => createRoot(Counter as never), /スタンザは mount/);
   const root = track(createRoot());
   for (const tag of ["html", "body"]) {
-    const App = (): StanzaDefinition => ({ view: html(jsx(tag, {})) });
+    const App = (): Blueprint => ({ view: html(jsx(tag, {})) });
     assert.throws(() => root.mount(App, host()), /静的な HTML/);
   }
 });

@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, type Props, defineState } from "../index.ts";
+import { html, type Blueprint, type Props, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("描き直しの最中に状態が何度変わっても、subscribe は 1 回だけ、最後の値で呼ばれる", () => {
-  const Child = (props: Props<{ bump: () => void }>): StanzaDefinition => {
+  const Child = (props: Props<{ bump: () => void }>): Blueprint => {
     return {
       view: html(jsx("i", {})),
       // 親の描き直しの最中(子を置いた時)に、親の操作を 2 回呼ぶ
@@ -21,7 +21,7 @@ test("描き直しの最中に状態が何度変わっても、subscribe は 1 �
     };
   };
   const seen: Array<{ show: boolean; n: number }> = [];
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state, actions] = defineState({ show: false, n: 0 }, {
       open: st => ({ ...st, show: true }),
       bump: st => ({ ...st, n: st.n + 1 }),

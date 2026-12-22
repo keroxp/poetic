@@ -4,7 +4,7 @@
 import { click, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCommand, defineCommand, defineEach, defineState, html, type StanzaDefinition, type Props } from "../index.ts";
+import { createCommand, defineCommand, defineEach, defineState, html, type Blueprint, type Props } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { defOf } from "../define.ts";
@@ -14,7 +14,7 @@ const jump = createCommand<{ line: number }>("jump");
 
 /** 命令を受けるスタンザ。active が真のときだけ実行する(宛先は受ける側が決める) */
 function receiver(log: string[], name: string, active: () => boolean) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const b = defineCommand(bold);
     const j = defineCommand(jump);
     return {
@@ -30,7 +30,7 @@ function receiver(log: string[], name: string, active: () => boolean) {
 test("マークアップの send で送ると、受けているスタンザの関数がその場で呼ばれ、宛先は受ける側が決める", () => {
   const log: string[] = [];
   let active = "a";
-  const Bar = (): StanzaDefinition => {
+  const Bar = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("button", { onclick: b.send, children: "B" })) };
   };
@@ -45,7 +45,7 @@ test("マークアップの send で送ると、受けているスタンザの�
 
 test("引数は .with で渡す(束縛から、イベントのときの値を引く)", () => {
   const log: string[] = [];
-  const Outline = (): StanzaDefinition => {
+  const Outline = (): Blueprint => {
     const [st] = defineState({ items: [{ id: "x", line: 3 }, { id: "y", line: 7 }] }, {});
     const rows = defineEach(st, s => s.items, i => i.id);
     const j = defineCommand(jump);
@@ -62,7 +62,7 @@ test("引数は .with で渡す(束縛から、イベントのときの値を引
 test("connect の use(command).send でも送れる。受け手がなければ何もしない", () => {
   const log: string[] = [];
   const control = { send() {} };
-  const Sender = (): StanzaDefinition => {
+  const Sender = (): Blueprint => {
     const j = defineCommand(jump);
     return { view: html(jsx("i", {})), connect: ({ use }) => { control.send = () => use(j).send({ line: 1 }); } };
   };
@@ -75,10 +75,10 @@ test("connect の use(command).send でも送れる。受け手がなければ�
 
 test("send は props で子に渡せる", () => {
   const log: string[] = [];
-  const Button = (props: Props<{ go: () => void }>): StanzaDefinition => {
+  const Button = (props: Props<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
-  const Bar = (): StanzaDefinition => {
+  const Bar = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("div", { children: jsx(Button, { go: b.send }) })) };
   };
@@ -91,7 +91,7 @@ test("send は props で子に渡せる", () => {
 test("受けたスタンザが止まると、受けなくなる(connect の signal で外れる)。状態には何も残らない", () => {
   const log: string[] = [];
   const control = { send() {} };
-  const Sender = (): StanzaDefinition => {
+  const Sender = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use }) => { control.send = () => use(b).send(); } };
   };
@@ -108,11 +108,11 @@ test("受けたスタンザが止まると、受けなくなる(connect の sign
 test("送っている途中で外れた受け手は呼ばない。handle の戻り値でも外せる。止まった送り手の send は何もしない", () => {
   const log: string[] = [];
   const control = { send() {}, off() {}, abortB() {} };
-  const Sender = (): StanzaDefinition => {
+  const Sender = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use }) => { control.send = () => use(b).send(); } };
   };
-  const Pair = (): StanzaDefinition => {
+  const Pair = (): Blueprint => {
     const b = defineCommand(bold);
     return {
       view: html(jsx("i", {})),
@@ -130,7 +130,7 @@ test("送っている途中で外れた受け手は呼ばない。handle の戻�
   assert.deepEqual(log, ["a"]);
 
   log.length = 0;
-  const Off = (): StanzaDefinition => {
+  const Off = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use, signal }) => { control.off = use(b).handle(() => log.push("off"), { signal }); } };
   };
@@ -149,11 +149,11 @@ test("送っている途中で外れた受け手は呼ばない。handle の戻�
 test("受け手が投げても残りの受け手は呼ばれ、例外は受けたスタンザのものとして onError に送る(送った側には投げない)", () => {
   const log: string[] = [];
   const control = { send() {} };
-  const Sender = (): StanzaDefinition => {
+  const Sender = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use }) => { control.send = () => use(b).send(); } };
   };
-  const Boom = (): StanzaDefinition => {
+  const Boom = (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use, signal }) => { use(b).handle(() => { throw new Error("boom"); }, { signal }); } };
   };
@@ -169,14 +169,14 @@ test("受け手が投げても残りの受け手は呼ばれ、例外は受け�
 });
 
 test("誤用:handle に signal がない・関数でない、契約でないものや同じ命令を 2 回 defineCommand、名前が英数字でない", () => {
-  const Bad = (run: (h: { handle(fn: unknown, o?: unknown): unknown }) => void) => (): StanzaDefinition => {
+  const Bad = (run: (h: { handle(fn: unknown, o?: unknown): unknown }) => void) => (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use }) => run(use(b) as never) };
   };
   assert.throws(() => mount(Bad(h => h.handle(() => {})), host()), /connect の signal を渡します/);
   assert.throws(() => mount(Bad(h => h.handle("x", { signal: new AbortController().signal })), host()), /handle には関数を渡します/);
-  assert.throws(() => defOf((): StanzaDefinition => { defineCommand({} as never); return { view: html(jsx("i", {})) }; }), /createCommand/);
-  assert.throws(() => defOf((): StanzaDefinition => { defineCommand(bold); defineCommand(bold); return { view: html(jsx("i", {})) }; }), /2 回 defineCommand/);
+  assert.throws(() => defOf((): Blueprint => { defineCommand({} as never); return { view: html(jsx("i", {})) }; }), /createCommand/);
+  assert.throws(() => defOf((): Blueprint => { defineCommand(bold); defineCommand(bold); return { view: html(jsx("i", {})) }; }), /2 回 defineCommand/);
   assert.throws(() => createCommand("1x"), /命令の名前は英数字/);
   assert.throws(() => defineCommand(bold), /defineCommand は定義関数の中で/);
 });

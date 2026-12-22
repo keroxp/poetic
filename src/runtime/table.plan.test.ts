@@ -5,19 +5,19 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, Slot, type Props, defineState, defineEach, defineInitial } from "../index.ts";
+import { html, type Blueprint, Slot, type Props, defineState, defineEach, defineInitial } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 test("差し込み口の中身が置き場所ごとに違っても、同じスタンザの 2 つ目からの起動は自分の束縛と子を正しく引く", () => {
   const started: string[] = [];
-  const Badge = (props: Props<{ label: string }>): StanzaDefinition => ({
+  const Badge = (props: Props<{ label: string }>): Blueprint => ({
     view: html(jsx("b", { children: props.bind.label })),
     connect: ({ use }) => { started.push(use(props).label); },
   });
   const control = { setPanel: [] as ((title: string) => void)[], setOuter: (_n: number) => {} };
-  const Panel = (props: Props<{ name: string }>): StanzaDefinition => {
+  const Panel = (props: Props<{ name: string }>): Blueprint => {
     const [state, actions] = defineState({ title: "", open: false }, { set: (s, title: string) => ({ ...s, title, open: true }) });
     return {
       view: html(jsx("section", { children: [
@@ -29,7 +29,7 @@ test("差し込み口の中身が置き場所ごとに違っても、同じス�
       connect: ({ use }) => { const a = use(actions); control.setPanel.push(title => a.set(title)); },
     };
   };
-  const Page = (): StanzaDefinition => {
+  const Page = (): Blueprint => {
     const [state, actions] = defineState({ n: 1 }, { set: (_s, n: number) => ({ n }) });
     return {
       view: html(jsx("div", { children: [
@@ -55,7 +55,7 @@ test("差し込み口の中身が置き場所ごとに違っても、同じス�
 
 test("行のスタンザの起動は 2 行目からも、初期値・present・is・操作が 1 行目と同じに動く", () => {
   const picked: string[] = [];
-  const Row = (props: Props<{ id: string; label: string; done: boolean; current: string; pick: (id: string) => void }>): StanzaDefinition => {
+  const Row = (props: Props<{ id: string; label: string; done: boolean; current: string; pick: (id: string) => void }>): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: s => ({ n: s.n + 1 }) });
     const done = defineInitial(props, p => p.done);
     return {
@@ -70,7 +70,7 @@ test("行のスタンザの起動は 2 行目からも、初期値・present・i
     };
   };
   const control = { set: (_i: { id: string; label: string; done: boolean }[]) => {}, select: (_id: string) => {} };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: [] as { id: string; label: string; done: boolean }[], current: "" }, {
       set: (s, items: { id: string; label: string; done: boolean }[]) => ({ ...s, items }),
       select: (s, current: string) => ({ ...s, current }),

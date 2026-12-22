@@ -3,7 +3,7 @@
 
 import { assertDev, click, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, html, type StanzaDefinition, type Props, type ElementHandle, type InputHandle, type IslandElement, defineState, defineRef, defineEach } from "../index.ts";
+import { Island, html, type Blueprint, type Props, type ElementHandle, type InputHandle, type IslandElement, defineState, defineRef, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 /** 状態が 3 の <output> と、+1 ボタン。connect の呼ばれた回数と、その時点の表示を記録する */
 function recording() {
   const log = { calls: 0, textAtConnect: "", signal: undefined as AbortSignal | undefined };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 3 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.inc, children: "+" })] })),
@@ -42,7 +42,7 @@ test("connect は mount の中で 1 回呼ばれ、mount の前には呼ばれ�
 
 test("connect は最初の描画の後に呼ばれる(テンプレートに焼かれない props の値が、もう束縛されている)", () => {
   const seen: { text: string; renders: number | undefined } = { text: "", renders: undefined };
-  const S = (props: Props<{ title: string }>): StanzaDefinition => {
+  const S = (props: Props<{ title: string }>): Blueprint => {
     return {
       view: html(jsx("h1", { children: props.bind.title })),
       connect: () => {
@@ -85,13 +85,13 @@ test("connect に渡る signal は、stop で中断される", () => {
 
 test("親子では、子の connect が先に呼ばれ、親の connect が後に呼ばれる", () => {
   const order: string[] = [];
-  const Child = (): StanzaDefinition => {
+  const Child = (): Blueprint => {
     return {
       view: html(jsx("span", { children: "c" })),
       connect: () => { order.push("child"); },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     return {
       view: html(jsx("div", { children: jsx(Child, {}) })),
       connect: () => { order.push("parent"); },
@@ -104,13 +104,13 @@ test("親子では、子の connect が先に呼ばれ、親の connect が後�
 test("親の connect が動く時点で、子の connect はもう終わっている", () => {
   let parentSawChildConnected = false;
   let childConnected = false;
-  const Child = (): StanzaDefinition => {
+  const Child = (): Blueprint => {
     return {
       view: html(jsx("span", { children: "子" })),
       connect: () => { childConnected = true; },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     return {
       view: html(jsx("div", { children: jsx(Child, {}) })),
       connect: () => { parentSawChildConnected = childConnected; },
@@ -123,13 +123,13 @@ test("親の connect が動く時点で、子の connect はもう終わって�
 test("条件で置く子は、条件が true になったときに connect され、false で signal が中断される", () => {
   const log: string[] = [];
   let childSignal: AbortSignal | undefined;
-  const Child = (): StanzaDefinition => {
+  const Child = (): Blueprint => {
     return {
       view: html(jsx("span", { children: "c" })),
       connect: ({ signal }) => { log.push("child"); childSignal = signal; },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return {
       view: html(jsx("div", { children: [jsx("button", { onclick: actions.toggle }), jsx(Child, { present: state.bind.open })] })),
@@ -149,7 +149,7 @@ test("条件で置く子は、条件が true になったときに connect さ�
 
 test("connect が投げると mount が同じ例外を投げ、置いた要素は外れ、signal は中断される", () => {
   let signal: AbortSignal | undefined;
-  const Bad = (): StanzaDefinition => {
+  const Bad = (): Blueprint => {
     return {
       view: html(jsx("p", { children: "x" })),
       connect: ({ signal: s }) => { signal = s; throw new Error("connect の失敗"); },
@@ -162,7 +162,7 @@ test("connect が投げると mount が同じ例外を投げ、置いた要素�
 });
 
 test("use はハンドルでない値を TypeError にする", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     return {
       view: html(jsx("p", {})),
       connect: ({ use }) => { use({} as never); },
@@ -172,7 +172,7 @@ test("use はハンドルでない値を TypeError にする", () => {
 });
 
 test("ref のタグと要素が違うと、描画の時点で例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return { view: html(jsx("div", { children: jsx("input", { ref: b }) })) };
   };
@@ -180,7 +180,7 @@ test("ref のタグと要素が違うと、描画の時点で例外になる", (
 });
 
 test("ref を宣言しても、view のどの要素にも付けていなければ、use で例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const unused = defineRef("button");
     return {
       view: html(jsx("div", { children: "x" })),
@@ -193,7 +193,7 @@ test("ref を宣言しても、view のどの要素にも付けていなけれ�
 });
 
 test("条件で外れている要素の ref を use すると、要素が見つからない例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     const [state] = defineState({ shown: false }, {});
     return {
@@ -206,11 +206,11 @@ test("条件で外れている要素の ref を use すると、要素が見つ�
 
 test("子のスタンザの中の要素は、同じ番号の ref があっても、親の ref として引けない", () => {
   // 子の ref も 0 番なので、子の span にも data-ref="0" が付く。親の ref 0 はどこにも付いていない
-  const Child = (): StanzaDefinition => {
+  const Child = (): Blueprint => {
     const s = defineRef("span");
     return { view: html(jsx("span", { ref: s, children: "c" })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const s = defineRef("span");
     return {
       view: html(jsx("div", { children: jsx(Child, {}) })),
@@ -223,14 +223,14 @@ test("子のスタンザの中の要素は、同じ番号の ref があっても
 test("親が同じ番号の ref を自分の要素に付けていれば、子の要素ではなく親の要素の取っ手が返る", () => {
   let childHandle: ElementHandle | undefined;
   let parentHandle: InputHandle | undefined;
-  const Child = (): StanzaDefinition => {
+  const Child = (): Blueprint => {
     const s = defineRef("span");
     return {
       view: html(jsx("span", { ref: s, children: "c" })),
       connect: ({ use }) => { childHandle = use(s); },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const f = defineRef("input");
     return {
       // 子を先に置く: 絞り込みがないと、子の span が先に当たる
@@ -246,7 +246,7 @@ test("親が同じ番号の ref を自分の要素に付けていれば、子の
 
 test("Island の ref は、取っ手ではなく生の要素を返し、中は何を書いてもよい", () => {
   let el: IslandElement | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const body = defineRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body, class: "body" }) })),
@@ -268,7 +268,7 @@ test("Island の ref は、取っ手ではなく生の要素を返し、中は�
 test("unsafeElement(島) は島の生の要素を HTMLElement として返す(外のライブラリの parent に渡す)。型の守りはそこで終わる", () => {
   let raw: HTMLElement | undefined;
   let typed: IslandElement | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const body = defineRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
@@ -291,7 +291,7 @@ test("unsafeElement(島) は島の生の要素を HTMLElement として返す(�
 });
 
 test("Island を一覧の行の中に置いて use(island) すると、use(rows).ref を案内する例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, item => item.id);
     const body = defineRef(Island);
@@ -304,7 +304,7 @@ test("Island を一覧の行の中に置いて use(island) すると、use(rows)
 });
 
 test("Island の要素が view にないと、use で例外になる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const body = defineRef(Island);
     return {
       view: html(jsx("div", {})),
@@ -316,7 +316,7 @@ test("Island の要素が view にないと、use で例外になる", () => {
 
 test("別のスタンザのハンドル(ref、状態、アクション)を use すると例外になる", () => {
   const foreign: { ref?: import("../define.ts").RefHandle<"p">; state?: unknown; actions?: unknown } = {};
-  const Owner = (): StanzaDefinition => {
+  const Owner = (): Blueprint => {
     foreign.ref = defineRef("p");
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     foreign.state = state;
@@ -325,7 +325,7 @@ test("別のスタンザのハンドル(ref、状態、アクション)を use �
   };
   track(mount(Owner, host()));
   for (const kind of ["ref", "state", "actions"] as const) {
-    const Intruder = (): StanzaDefinition => {
+    const Intruder = (): Blueprint => {
       return {
         view: html(jsx("p", {})),
         connect: ({ use }) => { use(foreign[kind] as never); },
@@ -337,7 +337,7 @@ test("別のスタンザのハンドル(ref、状態、アクション)を use �
 
 test("connect を抜けた後(イベントのリスナーの中)でも use でき、そのときの最新の状態が読める", () => {
   const seen: number[] = [];
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const b = defineRef("button");
     return {
@@ -358,7 +358,7 @@ test("connect を抜けた後(イベントのリスナーの中)でも use で�
 test("connect を抜けた後の use(ref) は、connect の中と同じ取っ手を返す", () => {
   let inside: unknown;
   let later: (() => unknown) | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),

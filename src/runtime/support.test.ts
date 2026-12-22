@@ -4,14 +4,14 @@
 import { host, track } from "../testing/dom.ts";
 import { test, afterEach } from "node:test";
 import { createRoot, mountApp } from "../testing/mount.ts";
-import { html, type StanzaDefinition } from "../index.ts";
+import { html, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 import { resetSupportCheck } from "./support.ts";
 import assert from "node:assert/strict";
 
 afterEach(() => resetSupportCheck());
 
-const App = (): StanzaDefinition => ({ view: html(jsx("p", { children: "ok" })) });
+const App = (): Blueprint => ({ view: html(jsx("p", { children: "ok" })) });
 
 test("必須の機能がそろっていれば、createRoot も mount も通る", () => {
   const place = host();

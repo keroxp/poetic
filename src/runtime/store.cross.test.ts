@@ -1,7 +1,7 @@
 import { click, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoot, createStore, defineEach, defineStore, html, type Props, type StanzaDefinition } from "../index.ts";
+import { createRoot, createStore, defineEach, defineStore, html, type Props, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 test("ストアの値と操作を props で渡し、子で一覧・条件・イベントに使える", () => {
@@ -12,7 +12,7 @@ test("ストアの値と操作を props で渡し、子で一覧・条件・イ�
       add: (state, id: string) => ({ ...state, items: [...state.items, { id: state.items.some(item => item.id === id) ? id + "-copy" : id }] }),
     },
   });
-  const List = (props: Props<{ items: { id: string }[]; open: boolean; toggle(): void; add(id: string): void }>): StanzaDefinition => {
+  const List = (props: Props<{ items: { id: string }[]; open: boolean; toggle(): void; add(id: string): void }>): Blueprint => {
     const rows = defineEach(props, st => st.items, item => item.id);
     return { view: html(jsx("div", { children: [
       jsx("button", { onclick: props.toggle }),
@@ -20,7 +20,7 @@ test("ストアの値と操作を props で渡し、子で一覧・条件・イ�
         jsx("li", { onclick: props.add.with(row.bind.id), children: row.bind.id })) }),
     ] })) };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const handle = defineStore(store);
     return { view: html(jsx("main", { children: jsx(List, {
       items: handle.bind.items, open: handle.bind.open, toggle: handle.actions.toggle, add: handle.actions.add,
@@ -39,11 +39,11 @@ test("ストアの値と操作を props で渡し、子で一覧・条件・イ�
 
 test("入れ子のスタンザもルートの停止でストアの変更から切り離される", () => {
   const store = createStore({ initial: { n: 0 }, actions: { bump: state => ({ n: state.n + 1 }) } });
-  const Reader = (): StanzaDefinition => {
+  const Reader = (): Blueprint => {
     const state = defineStore(store);
     return { view: html(jsx("output", { children: state.bind.n })) };
   };
-  const App = (): StanzaDefinition => ({ view: html(jsx("section", { children: jsx(Reader, {}) })) });
+  const App = (): Blueprint => ({ view: html(jsx("section", { children: jsx(Reader, {}) })) });
   const root = track(createRoot());
   const mounted = root.mount(App, host());
   store.actions.bump();

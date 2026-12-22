@@ -1,8 +1,8 @@
 import { fontStore } from "./font.store.ts";
-import { type StanzaDefinition, html, css, defineStore } from "poetic";
+import { type Blueprint, html, css, defineStore } from "poetic";
 import { Workspace } from "./tabs.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const font = defineStore(fontStore);
 
   return {

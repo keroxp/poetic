@@ -1,7 +1,7 @@
-import { type StanzaDefinition, html, css } from "poetic";
+import { type Blueprint, html, css } from "poetic";
 import { ErrorLog, Flaky, Healthy } from "./boundary.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   return {
     view: html(
       <div>

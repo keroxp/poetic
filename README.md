@@ -6,9 +6,9 @@ UI の単位 **stanza** は、HTML・CSS・振る舞いを 1 つの TSX にま�
 
 ```tsx
 // counter.tsx
-import { html, css, defineState, type StanzaDefinition } from "poetic";
+import { html, css, defineState, type Blueprint } from "poetic";
 
-export const Counter = (): StanzaDefinition => {
+export const Counter = (): Blueprint => {
   const [state, actions] = defineState({ count: 0 }, {
     increment: st => ({ ...st, count: st.count + 1 }),
   });

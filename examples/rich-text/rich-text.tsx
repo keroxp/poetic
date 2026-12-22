@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
+import { type Blueprint, html, Island, type IslandElement, css, type Props, defineState, defineRef, defineDerived, watch } from "poetic";
 import { persisted } from "../support.ts";
 import * as model from "./note.model.ts";
 
@@ -8,7 +8,7 @@ const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s
  * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
-export const Editor = (props: Props<{ body: string; commit: (body: string) => void }>): StanzaDefinition => {
+export const Editor = (props: Props<{ body: string; commit: (body: string) => void }>): Blueprint => {
   const [state, actions] = defineState(model.editorInitial, model.editorActions);
   const view = defineDerived(state, model.editorView);
   const saved = defineDerived(props, d => ({ body: d.body }));
@@ -102,7 +102,7 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
 };
 
 /** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
-export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
+export const Preview = (props: Props<{ body: string }>): Blueprint => {
   const view = defineDerived(props, d => ({ body: d.body }));
   const out = defineRef(Island);
 
@@ -124,7 +124,7 @@ export const Preview = (props: Props<{ body: string }>): StanzaDefinition => {
 };
 
 /** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
-export const Note = (): StanzaDefinition => {
+export const Note = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
 
   return {

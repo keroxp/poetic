@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { type StanzaDefinition, html, defineState, defineRef } from "../index.ts";
+import { type Blueprint, html, defineState, defineRef } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
 test("開発時の見張り:状態の束縛を書き換えても、ランタイムの書き込みとして違反に数えない", async () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0, t: "a" }, { inc: st => ({ n: st.n + 1, t: "b" }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { title: state.bind.t, children: state.bind.n }),
@@ -31,7 +31,7 @@ test("開発時の見張り:状態の束縛を書き換えても、ランタイ�
 });
 
 test("開発時の見張り(対):connect から DOM を直接書くと違反として知らされる", async () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const out = defineRef("output");
     return {

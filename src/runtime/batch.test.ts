@@ -1,14 +1,14 @@
 import { click, devStats, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batch, createChannel, createCommand, createRoot, createStore, defineCommand, defineDerived, defineEach, defineRef, defineState, defineStore, html, num, type ErrorInfo, type LiveValue, type Props, type StanzaDefinition } from "../index.ts";
+import { batch, createChannel, createCommand, createRoot, createStore, defineCommand, defineDerived, defineEach, defineRef, defineState, defineStore, html, num, type ErrorInfo, type Feed, type Props, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 test("batch は状態をすぐに更新し、入れ子の処理が終わったところで一度だけ描画して通知する", () => {
   const seen: string[] = [];
   let increment!: () => void;
   let read!: () => number;
-  const Counter = (): StanzaDefinition => {
+  const Counter = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { increment: st => ({ n: st.n + 1 }) });
     const doubled = defineDerived(state, st => ({ n: st.n * 2 }));
     return {
@@ -50,7 +50,7 @@ test("ストアと親の props の両方を読む子は一度だけ描かれ、�
   const mapped: number[] = [];
   const root = track(createRoot({ channels: [channel.from(store, st => { mapped.push(st.n); return st; })] }));
 
-  const Child = (props: Props<{ input: number }>): StanzaDefinition => {
+  const Child = (props: Props<{ input: number }>): Blueprint => {
     const shared = defineStore(store);
     return { view: html(jsx("div", { children: [
       jsx("b", { children: props.bind.input }),
@@ -58,14 +58,14 @@ test("ストアと親の props の両方を読む子は一度だけ描かれ、�
     ] })) };
   };
   let setInput!: (input: number) => void;
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state, actions] = defineState({ input: 0 }, { change: (_, input: number) => ({ input }) });
     return {
       view: html(jsx("section", { children: jsx(Child, { input: state.bind.input }) })),
       connect: ({ use }) => { setInput = use(actions).change; },
     };
   };
-  const Other = (): StanzaDefinition => {
+  const Other = (): Blueprint => {
     const shared = defineStore(store);
     return { view: html(jsx("output", { children: shared.bind.n })) };
   };
@@ -92,7 +92,7 @@ test("ストアと親の props の両方を読む子は一度だけ描かれ、�
 
 test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶたびに描き、通知する(W38)", () => {
   const order: string[] = [];
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, {
       inner: st => { order.push(`inner:${st.n}`); return { n: st.n + 1 }; },
       outer: st => { order.push(`outer:${st.n}@${document.querySelector("output")?.textContent}`); return { n: st.n + 1 }; },
@@ -119,7 +119,7 @@ test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶた�
 test("命令の受け手の中でも、アクションを呼んだ次の行から DOM は最新。自分で batch() で包めば、その内側では古い", () => {
   const remove = createCommand<{ id: string; next: string }>("remove-row");
   const seen: string[] = [];
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: ["a", "b", "c"] }, { drop: (st, id: string) => ({ items: st.items.filter(i => i !== id) }) });
     const rows = defineEach(state, st => st.items.map(id => ({ id })), item => item.id);
     const field = defineRef("input");
@@ -153,9 +153,9 @@ test("命令の受け手の中でも、アクションを呼んだ次の行か�
   assert.equal(document.activeElement, place.querySelector('[data-key="b"] input'));
 });
 
-test("mount の LiveValue として受け取ったストアも購読者の通知前に描く", () => {
+test("mount の Feed として受け取ったストアも購読者の通知前に描く", () => {
   const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
-  const App = (props: Props<{ value: { n: number } }>): StanzaDefinition => {
+  const App = (props: Props<{ value: { n: number } }>): Blueprint => {
     const shared = defineStore(store);
     return { view: html(jsx("div", { children: [
       jsx("b", { children: props.bind.value.bind.n }),
@@ -174,13 +174,13 @@ test("mount の LiveValue として受け取ったストアも購読者の通知
   assert.deepEqual(observed, ["2@22"]);
 });
 
-test("use で得た状態、ストア、派生値も公開の通知前に LiveValue の描画に反映する", () => {
+test("use で得た状態、ストア、派生値も公開の通知前に Feed の描画に反映する", () => {
   const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
   const observed: string[] = [];
   const readers: Element[] = [];
-  let sources!: LiveValue<{ n: number }>[];
+  let sources!: Feed<{ n: number }>[];
   let increment!: () => void;
-  const Publisher = (): StanzaDefinition => {
+  const Publisher = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { increment: st => ({ n: st.n + 1 }) });
     const doubled = defineDerived(state, st => ({ n: st.n * 2 }));
     const shared = defineStore(store);
@@ -194,7 +194,7 @@ test("use で得た状態、ストア、派生値も公開の通知前に LiveVa
       },
     };
   };
-  const Reader = (props: Props<{ value: { n: number } }>): StanzaDefinition => ({
+  const Reader = (props: Props<{ value: { n: number } }>): Blueprint => ({
     view: html(jsx("output", { children: props.bind.value.bind.n })),
   });
   const root = track(createRoot());
@@ -215,7 +215,7 @@ test("use で得た状態、ストア、派生値も公開の通知前に LiveVa
 });
 
 test("connect のリスナーからは batch で明示した同期処理だけをまとめる", () => {
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { increment: st => ({ n: st.n + 1 }) });
     const plain = defineRef("button");
     const grouped = defineRef("button");
@@ -262,7 +262,7 @@ test("コールバックが投げても、先に反映した状態を描画し�
 test("購読から呼んだ focus の失敗がバッチ内の例外やストアの通知を隠さない", () => {
   const focusError = new Error("focus failed");
   let focus!: () => void;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state, actions] = defineState({ yes: false }, { focus: () => ({ yes: true }) });
     const field = defineRef("input");
     return {
@@ -293,7 +293,7 @@ test("購読から呼んだ focus の失敗がバッチ内の例外やストア�
 test("購読で追加された更新は次の周回で、描画を揃えてから通知される", () => {
   const store = createStore({ initial: { n: 0 }, actions: { increment: st => ({ n: st.n + 1 }) } });
   const order: string[] = [];
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const shared = defineStore(store);
     return { view: html(jsx("output", { children: shared.bind.n })) };
   };

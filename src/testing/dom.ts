@@ -59,7 +59,7 @@
  * - devStats(): 見張りの数。{ violations, renders }(スタンザの ID ごと)。
  * - assertDev(): 開発時の見張りが動いているか確かめる(動いていなければ throw)。import の順序を誤ると DEV が偽で固定され、
  *   見張りは黙る。見張りを使うテストは、最初の mount / createRoot の後でこれを呼ぶ(見張りは最初の mount / createRoot で付く)。
- * - live(initial): { get, subscribe, set } を返す。mount の props やチャネルの書き込み元に渡す LiveValue(set で値を変えて通知する)。
+ * - live(initial): { get, subscribe, set } を返す。mount の props やチャネルの書き込み元に渡す Feed(set で値を変えて通知する)。
  * - input(el, value): 入力欄の value を変えてから input イベントを発火する(fire(el, "input") は value を変えない)。
  */
 
@@ -245,7 +245,7 @@ export function assertDev(): void {
   }
 }
 
-/** 外から渡す、変わる値(LiveValue と同じ get / subscribe に、set を足したもの) */
+/** 外から渡す、変わる値(Feed と同じ get / subscribe に、set を足したもの) */
 export interface Live<T> { get(): T; subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): () => void; set(value: T): void }
 export function live<T>(initial: T): Live<T> {
   let value = initial;

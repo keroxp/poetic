@@ -3,13 +3,13 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { createStore, html, type StanzaDefinition, defineState, defineRef, defineStore } from "../index.ts";
+import { createStore, html, type Blueprint, defineState, defineRef, defineStore } from "../index.ts";
 import { mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
-const Counter = (): StanzaDefinition => {
+const Counter = (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(jsx("div", { children: [
@@ -19,7 +19,7 @@ const Counter = (): StanzaDefinition => {
   };
 };
 
-const App = (): StanzaDefinition => ({ view: html(jsx("div", { id: "app", children: jsx(Counter, {}) })) });
+const App = (): Blueprint => ({ view: html(jsx("div", { id: "app", children: jsx(Counter, {}) })) });
 
 test("mount すると、置き場所の中に描かれ、束縛が入る", () => {
   const place = host();
@@ -76,7 +76,7 @@ test("後片付けの後でも、前のテストの mount が残らず、同じ�
 });
 
 test("開発時の見張り:connect が DOM を書くと、console.error と violations に出る", async () => {
-  const Rogue = (): StanzaDefinition => {
+  const Rogue = (): Blueprint => {
     const p = defineRef("p");
     return {
       view: html(jsx("p", { ref: p, children: "x" })),
@@ -124,7 +124,7 @@ test("input は value を変えて input イベントを送る。live は set �
 
 test("作成済みのストアはテスト用 mount でも購読できる", () => {
   const store = createStore({ initial: { n: 5 }, actions: { bump: st => ({ n: st.n + 1 }) } });
-  const Show = (): StanzaDefinition => {
+  const Show = (): Blueprint => {
     const count = defineStore(store);
     return { view: html(jsx("button", { children: count.bind.n, onclick: count.actions.bump })) };
   };
@@ -135,7 +135,7 @@ test("作成済みのストアはテスト用 mount でも購読できる", () =
 });
 
 test("mountApp の起動が失敗しても、次の起動が動く", () => {
-  const Boom = (): StanzaDefinition => ({
+  const Boom = (): Blueprint => ({
     view: html(jsx("div", {})),
     connect: () => { throw new Error("connect 失敗"); },
   });

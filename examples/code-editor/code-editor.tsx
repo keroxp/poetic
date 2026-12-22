@@ -1,4 +1,4 @@
-import { type StanzaDefinition, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState, defineCommand, watch } from "poetic";
+import { type Blueprint, html, css, Island, type Props, defineStore, defineDerived, defineRef, defineEach, defineState, defineCommand, watch } from "poetic";
 import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, undo } from "@codemirror/commands";
@@ -91,7 +91,7 @@ interface PaneProps {
  * 状態からエディタへは、revision(本文を入れ直す)と readOnly を subscribe で受けて dispatch する。
  * 書式バーとアウトラインからの命令(太字、行へ移る)は、状態を経ずに命令(createCommand)で受け、自分がアクティブなときだけ実行する。
  */
-export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
+export const EditorPane = (props: Props<PaneProps>): Blueprint => {
   // 状態 → エディタの経路。この 2 つが変わったときだけ subscribe が呼ばれる(report で stats が変わっても呼ばれない)
   const sync = defineDerived(props, p => ({ revision: p.revision, readOnly: p.readOnly }));
   const boldCommand = defineCommand(commands.bold);
@@ -181,7 +181,7 @@ export const EditorPane = (props: Props<PaneProps>): StanzaDefinition => {
 };
 
 /** エディタを並べる一覧。ストアを読み、行(EditorPane)に props で渡す。行は defineStore しない */
-export const Workbench = (): StanzaDefinition => {
+export const Workbench = (): Blueprint => {
   const ed = defineStore(editorsStore);
   const panes = defineEach(ed, model.rows, row => row.id);
 
@@ -206,7 +206,7 @@ export const Workbench = (): StanzaDefinition => {
 };
 
 /** 書式バー:アクティブなエディタに命令を送る。どのエディタが実行するかは、受けたエディタが決める */
-export const FormatBar = (): StanzaDefinition => {
+export const FormatBar = (): Blueprint => {
   const ed = defineStore(editorsStore);
   const boldCommand = defineCommand(commands.bold);
   const headingCommand = defineCommand(commands.heading);
@@ -232,7 +232,7 @@ export const FormatBar = (): StanzaDefinition => {
 };
 
 /** ステータスバー:アクティブなエディタの位置・大きさ・保存の状態 */
-export const StatusBar = (): StanzaDefinition => {
+export const StatusBar = (): Blueprint => {
   const ed = defineStore(editorsStore);
   const view = defineDerived(ed, model.status);
   return {
@@ -255,7 +255,7 @@ export const StatusBar = (): StanzaDefinition => {
 };
 
 /** アウトライン:アクティブなエディタの見出し。押すとその行へ移る */
-export const Outline = (): StanzaDefinition => {
+export const Outline = (): Blueprint => {
   const ed = defineStore(editorsStore);
   const headings = defineEach(ed, st => model.activePane(st).stats.headings, h => String(h.line));
   const view = defineDerived(ed, st => ({ empty: model.activePane(st).stats.headings.length === 0 }));
@@ -286,7 +286,7 @@ export const Outline = (): StanzaDefinition => {
 };
 
 /** 条件(present)で置く下書き。外すと signal が切れて EditorView を destroy し、置き直すと空から始まる */
-export const Scratch = (): StanzaDefinition => {
+export const Scratch = (): Blueprint => {
   const [state, actions] = defineState({ chars: 0 }, { count: (_st, chars: number) => ({ chars }) });
   const body = defineRef(Island);
   return {

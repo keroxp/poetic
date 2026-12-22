@@ -1,6 +1,6 @@
 // ルートの handle.mount:既存の DOM の要素の中に、スタンザを 1 つ置く。
 
-import { type ContextContract, type ContextEntry, type Def, type LiveValue, type StanzaComponent, type StanzaProps, collectDefs, defOf, isLive } from "../define.ts";
+import { type ContextContract, type ContextEntry, type Def, type Feed, type Stanza, type StanzaProps, collectDefs, defOf, isLive } from "../define.ts";
 import { renderStanza, toDOM } from "../render.ts";
 import { type Instance, app, defs } from "./context.ts";
 import { buildContextMap } from "./di.ts";
@@ -12,8 +12,8 @@ import { start } from "./start.ts";
 import { update } from "./update.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 
-/** mount の props。関数はそのまま、値は定数か、変わる値(LiveValue) */
-export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | LiveValue<N[K]> };
+/** mount の props。関数はそのまま、値は定数か、変わる値(Feed) */
+export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | Feed<N[K]> };
 export interface MountOptions<N> {
   props?: MountProps<N>;
   /** このマウントとその子孫へ提供する静的な依存(ルートの提供値を上書きできる) */
@@ -37,10 +37,10 @@ const mountTemplates = new Map<Def, DocumentFragment>();
 
 /**
  * ルートの handle.mount の中身:既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
- * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(LiveValue)が変わったら描き直す。
+ * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(Feed)が変わったら描き直す。
  * ルートが止まったら一緒に止まる
  */
-export function place<S extends StanzaComponent>(
+export function place<S extends Stanza>(
   stanza: S,
   element: Element,
   options: MountOptions<StanzaProps<S>>,

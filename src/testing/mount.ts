@@ -2,7 +2,7 @@
 
 import { track } from "./dom.ts";
 import { afterEach } from "node:test";
-import { createRoot as startRoot, type Mounted, type RootHandle, type StanzaComponent } from "../index.ts";
+import { createRoot as startRoot, type Mounted, type RootHandle, type Stanza } from "../index.ts";
 import type { ErrorInfo, MountArgs, RootOptions } from "../runtime/index.ts";
 import type { StanzaProps } from "../define.ts";
 
@@ -25,7 +25,7 @@ export function createRoot(options?: RootOptions): RootHandle {
 }
 
 /** テスト用にルートを作り、引数なしのスタンザを配置する。 */
-export function mountApp(App: () => ReturnType<StanzaComponent>, element: Element, options?: RootOptions): RootHandle {
+export function mountApp(App: () => ReturnType<Stanza>, element: Element, options?: RootOptions): RootHandle {
   const root = createRoot(options);
   try { root.mount(App, element); } catch (error) { root.stop(); throw error; }
   return root;
@@ -40,7 +40,7 @@ export function collectErrors(): { error: unknown; info: ErrorInfo }[] {
 }
 
 /** ルートを省いてスタンザを置く。暗黙のルートはテスト終了時に止める。 */
-export function mount<S extends StanzaComponent>(stanza: S, element: Element, ...options: MountArgs<StanzaProps<S>>): Mounted {
+export function mount<S extends Stanza>(stanza: S, element: Element, ...options: MountArgs<StanzaProps<S>>): Mounted {
   if (!current) {
     const onError = pendingOnError;
     pendingOnError = undefined;

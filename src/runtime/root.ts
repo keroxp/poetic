@@ -1,6 +1,6 @@
 // 文書に 1 つのルート。チャネルの接続、スタンザの配置と停止を管理する。
 
-import type { IslandElement, StanzaComponent, StanzaProps } from "../define.ts";
+import type { IslandElement, Stanza, StanzaProps } from "../define.ts";
 import { startChannels } from "./channel-write.ts";
 import { buildContextMap } from "./di.ts";
 import { type MountArgs, type Mounted, place } from "./mount.ts";
@@ -10,7 +10,7 @@ import { assertSupported } from "./support.ts";
 
 export interface RootHandle {
   /** 既存の要素にスタンザを置く。ルートを止めると一緒に外れる。 */
-  mount<S extends StanzaComponent>(stanza: S, element: Element | IslandElement, ...options: MountArgs<StanzaProps<S>>): Mounted;
+  mount<S extends Stanza>(stanza: S, element: Element | IslandElement, ...options: MountArgs<StanzaProps<S>>): Mounted;
   /** 置いたスタンザとチャネルの購読を止め、書いたチャネルの値を外す。 */
   stop(): void;
 }

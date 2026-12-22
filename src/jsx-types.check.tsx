@@ -1,8 +1,8 @@
 // JSX の属性とイベントの型だけの検査(tsc で確かめる。node --test は .tsx を読まないので実行しない)。
 // 通ってはいけない書き方に @ts-expect-error を付ける。型の穴を戻すと「未使用」になって tsc が落ちる。
-import { Island, defineRef, createContext, createRoot, createStore, defineContext, html, css, watch, type StanzaDefinition, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
+import { Island, defineRef, createContext, createRoot, createStore, defineContext, html, css, watch, type Blueprint, type Props, defineState, defineEach, defineInitial, createCommand, defineCommand, defineHandler } from "./index.ts";
 
-export const Checked = (): StanzaDefinition => {
+export const Checked = (): Blueprint => {
   const [state, actions] = defineState({ n: 0, on: false }, { go: st => st });
   return {
     view: html(
@@ -61,11 +61,11 @@ export const Checked = (): StanzaDefinition => {
 
 // 束縛の present(…):関数の引数は型から null / undefined を外した束縛
 type Doc = { id: string; title: string };
-const DocView = (props: Props<{ doc: Doc }>): StanzaDefinition => {
+const DocView = (props: Props<{ doc: Doc }>): Blueprint => {
   return { view: html(<h2>{props.bind.doc.bind.title}</h2>) };
 };
 
-export const Narrowed = (): StanzaDefinition => {
+export const Narrowed = (): Blueprint => {
   const [state] = defineState({ doc: null as Doc | null, maybe: undefined as Doc | undefined }, {});
   return {
     view: html(
@@ -84,7 +84,7 @@ export const Narrowed = (): StanzaDefinition => {
 // 命令:引数のない命令の send はそのまま書け、引数のある命令は .with(…) が要る。型の合わない束縛は渡せない
 const pinged = createCommand("pinged");
 const moved = createCommand<number>("moved");
-export const Commands = (): StanzaDefinition => {
+export const Commands = (): Blueprint => {
   const [state] = defineState({ n: 0, label: "x" }, {});
   const ping = defineCommand(pinged);
   const move = defineCommand(moved);
@@ -103,19 +103,19 @@ export const Commands = (): StanzaDefinition => {
 };
 
 // style:css`…` と css.island`…` を 1 つか配列で。素の文字列は渡せない
-export const Styled = (): StanzaDefinition => {
+export const Styled = (): Blueprint => {
   return { view: html(<div></div>), style: [css`:scope { margin: 0; }`, css.island`.cm-line { color: red; }`] };
 };
-export const IslandOnly = (): StanzaDefinition => {
+export const IslandOnly = (): Blueprint => {
   return { view: html(<div></div>), style: css.island`.cm-line { color: red; }` };
 };
-export const RawString = (): StanzaDefinition => {
+export const RawString = (): Blueprint => {
   // @ts-expect-error 素の文字列は css`…` で包む
   return { view: html(<div></div>), style: [css`a {}`, "b {}"] };
 };
 
 // イベントの扱い:.on は定義関数の中で変種を作る。.with と順を問わず組める。知らない欄は書けない
-export const Handled = (): StanzaDefinition => {
+export const Handled = (): Blueprint => {
   const [state, actions] = defineState({ id: "a" }, { save: st => st, pick: (st, _id: string) => st });
   const submit = actions.save.on({ prevent: true });
   const pick = actions.pick.on({ bubble: true });
@@ -135,14 +135,14 @@ export const Handled = (): StanzaDefinition => {
 };
 
 // 同じスタンザを JSX と mount の両方に渡せる。
-const App = (): StanzaDefinition => {
+const App = (): Blueprint => {
   return { view: html(<div><Checked /></div>) };
 };
 
-const Text = (props: Props<{ text: string }>): StanzaDefinition => ({
+const Text = (props: Props<{ text: string }>): Blueprint => ({
   view: html(<p>{props.bind.text}</p>),
 });
-const Count = (props: Props<{ count: number }>): StanzaDefinition => ({
+const Count = (props: Props<{ count: number }>): Blueprint => ({
   view: html(<p>{props.bind.count}</p>),
 });
 
@@ -166,7 +166,7 @@ void (() => {
 });
 
 // ---- フォームの値は defineInitial の初期値も束縛(差分プロパティ同期)も書ける。option.selected は初期値か定数だけ ----
-export const FormInitials = (props: Props<{ title: string; done: boolean; n: number; fit: "cover" | "contain" }>): StanzaDefinition => {
+export const FormInitials = (props: Props<{ title: string; done: boolean; n: number; fit: "cover" | "contain" }>): Blueprint => {
   const [state] = defineState({ on: false, items: [{ id: "a", text: "x" }] }, {});
   const title = defineInitial(props, p => p.title);
   const done = defineInitial(props, p => p.done);
@@ -210,7 +210,7 @@ export const FormInitials = (props: Props<{ title: string; done: boolean; n: num
 const sampleCtx = createContext<{ open(id: string): void; reset(): void; label: string }>("sample");
 const primitiveCtx = createContext<string>("locale", { default: "ja" });
 const sampleStore = createStore({ initial: { tab: "a", n: 1 }, actions: {} });
-export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): StanzaDefinition => {
+export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ratio: number }>): Blueprint => {
   const ctx = defineContext(sampleCtx);
   const locale = defineContext(primitiveCtx);
   // @ts-expect-error プリミティブ型の context はプロトタイプメソッドを ActionRef として露出しない
@@ -246,7 +246,7 @@ export const ImprovementsCheck = (props: Props<{ id: string; active: boolean; ra
   };
 };
 
-export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } | null; title: string | null }>): StanzaDefinition => ({
+export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } | null; title: string | null }>): Blueprint => ({
   view: html(
     <div>
       <input id={props.bind.doc.bind.id} min={props.bind.doc.bind.min} title={props.bind.title} />
@@ -256,7 +256,7 @@ export const OptionalAttrs = (props: Props<{ doc: { id: string; min?: number } |
   ),
 });
 
-export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): StanzaDefinition => {
+export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): Blueprint => {
   const open = defineHandler<MouseEvent>(({ use }, event) => use(props).open(event.detail >= 2));
   const key = defineHandler((_, event: KeyboardEvent) => event.isComposing);
   const drag = defineHandler<DragEvent>((_, event) => event.dataTransfer?.getData("text/plain"));
@@ -284,7 +284,7 @@ export const TypedHandlers = (props: Props<{ open(pin: boolean): void }>): Stanz
 };
 
 // Island:イベント属性(on で始まる名前)は、文字列でも操作でも書けない
-export const IslandEvents = (): StanzaDefinition => {
+export const IslandEvents = (): Blueprint => {
   const [, actions] = defineState({}, { go: st => st });
   const body = defineRef(Island);
   return {

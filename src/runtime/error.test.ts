@@ -4,7 +4,7 @@
 import { captureErrors, click, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createChannel, createStore, html, num, type StanzaDefinition, type ErrorInfo, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
+import { createChannel, createStore, html, num, type Blueprint, type ErrorInfo, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
 import { collectErrors, createRoot, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { PropsHandle as Props } from "../define.ts";
@@ -13,7 +13,7 @@ const counter = () => createStore({ initial: { n: 0 }, actions: { set: (_, n: nu
 
 /** ストアを読み、n が bad のとき描き直しで投げる(派生の関数が投げる) */
 function reader(store: ReturnType<typeof counter>, name: string, bad: number) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const s = defineStore(store);
     const d = defineDerived(s, st => {
       if (st.n === bad) throw new Error(`${name} は ${bad} を描けない`);
@@ -43,7 +43,7 @@ test("ストアを読むスタンザの描き直しが投げても、後ろで�
 test("subscribe の関数が投げても、残りの関数は呼ばれ、アクションの呼び出し元には投げない", () => {
   const seen: number[] = [];
   const control = { bump() {} };
-  const Counter = (): StanzaDefinition => {
+  const Counter = (): Blueprint => {
     const [st, actions] = defineState({ n: 0 }, { bump: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),
@@ -64,7 +64,7 @@ test("subscribe の関数が投げても、残りの関数は呼ばれ、アク�
 
 test("use(store).subscribe した関数が投げても、操作の呼び出し元には投げず、読んだスタンザの例外として知らせる", () => {
   const store = counter();
-  const Sub = (): StanzaDefinition => {
+  const Sub = (): Blueprint => {
     const s = defineStore(store);
     return { view: html(jsx("i", {})), connect: ({ use, signal }) => { use(s).subscribe(() => { throw new Error("outside"); }, { signal }); } };
   };
@@ -76,7 +76,7 @@ test("use(store).subscribe した関数が投げても、操作の呼び出し�
 });
 
 test("宣言したイベントの操作が投げたら onError に送り、ブラウザのイベントの配送には返さない", () => {
-  const Btn = (): StanzaDefinition => {
+  const Btn = (): Blueprint => {
     const [, actions] = defineState({ n: 0 }, { boom: (): { n: number } => { throw new Error("reducer"); } });
     return { view: html(jsx("button", { onclick: actions.boom })) };
   };
@@ -93,14 +93,14 @@ test("宣言したイベントの操作が投げたら onError に送り、ブ�
 
 test("一覧の行の connect が投げたら、行ごとに 1 回だけ知らせ、親の描き直しで起動し直さない。外して置き直すと起動し直す", () => {
   const started: string[] = [];
-  const Row = (props: Props<{ id: string }>): StanzaDefinition => {
+  const Row = (props: Props<{ id: string }>): Blueprint => {
     return {
       view: html(jsx("li", { children: props.bind.id })),
       connect: ({ use }) => { const id = use(props).id; started.push(id); if (id === "b") throw new Error("row b"); },
     };
   };
   const control = { set(_ids: string[]) {}, bump() {} };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [st, actions] = defineState({ ids: ["a"], n: 0 }, { set: (s, ids: string[]) => ({ ...s, ids }), bump: s => ({ ...s, n: s.n + 1 }) });
     const rows = defineEach(st, s => s.ids.map(id => ({ id })), r => r.id);
     return {
@@ -126,11 +126,11 @@ test("一覧の行の connect が投げたら、行ごとに 1 回だけ知ら�
 
 test("条件で置くスタンザの connect が投げたら、置いたまま動かさず、条件が偽になれば外し、真に戻すと起動し直す", () => {
   let starts = 0;
-  const Boom = (): StanzaDefinition => {
+  const Boom = (): Blueprint => {
     return { view: html(jsx("i", {})), connect: () => { starts++; throw new Error("cond"); } };
   };
   const control = { toggle() {}, bump() {} };
-  const View = (): StanzaDefinition => {
+  const View = (): Blueprint => {
     const [st, actions] = defineState({ open: false, n: 0 }, { toggle: s => ({ ...s, open: !s.open }), bump: s => ({ ...s, n: s.n + 1 }) });
     return {
       view: html(jsx("div", { children: [jsx(Boom, { present: st.bind.open }), jsx("output", { children: st.bind.n })] })),
@@ -170,7 +170,7 @@ test("チャネルが投げても、同じストアを読むスタンザは描�
 });
 
 test("起動の中の例外は、onError に送らずに mountApp / mount の呼び出し元に投げる", () => {
-  const Bad = (): StanzaDefinition => {
+  const Bad = (): Blueprint => {
     return { view: html(jsx("i", {})), connect: () => { throw new Error("connect"); } };
   };
   const got = collectErrors();
@@ -180,7 +180,7 @@ test("起動の中の例外は、onError に送らずに mountApp / mount の呼
 
 test("onError が投げても、例外は既定の送り先に回り、呼び出し元には投げない", () => {
   const control = { boom() {} };
-  const Boom = (): StanzaDefinition => {
+  const Boom = (): Blueprint => {
     const [st, actions] = defineState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),
@@ -197,7 +197,7 @@ test("onError が投げても、例外は既定の送り先に回り、呼び出
 
 test("onError を渡さなければ、既定の送り先(reportError がなければ console.error)に送る", () => {
   const control = { boom() {} };
-  const Boom = (): StanzaDefinition => {
+  const Boom = (): Blueprint => {
     const [st, actions] = defineState({ n: 0 }, { boom: s => ({ n: s.n + 1 }) });
     return {
       view: html(jsx("output", { children: st.bind.n })),

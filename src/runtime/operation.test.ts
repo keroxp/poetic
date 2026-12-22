@@ -3,7 +3,7 @@
 
 import { captureErrors, click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, type Props } from "../index.ts";
+import { html, type Blueprint, type Props } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ function reported(fn: () => void): string[] {
 
 // ---- mount の props の型と、実行時の欠け ----
 
-const Labeled = (props: Props<{ label: string; go: () => void }>): StanzaDefinition => {
+const Labeled = (props: Props<{ label: string; go: () => void }>): Blueprint => {
   return {
     view: html(jsx("div", { children: [jsx("b", { children: props.bind.label }), jsx("button", { onclick: props.go, children: "go" })] })),
   };

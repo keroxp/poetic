@@ -1,11 +1,11 @@
 import { sidebarStore } from "./sidebar.store.ts";
-import { type StanzaDefinition, html, css, defineStore, defineDerived } from "poetic";
+import { type Blueprint, html, css, defineStore, defineDerived } from "poetic";
 import { sidebarChannel } from "./sidebar.channel.ts";
 import { persisted } from "../support.ts";
 import { DomView } from "./dom-view.tsx";
 import { Sidebar, Toolbar } from "./sidebar.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const state = defineStore(sidebarStore);
   const layout = defineDerived(state, st => st.layout);
 

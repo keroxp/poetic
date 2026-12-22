@@ -1,7 +1,7 @@
 // 型だけの検査(tsc で確かめる。実行時は何もしない)。通ってはいけない書き方に @ts-expect-error を付け、通るべき書き方と並べる。
 // 型の穴を塞いだ型を戻すと、@ts-expect-error が「未使用」になって tsc が落ちる。
 import { test } from "node:test";
-import { html, type StanzaDefinition, type Props } from "./index.ts";
+import { html, type Blueprint, type Props } from "./index.ts";
 import { mount } from "./testing/mount.ts";
 import type { JSX } from "./jsx-runtime.ts";
 
@@ -36,13 +36,13 @@ test("JSX の属性:React の名前(className、htmlFor、onClick などの came
 test("mount:必須の props は省けない。必須の欄がなければ省ける", () => {
   void (() => {
     const place = null as unknown as Element;
-    const NoProps = (): StanzaDefinition => {
+    const NoProps = (): Blueprint => {
       return { view: html(null) };
     };
-    const Optional = (_props: Props<{ label?: string }>): StanzaDefinition => {
+    const Optional = (_props: Props<{ label?: string }>): Blueprint => {
       return { view: html(null) };
     };
-    const Required = (_props: Props<{ label: string; count?: number }>): StanzaDefinition => {
+    const Required = (_props: Props<{ label: string; count?: number }>): Blueprint => {
       return { view: html(null) };
     };
 

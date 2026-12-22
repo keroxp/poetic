@@ -3,13 +3,13 @@
 
 import { click, fire, host, input, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Island, Slot, createStore, html, type StanzaDefinition, defineRef, type Props, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
+import { Island, Slot, createStore, html, type Blueprint, defineRef, type Props, defineState, defineDerived, defineEach, defineStore } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 /** 押された回数を数えるボタン */
-const Count = () => (): StanzaDefinition => {
+const Count = () => (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.hit })] })) };
 };
@@ -44,7 +44,7 @@ test("操作の付いていない要素のクリックでは、何も呼ばれ�
 });
 
 test("子孫の要素で起きたイベントは、祖先の onclick に届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("section", { onclick: actions.hit, children: [
       jsx("output", { children: state.bind.n }),
@@ -60,7 +60,7 @@ test("子孫の要素で起きたイベントは、祖先の onclick に届く",
 });
 
 test("同じ種類のイベントが入れ子にあるときは、内側だけが呼ばれ、外側は呼ばれない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ outer: 0, inner: 0 }, {
       hitOuter: st => ({ ...st, outer: st.outer + 1 }),
       hitInner: st => ({ ...st, inner: st.inner + 1 }),
@@ -82,7 +82,7 @@ test("同じ種類のイベントが入れ子にあるときは、内側だけ�
 });
 
 test(".with(束縛):引数はイベントの時点の値で渡る(描いたときの値ではない)", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ id: "a", seen: "" }, {
       pick: (st, id: string) => ({ ...st, seen: id }),
       rename: st => ({ ...st, id: "b" }),
@@ -104,7 +104,7 @@ test(".with(束縛):引数はイベントの時点の値で渡る(描いたと�
 });
 
 test(".with({ 名前付き }):束縛と定数が混ざった引数が、イベントの時点の値で 1 つの値として渡る", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ id: "a", log: "" }, {
       open: (st, arg: { id: string; mode: string; count: number }) => ({ ...st, log: `${arg.id}/${arg.mode}/${arg.count}` }),
       rename: st => ({ ...st, id: "z" }),
@@ -125,7 +125,7 @@ test(".with({ 名前付き }):束縛と定数が混ざった引数が、イベ�
 });
 
 test(".with に派生の値(defineDerived)を渡すと、イベントの時点の派生の値が届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 1, got: 0 }, {
       take: (st, v: number) => ({ ...st, got: v }),
       bump: st => ({ ...st, n: st.n + 1 }),
@@ -146,7 +146,7 @@ test(".with に派生の値(defineDerived)を渡すと、イベントの時点�
 });
 
 test("泡立たないイベント(focus、blur)も、要素そのものと、その要素にだけ付けた操作で受けられる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       on: st => ({ log: st.log + "f" }),
       off: st => ({ log: st.log + "b" }),
@@ -167,7 +167,7 @@ test("泡立たないイベント(focus、blur)も、要素そのものと、そ
 
 test("操作のない要素の focus では何も呼ばれず、操作の付いた要素の focus だけが呼ばれる", () => {
   // 子孫の focus が祖先の onfocus に届くかは仕様にない(実装は届く)ので、ここでは固定しない
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -184,7 +184,7 @@ test("操作のない要素の focus では何も呼ばれず、操作の付い�
 });
 
 test("click 以外の種類(input、change、keydown、submit、dblclick)も、それぞれの操作に届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       i: st => ({ log: st.log + "i" }),
       c: st => ({ log: st.log + "c" }),
@@ -213,7 +213,7 @@ test("click 以外の種類(input、change、keydown、submit、dblclick)も、�
 });
 
 test("イベントの種類ごとに別の操作:keydown は click の操作を呼ばず、click は keydown の操作を呼ばない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ c: 0, k: 0 }, {
       c: st => ({ ...st, c: st.c + 1 }),
       k: st => ({ ...st, k: st.k + 1 }),
@@ -234,7 +234,7 @@ test("イベントの種類ごとに別の操作:keydown は click の操作を�
 });
 
 test("props で受け取った関数をイベントに書ける。mount の props の関数がそのまま呼ばれる", () => {
-  const S = (props: Props<{ select: () => void }>): StanzaDefinition => {
+  const S = (props: Props<{ select: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.select })) };
   };
   const place = host();
@@ -246,7 +246,7 @@ test("props で受け取った関数をイベントに書ける。mount の prop
 });
 
 test("props の関数に .with(props.bind.x) を書くと、イベントの時点の props の値が渡る", () => {
-  const S = (props: Props<{ path: string; select: (path: string) => void }>): StanzaDefinition => {
+  const S = (props: Props<{ path: string; select: (path: string) => void }>): Blueprint => {
     return {
       view: html(jsx("button", { onclick: props.select.with(props.bind.path) })),
     };
@@ -263,7 +263,7 @@ test("props の関数に .with(props.bind.x) を書くと、イベントの時�
 
 test("ストアのアクション(defineStore の actions)をイベントに書け、.with の引数も渡る", () => {
   const store = createStore({ initial: { n: 0 }, actions: { bump: st => ({ n: st.n + 1 }), set: (_, n: number) => ({ n }) } });
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const s = defineStore(store);
     // .with に渡す束縛を作るためだけの局所の状態(アクションは持たない)
     const [local] = defineState({ v: 7 }, {});
@@ -284,7 +284,7 @@ test("ストアのアクション(defineStore の actions)をイベントに書�
 
 test("入れ子のスタンザ:内側の要素のイベントは内側のインスタンスの操作に届き、外側の状態は変わらない", () => {
   const Inner = Count();
-  const Outer = (): StanzaDefinition => {
+  const Outer = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { "data-k": "outer", onclick: actions.hit, children: [
       jsx("output", { "data-k": "outer", children: state.bind.n }),
@@ -303,7 +303,7 @@ test("入れ子のスタンザ:内側の要素のイベントは内側のイン�
 
 test("入れ子のスタンザ:内側の操作のない要素から泡立った外側の onclick は、外側のインスタンスで解決される", () => {
   const Inner = Count();
-  const Outer = (): StanzaDefinition => {
+  const Outer = (): Blueprint => {
     // 内側と同じ名前 hit を持つが、外側のインスタンスの状態を変える
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { onclick: actions.hit, children: [
@@ -320,7 +320,7 @@ test("入れ子のスタンザ:内側の操作のない要素から泡立った�
 });
 
 test(".with に is(…) / not() の束縛を渡すと、イベントの時点の比較の結果(真偽値)が届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ mode: "a", is: "", no: "" }, {
       take: (st, arg: { is: boolean; no: boolean }) => ({ ...st, is: String(arg.is), no: String(arg.no) }),
       flip: st => ({ ...st, mode: "b" }),
@@ -343,7 +343,7 @@ test(".with に is(…) / not() の束縛を渡すと、イベントの時点の
 });
 
 test(".with に actions.x.with(state.bind.mode.is(\"a\")) の単独の is(…) を渡すと、真偽値が届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ mode: "a", seen: "" }, {
       take: (st, v: boolean) => ({ ...st, seen: String(v) }),
       flip: st => ({ ...st, mode: "b" }),
@@ -376,10 +376,10 @@ test("同じスタンザを何か所に置いても、押したインスタン�
 });
 
 test("親が子に渡した操作(props の関数)は、子の要素のイベントで親のアクションが呼ばれる", () => {
-  const Child = (props: Props<{ go: () => void }>): StanzaDefinition => {
+  const Child = (props: Props<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx(Child, { go: actions.hit })] })) };
   };
@@ -390,7 +390,7 @@ test("親が子に渡した操作(props の関数)は、子の要素のイベン
 });
 
 test("Slot の中身の要素のイベントは、置いた側のアクションに届く。枠自身の要素は枠のアクションに届く", () => {
-  const Frame = (): StanzaDefinition => {
+  const Frame = (): Blueprint => {
     const [state, actions] = defineState({ toggles: 0 }, { toggle: st => ({ toggles: st.toggles + 1 }) });
     return { view: html(jsx("section", { children: [
       jsx("output", { "data-k": "frame", children: state.bind.toggles }),
@@ -398,7 +398,7 @@ test("Slot の中身の要素のイベントは、置いた側のアクション
       jsx(Slot, { class: "body" }),
     ] })) };
   };
-  const Page = (): StanzaDefinition => {
+  const Page = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: jsx(Frame, { children: [
       jsx("output", { "data-k": "page", children: state.bind.n }),
@@ -417,7 +417,7 @@ test("Slot の中身の要素のイベントは、置いた側のアクション
 
 test("stop したスタンザの要素では、もう操作は呼ばれない(外した要素を文書に戻しても同じ)", () => {
   let hits = 0;
-  const S = (props: Props<{ go: () => void }>): StanzaDefinition => {
+  const S = (props: Props<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
   const place = host();
@@ -467,7 +467,7 @@ test("stop の後に同じ定義を置き直しても、新しいインスタン
 });
 
 test("1 つの要素に複数の種類を付けても、1 つのイベントが呼ぶのは、その種類の操作だけ", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       a: st => ({ log: st.log + "a" }),
       b: st => ({ log: st.log + "b" }),
@@ -488,7 +488,7 @@ test("1 つの要素に複数の種類を付けても、1 つのイベントが�
 
 test("ストアのアクションはイベントから戻る前に DOM に反映される", () => {
   const store = createStore({ initial: { n: 0 }, actions: { twice: st => ({ n: st.n + 2 }) } });
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const s = defineStore(store);
     return { view: html(jsx("div", { children: [
       jsx("output", { children: s.bind.n }),
@@ -502,7 +502,7 @@ test("ストアのアクションはイベントから戻る前に DOM に反映
 });
 
 test("present の分岐の中にしか無い種類のイベントにも、委譲が付く(表示してから contextmenu すると届く)", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ open: false, n: 0 }, {
       show: st => ({ ...st, open: true }),
       dbl: st => ({ ...st, n: st.n + 1 }),
@@ -521,7 +521,7 @@ test("present の分岐の中にしか無い種類のイベントにも、委譲
 });
 
 test("同じスタンザに defineState が 2 つあり同じ名前のアクションを持っても、イベントはそれぞれの状態のアクションに届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [a, actA] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     const [b, actB] = defineState({ n: 100 }, { hit: st => ({ n: st.n + 10 }) });
     return { view: html(jsx("div", { children: [
@@ -541,7 +541,7 @@ test("同じスタンザに defineState が 2 つあり同じ名前のアクシ�
 });
 
 test("onscroll を使っても、ページ本体のスクロール(target が document / window)で例外にならず、操作も呼ばれない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -558,7 +558,7 @@ test("onscroll を使っても、ページ本体のスクロール(target が do
 });
 
 test("target が Text ノードの click は親の要素の操作を呼び、document の click は例外にならない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
       jsx("output", { children: state.bind.n }),
@@ -576,11 +576,11 @@ test("target が Text ノードの click は親の要素の操作を呼び、doc
 });
 
 test("一覧の行のスタンザにしか無い種類のイベントにも、委譲が付く(行のスタンザの auxclick が届く)", () => {
-  const Row = (): StanzaDefinition => {
+  const Row = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("li", { onauxclick: actions.hit, children: state.bind.n })) };
   };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, {})) })) };
@@ -593,7 +593,7 @@ test("一覧の行のスタンザにしか無い種類のイベントにも、�
 });
 
 test("名前が前方で重なる種類(focus と focusin)は取り違えない。focus は onfocus だけを、focusin は onfocusin だけを呼ぶ", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       inn: st => ({ log: st.log + "i" }),
       foc: st => ({ log: st.log + "f" }),
@@ -657,7 +657,7 @@ test("止めた置き場所からは委譲のリスナーが外れる(同じ置�
 });
 
 test(".on({ prevent: true }) は操作の前に preventDefault する。付けなければ止めない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     const submit = actions.hit.on({ prevent: true });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("form", { onsubmit: submit }), jsx("a", { href: "#x", onclick: actions.hit })] })) };
@@ -670,7 +670,7 @@ test(".on({ prevent: true }) は操作の前に preventDefault する。付け�
 });
 
 test("同じ種類の入れ子は、既定ではいちばん内側だけが動く。.on({ bubble: true }) なら外側にも配る", () => {
-  const T = (): StanzaDefinition => {
+  const T = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, { add: (st, s: string) => ({ log: st.log + s + " " }) });
     const [items] = defineState({ rows: [{ id: "row", btn: "btn", list: "list" }] }, {});
     const rows = defineEach(items, s => s.rows, r => r.id);
@@ -699,29 +699,29 @@ test("同じ種類の入れ子は、既定ではいちばん内側だけが動�
 });
 
 test(".on の誤用:2 回付ける、知らない欄、真偽値でない値、.on を付けた操作を子の props に渡す", () => {
-  const Child = (props: Props<{ go: () => void }>): StanzaDefinition => {
+  const Child = (props: Props<{ go: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.go })) };
   };
-  assert.throws(() => mount((): StanzaDefinition => {
+  assert.throws(() => mount((): Blueprint => {
     const [, a] = defineState({}, { go: st => st });
     return { view: html(jsx("form", { onsubmit: a.go.on({ prevent: true }).on({ bubble: true }) })) };
   }, host()), /もう \.on/);
-  assert.throws(() => mount((): StanzaDefinition => {
+  assert.throws(() => mount((): Blueprint => {
     const [, a] = defineState({}, { go: st => st });
     return { view: html(jsx("form", { onsubmit: a.go.on({ stop: true } as never) })) };
   }, host()), /prevent と bubble です/);
-  assert.throws(() => mount((): StanzaDefinition => {
+  assert.throws(() => mount((): Blueprint => {
     const [, a] = defineState({}, { go: st => st });
     return { view: html(jsx("form", { onsubmit: a.go.on({ prevent: 1 } as never) })) };
   }, host()), /真偽値/);
-  assert.throws(() => mount((): StanzaDefinition => {
+  assert.throws(() => mount((): Blueprint => {
     const [, a] = defineState({}, { go: st => st });
     return { view: html(jsx("div", { children: jsx(Child, { go: a.go.on({ prevent: true }) }) })) };
   }, host()), /子の側で \.on/);
 });
 
 test("島の中で処理済み(defaultPrevented)のイベントは、島の外の宣言に配らない。処理済みでなければ配る(W35)", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ keys: 0, focus: 0 }, { key: st => ({ ...st, keys: st.keys + 1 }), focus: st => ({ ...st, focus: st.focus + 1 }) });
     const body = defineRef(Island);
     return {
@@ -748,7 +748,7 @@ test("島の中で処理済み(defaultPrevented)のイベントは、島の外�
 });
 
 test("島の外では、connect が preventDefault したイベントにも宣言したイベントが動く(submit を止めてから onsubmit)", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     const form = defineRef("form");
     return {
@@ -762,12 +762,12 @@ test("島の外では、connect が preventDefault したイベントにも宣�
 });
 
 test("島の中に mount したスタンザから来たイベントも、島のライブラリが処理した後に、島の外の宣言へ配る(処理済みなら配らない)", () => {
-  const Inner = (): StanzaDefinition => {
+  const Inner = (): Blueprint => {
     return { view: html(jsx("input", {})) };
   };
   let input: Element | undefined;
   const log: string[] = [];
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { key: st => ({ n: st.n + 1 }) });
     const body = defineRef(Island);
     const section = defineRef("section");
@@ -793,12 +793,12 @@ test("島の中に mount したスタンザから来たイベントも、島の�
 });
 
 test("入れ子の根:内側の宣言が配り終えたら外側の根は配らない。泡立たない種類も、いちばん内側の宣言だけ", () => {
-  const Inner = (): StanzaDefinition => {
+  const Inner = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("button", { onclick: actions.hit, onfocus: actions.hit })] })) };
   };
   let inner: Element | undefined;
-  const Outer = (): StanzaDefinition => {
+  const Outer = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     const body = defineRef(Island);
     return {
@@ -847,7 +847,7 @@ test("泡立たないイベント(dialog・popover・command・scrollend・メ�
     ["onsuspend", "suspend"], ["ontimeupdate", "timeupdate"], ["onvolumechange", "volumechange"],
     ["onwaiting", "waiting"],
   ] as const;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       seen: (st, name: { v: string }) => ({ log: st.log ? `${st.log},${name.v}` : name.v }),
     });
@@ -900,7 +900,7 @@ test("泡立たないイベント(dialog・popover・command・scrollend・メ�
 });
 
 test("cancel は泡立つ要素(<input>)でも捕獲の委譲で届く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { hit: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [jsx("output", { children: state.bind.n }), jsx("input", { type: "file", oncancel: actions.hit })] })) };
   };

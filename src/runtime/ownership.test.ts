@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, Slot, type StanzaDefinition, defineState, defineRef } from "../index.ts";
+import { html, Slot, type Blueprint, defineState, defineRef } from "../index.ts";
 import { mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -15,14 +15,14 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 /** 枠:自分の ref(frame)を持ち、差し込み口に class=body を付ける */
 function slotPair() {
   const seen: { parent?: Element; frame?: Element; parentBody?: Element } = {};
-  const Frame = (): StanzaDefinition => {
+  const Frame = (): Blueprint => {
     const root = defineRef("section");
     return {
       view: html(jsx("section", { ref: root, class: "frame", children: [jsx("h2", { children: "枠" }), jsx(Slot, { class: "body" })] })),
       connect: ({ use, unsafeElement }) => { seen.frame = unsafeElement(use(root)); },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     // 枠の defineRef と同じ番号になる(どちらも 1 つ目)
     const inner = defineRef("p");
     return {
@@ -35,7 +35,7 @@ function slotPair() {
 
 // ---- ルートに置いたスタンザと静的な DOM ----
 
-const Clicker = () => (): StanzaDefinition => {
+const Clicker = () => (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
@@ -53,7 +53,7 @@ function staticBody() {
   return { span, button };
 }
 
-const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): StanzaDefinition => {
+const statefulApp = (Child?: ReturnType<typeof Clicker>) => (): Blueprint => {
   const [state, actions] = defineState({ n: 42 }, { inc: st => ({ n: st.n + 1 }) });
   return { view: html(jsx("div", { children: [jsx("output", { class: "n", title: state.bind.n, children: state.bind.n }), jsx("button", { class: "own", onclick: actions.inc, children: "+" }), ...(Child ? [jsx(Child, {})] : [])] })) };
 };
@@ -74,14 +74,14 @@ test("Slot:置いた側は差し込み口の中の ref を use(ref) で引け、
 });
 
 test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(中身は置いた側のもの)", () => {
-  const Frame = (): StanzaDefinition => {
+  const Frame = (): Blueprint => {
     const mine = defineRef("p");   // 枠の view には p が無い
     return {
       view: html(jsx("section", { children: jsx(Slot, {}) })),
       connect: ({ use }) => { use(mine); },
     };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const inner = defineRef("p");
     return { view: html(jsx("div", { children: jsx(Frame, { children: jsx("p", { ref: inner }) }) })) };
   };
@@ -89,10 +89,10 @@ test("Slot:枠は、差し込み口の中の ref を use(ref) で引けない(�
 });
 
 test("Slot:置いた側の connect が差し込み口の中身を書くと、見張りはその違反を置いた側のスタンザに数える", async () => {
-  const Frame = (): StanzaDefinition => {
+  const Frame = (): Blueprint => {
     return { view: html(jsx("section", { class: "frame", children: jsx(Slot, {}) })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const inner = defineRef("p");
     return {
       view: html(jsx("div", { class: "parent", children: jsx(Frame, { children: jsx("p", { ref: inner, children: "中身" }) }) })),
@@ -151,7 +151,7 @@ test("手書きの静的な要素に Knockout 風の data-bind=\"text:name\" が
 test("<body> に置いたスタンザの use(ref) は、手書きの静的な要素の data-ref を拾わない", async () => {
   document.body.replaceChildren();
   let get!: () => Element;
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const badge = defineRef("span");
     return {
       view: html(jsx("div", { children: jsx("span", { ref: badge, class: "own-badge", children: "own" }) })),

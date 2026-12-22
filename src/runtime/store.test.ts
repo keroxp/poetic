@@ -1,7 +1,7 @@
 import { click, devStats, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRoot, createStore, defineDerived, defineEach, defineStore, html, type StanzaDefinition } from "../index.ts";
+import { createRoot, createStore, defineDerived, defineEach, defineStore, html, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
 type Item = { id: string; label: string };
@@ -15,7 +15,7 @@ const counter = () => createStore({
   },
 });
 
-const reader = (store: ReturnType<typeof counter>) => (): StanzaDefinition => {
+const reader = (store: ReturnType<typeof counter>) => (): Blueprint => {
   const state = defineStore(store);
   const view = defineDerived(state, st => ({ label: `全${st.n}件` }));
   const rows = defineEach(state, st => st.items, item => item.id);
@@ -78,7 +78,7 @@ test("ストアが同じ状態を返した場合、通知せず描き直さな�
 test("connect の use(store) は get / subscribe / actions を持ち、停止で購読も外れる", () => {
   const store = counter();
   const notified: number[] = [];
-  const Show = (): StanzaDefinition => {
+  const Show = (): Blueprint => {
     const state = defineStore(store);
     return {
       view: html(jsx("output", { children: state.bind.n })),
@@ -104,7 +104,7 @@ test("use(store) の購読は signal を省いてもスタンザの停止で外�
   const early = new AbortController();
   const later = new AbortController();
   const seen = { implicit: [] as number[], early: [] as number[], later: [] as number[], direct: [] as number[] };
-  const Show = (): StanzaDefinition => {
+  const Show = (): Blueprint => {
     const state = defineStore(store);
     return {
       view: html(jsx("output", { children: state.bind.n })),

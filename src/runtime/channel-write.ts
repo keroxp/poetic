@@ -25,7 +25,7 @@ export function startChannels(channels: readonly ChannelWrite[], signal: AbortSi
   const names = new Set<string>();
   for (const write of entries) {
     if (!(write instanceof ChannelWrite) || !isLive(write.source)) {
-      throw new TypeError("channels には channel.from(store または LiveValue, …) を並べます");
+      throw new TypeError("channels には channel.from(store または Feed, …) を並べます");
     }
     if (names.has(write.channel.name)) throw new Error(`チャネル ${write.channel.name} を channels に 2 回書いています`);
     names.add(write.channel.name);

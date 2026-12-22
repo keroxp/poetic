@@ -5,13 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ActionRef, applyTest, applyTransform, argBindings, argPath, Binding, collectDefs, createContext, createStore, defOf, dig, html, Island, parsePath, Slot,
-  type Def, type PropsHandle, type StanzaDefinition, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore, defineContext
+  type Def, type PropsHandle, type Blueprint, defineState, defineRef, defineDerived, defineEach, defineName, defineTask, defineStore, defineContext
 } from "./define.ts";
 import { jsx } from "./jsx-runtime.ts";
 
 const p = () => html(jsx("p", {}));
 /** 束縛の持ち主になる定義 */
-const owner = (): Def => defOf((): StanzaDefinition => ({ view: p() }));
+const owner = (): Def => defOf((): Blueprint => ({ view: p() }));
 const doc = (...children: unknown[]) => jsx("div", { children });
 
 // ---- Binding ----
@@ -26,7 +26,7 @@ test("Binding.path:状態・一覧・派生・props・ストアの出どころ�
 });
 
 test("Binding.bind:入れ子の欄は場所をつなぎ、Symbol の欄は束縛にしない", () => {
-  const Child = (props: PropsHandle<{ doc: { meta: { title: string } } }>): StanzaDefinition => {
+  const Child = (props: PropsHandle<{ doc: { meta: { title: string } } }>): Blueprint => {
     const b = props.bind.doc.bind.meta.bind.title;
     assert.equal(b.path, "n.doc.meta.title");
     assert.equal(b.source, "n");
@@ -59,7 +59,7 @@ test("Binding.is の誤用:比べた束縛にさらに is を付ける、比べ�
 });
 
 test("状態の bind:ない欄は例外、ある欄は束縛。defineTask の状態も同じ", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state] = defineState({ open: false, n: 0 }, {});
     assert.equal(state.bind.open.path, `0.open`);
     assert.throws(() => Reflect.get(state.bind, "nope"), /状態にキー nope はありません/);
@@ -72,7 +72,7 @@ test("状態の bind:ない欄は例外、ある欄は束縛。defineTask の状
 });
 
 test("状態の bind:Object.prototype の名前(constructor など)はない欄として例外にする", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state] = defineState({ open: false }, {});
     assert.throws(() => Reflect.get(state.bind, "constructor"), /状態にキー constructor はありません/);
     return { view: p() };
@@ -185,7 +185,7 @@ test("argPath:束縛は場所のまま。名前付きの値は {b} / {v} の JSO
 // ---- ActionRef ----
 
 test("ActionRef:アクションは 番号.名前。defineState を複数書くと番号で分かれる", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [, a] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     const [, b] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     assert.equal(a.inc.target, "0.inc");
@@ -198,7 +198,7 @@ test("ActionRef:アクションは 番号.名前。defineState を複数書く�
 
 test("ActionRef.target:props の関数は @、ストアの操作は ^、非同期の操作は $task を前に付ける", () => {
   const store = createStore({ initial: { n: 0 }, actions: { add: (state, n: number) => ({ n: state.n + n }) } });
-  defOf((props: PropsHandle<{ go: (id: string) => void }>): StanzaDefinition => {
+  defOf((props: PropsHandle<{ go: (id: string) => void }>): Blueprint => {
     assert.equal(props.go.target, "@go");
     assert.equal(props.go.via, "need");
     const s = defineStore(store);
@@ -214,7 +214,7 @@ test("ActionRef.target:props の関数は @、ストアの操作は ^、非同�
 
 test("ActionRef.with:ストアの操作と props の関数に引数を束縛しても、接頭辞(^ / @)と名前は残る", () => {
   const store = createStore({ initial: { n: 0 }, actions: { add: (state, n: number) => ({ n: state.n + n }) } });
-  defOf((props: PropsHandle<{ go: (id: string) => void }>): StanzaDefinition => {
+  defOf((props: PropsHandle<{ go: (id: string) => void }>): Blueprint => {
     const [state] = defineState({ id: "" }, {});
     const s = defineStore(store);
     const add = s.actions.add as unknown as ActionRef<[unknown]>;
@@ -232,7 +232,7 @@ test("ActionRef.with:ストアの操作と props の関数に引数を束縛し�
 
 // 現在の挙動の固定(spec_gap)。RULES.md に省略可能キーの束縛の記述は無く、型は許すのに実行時は例外になる。仕様が決まったら見直す。
 test("状態の bind:初期値に無いキーは、省略可能な型でも例外。初期値に undefined で書けば束縛になる(現在の挙動の固定)", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [absent] = defineState({} as { a?: string }, {});
     assert.throws(() => Reflect.get(absent.bind, "a"), /状態にキー a はありません/);
     const [explicit] = defineState({ a: undefined } as { a?: string }, {});
@@ -242,7 +242,7 @@ test("状態の bind:初期値に無いキーは、省略可能な型でも例�
 });
 
 test("ActionRef.with:束縛か名前付きの値を渡す。元の参照は変わらず、2 回目は例外", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state, actions] = defineState({ id: "" }, { pick: (st, _id: string) => st, open: (st, _a: { id: string; mode: string }) => st });
     const id = state.bind.id;
     const picked = actions.pick.with(id);
@@ -260,7 +260,7 @@ test("ActionRef.with:束縛か名前付きの値を渡す。元の参照は変�
 });
 
 test("束縛は文字列や数値にできない(`${b}`、\"t\" + b、String(b) は例外)。黙って [object Object] にならない", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state] = defineState({ title: "a", n: 1 }, {});
     const b = state.bind.title as unknown;
     assert.throws(() => `${b}`, /束縛\(0\.title\)は値ではないので、文字列や数値にできません/);
@@ -275,7 +275,7 @@ test("束縛は文字列や数値にできない(`${b}`、\"t\" + b、String(b) 
 });
 
 test("ActionRef.with の誤用:束縛でも欄のオブジェクトでもない値、欄に書けない値は例外", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state, actions] = defineState({ id: "" }, { pick: (st, _id: unknown) => st });
     const pick = actions.pick as ActionRef<[unknown]>;
     for (const bad of ["x", 1, null, undefined, true, [], [state.bind.id]]) {
@@ -297,7 +297,7 @@ test("ActionRef.with の誤用:束縛でも欄のオブジェクトでもない�
 // ---- 定義関数の道具 ----
 
 test("defineState の誤用:アクションを渡さない、オブジェクトでないアクションは例外", () => {
-  const bad = (run: () => void) => () => defOf((): StanzaDefinition => { run(); return { view: p() }; });
+  const bad = (run: () => void) => () => defOf((): Blueprint => { run(); return { view: p() }; });
   const loose = defineState as unknown as (...a: unknown[]) => unknown;
   assert.throws(bad(() => loose({ a: 1 })), /defineState には初期値とアクションを渡します/);
   assert.throws(bad(() => loose({ a: 1 }, null)), /defineState には初期値とアクションを渡します/);
@@ -307,14 +307,14 @@ test("defineState の誤用:アクションを渡さない、オブジェクト�
 
 test("defineState:初期値は複製して持つ。後から元のオブジェクトを書き換えても、定義の初期値は変わらない", () => {
   const initial = { list: [1, 2], nested: { n: 1 } };
-  const def = defOf((): StanzaDefinition => { defineState(initial, {}); return { view: p() }; });
+  const def = defOf((): Blueprint => { defineState(initial, {}); return { view: p() }; });
   initial.list.push(3);
   initial.nested.n = 9;
   assert.deepEqual(def.states[0]!.initial, { list: [1, 2], nested: { n: 1 } });
 });
 
 test("defineRef の誤用:タグ名か Island 以外は例外。名前は宣言順の番号で、Island は island タグ", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     for (const bad of [undefined, null, 1, {}, () => {}, Slot]) assert.throws(() => (defineRef as unknown as (v: unknown) => unknown)(bad), /defineRef にはタグ名か Island を渡します/);
     const a = defineRef("input");
     const b = defineRef(Island);
@@ -328,7 +328,7 @@ test("defineRef の誤用:タグ名か Island 以外は例外。名前は宣言�
 
 test("defineEach / defineDerived の元:状態・props・ストアは通り、派生・一覧・ref・操作・非同期・ただの値は例外", () => {
   const store = createStore({ initial: { items: [] as { id: string }[] }, actions: {} });
-  defOf((props: PropsHandle<{ items: { id: string }[] }>): StanzaDefinition => {
+  defOf((props: PropsHandle<{ items: { id: string }[] }>): Blueprint => {
     const [state, actions] = defineState({ items: [] as { id: string }[] }, { noop: st => st });
     const s = defineStore(store);
     const key = (i: { id: string }) => i.id;
@@ -357,13 +357,13 @@ test("defineEach / defineDerived の元:状態・props・ストアは通り、�
 
 test("defineEach / defineDerived:ほかのスタンザのハンドルは例外", () => {
   let other!: unknown;
-  defOf((): StanzaDefinition => { [other] = defineState({ a: 1 }, {}); return { view: p() }; });
-  assert.throws(() => defOf((): StanzaDefinition => { defineEach(other as never, () => [], () => ""); return { view: p() }; }), /別のスタンザ\(.+\)のハンドルです/);
-  assert.throws(() => defOf((): StanzaDefinition => { defineDerived(other as never, () => ({})); return { view: p() }; }), /別のスタンザ\(.+\)のハンドルです/);
+  defOf((): Blueprint => { [other] = defineState({ a: 1 }, {}); return { view: p() }; });
+  assert.throws(() => defOf((): Blueprint => { defineEach(other as never, () => [], () => ""); return { view: p() }; }), /別のスタンザ\(.+\)のハンドルです/);
+  assert.throws(() => defOf((): Blueprint => { defineDerived(other as never, () => ({})); return { view: p() }; }), /別のスタンザ\(.+\)のハンドルです/);
 });
 
 test("defineEach / defineDerived の束縛:番号は宣言順で、一覧の行は項目全体 r番号、欄 r番号.欄、派生は d番号.欄", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state] = defineState({ items: [] as { id: string; meta: { n: number } }[] }, {});
     const rows0 = defineEach(state, st => st.items, i => i.id);
     const rows1 = defineEach(state, st => st.items, i => i.id);
@@ -382,7 +382,7 @@ test("defineEach / defineDerived の束縛:番号は宣言順で、一覧の行�
 
 test("defineName の誤用:英数字とハイフンの名前以外は例外。同じ名前を何度頼んでも、スタンザをまたいでも衝突しない", () => {
   const names: string[] = [];
-  const make = () => defOf((): StanzaDefinition => {
+  const make = () => defOf((): Blueprint => {
     for (const bad of ["", "1a", "a b", "a-", "-a", "a--b", "a.b", "日本", undefined, 1, null]) {
       assert.throws(() => defineName(bad as never), /defineName には英数字とハイフンの名前を渡します/, String(bad));
     }
@@ -400,8 +400,8 @@ test("defineName の誤用:英数字とハイフンの名前以外は例外。�
 
 test("defineTask の誤用:関数でない、done / fail が自分の操作でない・引数付きなら例外", () => {
   let foreign!: ActionRef<[]>;
-  defOf((): StanzaDefinition => { const [, a] = defineState({}, { go: st => st }); foreign = a.go as never; return { view: p() }; });
-  defOf((props: PropsHandle<{ cb: (r: string) => void }>): StanzaDefinition => {
+  defOf((): Blueprint => { const [, a] = defineState({}, { go: st => st }); foreign = a.go as never; return { view: p() }; });
+  defOf((props: PropsHandle<{ cb: (r: string) => void }>): Blueprint => {
     const [state, actions] = defineState({ s: "" }, { done: (st, _r: string) => st, fail: (st, _m: string) => st, plain: st => st });
     for (const bad of [undefined, null, "fn", {}]) assert.throws(() => (defineTask as unknown as (v: unknown) => unknown)(bad), /defineTask には非同期の関数を渡します/);
     assert.throws(() => defineTask(async () => "", { done: foreign as never }), /defineTask の done には自分のアクション/);
@@ -416,7 +416,7 @@ test("defineTask の誤用:関数でない、done / fail が自分の操作で�
 });
 
 test("defineTask:既定の mode は replace。done / fail は操作の参照(自分は 番号.名前、props は @名前)で持つ", () => {
-  const def = defOf((props: PropsHandle<{ cb: (m: string) => void }>): StanzaDefinition => {
+  const def = defOf((props: PropsHandle<{ cb: (m: string) => void }>): Blueprint => {
     const [, actions] = defineState({}, { done: (st, _r: string) => st });
     defineTask(async () => "");
     defineTask(async () => "", { mode: "drop", done: actions.done as never, fail: props.cb });
@@ -434,7 +434,7 @@ test("defineTask:既定の mode は replace。done / fail は操作の参照(自
 test("defineStore:ストア以外は例外、同じストアを 2 回は例外、番号は宣言順で束縛と操作に現れる", () => {
   const a = createStore({ initial: { x: 0 }, actions: { go: state => state } });
   const b = createStore({ initial: { y: 0 }, actions: { stop: state => state } });
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     for (const bad of [undefined, null, "sa", { name: "sa" }, { ...a }]) assert.throws(() => defineStore(bad as never), /defineStore には createStore\(…\) で作ったストアを渡します/);
     const sa = defineStore(a);
     const sb = defineStore(b);
@@ -446,12 +446,12 @@ test("defineStore:ストア以外は例外、同じストアを 2 回は例外�
     return { view: p() };
   });
   // 別のスタンザなら、同じストアを使える
-  assert.deepEqual(defOf((): StanzaDefinition => { defineStore(a); return { view: p() }; }).stores, [a]);
+  assert.deepEqual(defOf((): Blueprint => { defineStore(a); return { view: p() }; }).stores, [a]);
 });
 
 test("定義関数の外で道具を呼ぶ(モジュールの最上位、return の後)と例外。道具ごとに呼んだ名前を知らせる", () => {
   let later!: () => void;
-  const def = defOf((): StanzaDefinition => { later = () => defineState({}, {}); return { view: p() }; });
+  const def = defOf((): Blueprint => { later = () => defineState({}, {}); return { view: p() }; });
   const store = createStore({ initial: {}, actions: {} });
   const calls: [string, () => unknown][] = [
     ["defineState", () => defineState({}, {})],
@@ -473,8 +473,8 @@ test("定義関数の外で道具を呼ぶ(モジュールの最上位、return 
 });
 
 test("定義関数の中で別の定義が動いても、道具はそれぞれの定義に宣言される", () => {
-  const Inner = (): StanzaDefinition => { defineState({ inner: 1 }, {}); return { view: p() }; };
-  const outer = defOf((): StanzaDefinition => {
+  const Inner = (): Blueprint => { defineState({ inner: 1 }, {}); return { view: p() }; };
+  const outer = defOf((): Blueprint => {
     defineState({ a: 1 }, {});
     const inner = defOf(Inner);   // ここで Inner の定義関数が動く
     defineState({ b: 2 }, {});
@@ -486,8 +486,8 @@ test("定義関数の中で別の定義が動いても、道具はそれぞれ�
 
 test("入れ子の定義の中で作った関数を、外側の定義が動いている間に呼ぶと、外側の定義に宣言される(持ち主は呼び出しの文脈で決まる)", () => {
   let late!: () => void;
-  const Inner = (): StanzaDefinition => { late = () => { defineState({ late: 1 }, {}); }; return { view: p() }; };
-  const outer = defOf((): StanzaDefinition => {
+  const Inner = (): Blueprint => { late = () => { defineState({ late: 1 }, {}); }; return { view: p() }; };
+  const outer = defOf((): Blueprint => {
     const inner = defOf(Inner);
     late();
     assert.equal(inner.states.length, 0);
@@ -497,7 +497,7 @@ test("入れ子の定義の中で作った関数を、外側の定義が動い�
 });
 
 test("props を分割代入で受け取っても needs になり、関数は操作の参照になる", () => {
-  const def = defOf(({ bind, go }: PropsHandle<{ title: string; go: () => void }>): StanzaDefinition => {
+  const def = defOf(({ bind, go }: PropsHandle<{ title: string; go: () => void }>): Blueprint => {
     assert.equal(bind.title.path, "n.title");
     assert.ok(go instanceof ActionRef);
     return { view: p() };
@@ -506,18 +506,18 @@ test("props を分割代入で受け取っても needs になり、関数は操�
 });
 
 test("定義関数が投げても、次の定義の道具は正しい持ち主に宣言される", () => {
-  assert.throws(() => defOf((): StanzaDefinition => { defineState({}, {}); throw new Error("boom"); }), /boom/);
+  assert.throws(() => defOf((): Blueprint => { defineState({}, {}); throw new Error("boom"); }), /boom/);
   assert.throws(() => defineState({}, {}), /定義関数の中で/);
-  const ok = defOf((): StanzaDefinition => { defineState({ n: 1 }, {}); return { view: p() }; });
+  const ok = defOf((): Blueprint => { defineState({ n: 1 }, {}); return { view: p() }; });
   assert.equal(ok.states.length, 1);
 });
 
 // ---- props ----
 
 test("props を引数に取る定義関数だけが needs になる。props の値は束縛、関数は操作の参照", () => {
-  assert.equal(defOf((): StanzaDefinition => ({ view: p() })).needs, false);
-  assert.equal(defOf((_props: PropsHandle<{}>): StanzaDefinition => ({ view: p() })).needs, true);
-  defOf((props: PropsHandle<{ title: string; go: () => void }>): StanzaDefinition => {
+  assert.equal(defOf((): Blueprint => ({ view: p() })).needs, false);
+  assert.equal(defOf((_props: PropsHandle<{}>): Blueprint => ({ view: p() })).needs, true);
+  defOf((props: PropsHandle<{ title: string; go: () => void }>): Blueprint => {
     assert.equal((props as { kind: string }).kind, "needs");
     assert.equal(props.bind.title.path, "n.title");
     assert.equal(Reflect.get(props.bind, Symbol.iterator), undefined);
@@ -529,19 +529,19 @@ test("props を引数に取る定義関数だけが needs になる。props の�
 // ---- 定義関数の返り値 ----
 
 test("定義関数の返り値の誤用:オブジェクトでない、connect が関数でない、view が文字列は例外", () => {
-  for (const bad of [undefined, null, "view", 1]) assert.throws(() => defOf((): StanzaDefinition => bad as never), /定義関数は \{ view, style, connect \} を返します/, String(bad));
-  assert.throws(() => defOf((): StanzaDefinition => undefined as never), /定義関数は.*を返します/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: p(), connect: "x" }) as never), /connect には関数を渡します/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: "text" }) as never), /view にはマークアップを渡します/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("div", {})), other: 1 }) as never), /定義に other は書けません.*view、style、connect/);
+  for (const bad of [undefined, null, "view", 1]) assert.throws(() => defOf((): Blueprint => bad as never), /定義関数は \{ view, style, connect \} を返します/, String(bad));
+  assert.throws(() => defOf((): Blueprint => undefined as never), /定義関数は.*を返します/);
+  assert.throws(() => defOf((): Blueprint => ({ view: p(), connect: "x" }) as never), /connect には関数を渡します/);
+  assert.throws(() => defOf((): Blueprint => ({ view: "text" }) as never), /view にはマークアップを渡します/);
+  assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("div", {})), other: 1 }) as never), /定義に other は書けません.*view、style、connect/);
 });
 
 test("スタンザが返す値は、定義から style と connect を受け取る", () => {
   const connect = () => {};
-  const def = defOf((): StanzaDefinition => ({ view: p(), style: "p { }" as never, connect }));
+  const def = defOf((): Blueprint => ({ view: p(), style: "p { }" as never, connect }));
   assert.deepEqual(def.css, ["p { }"]);
   assert.deepEqual(def.connects, [connect]);
-  const none = defOf((): StanzaDefinition => ({ view: p() }));
+  const none = defOf((): Blueprint => ({ view: p() }));
   assert.deepEqual(none.css, []);
   assert.deepEqual(none.connects, []);
 });
@@ -550,7 +550,7 @@ test("スタンザが返す値は、定義から style と connect を受け取�
 
 test("定義関数は、初めて使うまで呼ばれず、何度使っても 1 回だけ呼ばれる", () => {
   let runs = 0;
-  const S = (): StanzaDefinition => { runs++; return { view: p() }; };
+  const S = (): Blueprint => { runs++; return { view: p() }; };
   assert.equal(runs, 0);
   // 取り出すだけ(run = false)では動かさない
   const raw = defOf(S, false);
@@ -566,10 +566,10 @@ test("定義関数は、初めて使うまで呼ばれず、何度使っても 1
 
 test("collectDefs は、辿り着いた定義の定義関数を動かす(置かれなかったスタンザは動かさない)", () => {
   const runs: string[] = [];
-  const Leaf = (): StanzaDefinition => { runs.push("leaf"); return { view: p() }; };
-  const Unused = (): StanzaDefinition => { runs.push("unused"); return { view: p() }; };
-  const Mid = (): StanzaDefinition => { runs.push("mid"); return { view: html(jsx("div", { children: jsx(Leaf, {}) })) }; };
-  const App = (): StanzaDefinition => { runs.push("app"); return { view: doc(jsx(Mid, {})) as never }; };
+  const Leaf = (): Blueprint => { runs.push("leaf"); return { view: p() }; };
+  const Unused = (): Blueprint => { runs.push("unused"); return { view: p() }; };
+  const Mid = (): Blueprint => { runs.push("mid"); return { view: html(jsx("div", { children: jsx(Leaf, {}) })) }; };
+  const App = (): Blueprint => { runs.push("app"); return { view: doc(jsx(Mid, {})) as never }; };
   void Unused;
   assert.deepEqual(runs, []);
   collectDefs(defOf(App, false));
@@ -580,7 +580,7 @@ test("collectDefs は、辿り着いた定義の定義関数を動かす(置か�
 
 test("定義関数が自分自身を置いても、再び定義関数に入らない", () => {
   let runs = 0;
-  const Tree = (): StanzaDefinition => { runs++; return { view: html(jsx("ul", { children: jsx(Tree, {}) })) }; };
+  const Tree = (): Blueprint => { runs++; return { view: html(jsx("ul", { children: jsx(Tree, {}) })) }; };
   const ids = collectDefs(defOf(Tree));
   assert.equal(runs, 1);
   assert.deepEqual([...ids.keys()], ["0"]);
@@ -588,7 +588,7 @@ test("定義関数が自分自身を置いても、再び定義関数に入ら�
 });
 
 test("定義関数が例外を投げたら、2 回目に使っても同じ例外になる", () => {
-  const Bad = (): StanzaDefinition => { throw new Error("壊れた定義"); };
+  const Bad = (): Blueprint => { throw new Error("壊れた定義"); };
   assert.throws(() => defOf(Bad), /壊れた定義/);
   assert.throws(() => defOf(Bad), /壊れた定義/);
 });
@@ -607,19 +607,19 @@ test("Slot / Island は JSX に書く", () => {
 
 test("collectDefs:ID は 0 から木を辿る順(深さ優先)で、呼び直しても同じ。初めに置くのが 0", () => {
   const build = () => {
-    const D = (): StanzaDefinition => {
+    const D = (): Blueprint => {
       return { view: p() };
     };
-    const C = (): StanzaDefinition => {
+    const C = (): Blueprint => {
       return { view: p() };
     };
-    const B = (): StanzaDefinition => {
+    const B = (): Blueprint => {
       return { view: html(jsx("div", { children: jsx(D, {}) })) };
     };
-    const A = (): StanzaDefinition => {
+    const A = (): Blueprint => {
       return { view: html(jsx("div", { children: [jsx(B, {}), jsx(C, {})] })) };
     };
-    const App = (): StanzaDefinition => {
+    const App = (): Blueprint => {
       return { view: doc(jsx(A, {}), jsx(D, {})) as never };
     };
     return { App, A, B, C, D };
@@ -636,25 +636,25 @@ test("collectDefs:ID は 0 から木を辿る順(深さ優先)で、呼び直し
 });
 
 test("collectDefs:根の直下・一覧の行・条件・スロットの子に置いたスタンザも辿る", () => {
-  const InRow = (): StanzaDefinition => {
+  const InRow = (): Blueprint => {
     return { view: p() };
   };
-  const InWhen = (): StanzaDefinition => {
+  const InWhen = (): Blueprint => {
     return { view: p() };
   };
-  const InRoot = (): StanzaDefinition => {
+  const InRoot = (): Blueprint => {
     return { view: p() };
   };
-  const InSlot = (): StanzaDefinition => {
+  const InSlot = (): Blueprint => {
     return { view: p() };
   };
-  const Inside = (): StanzaDefinition => {
+  const Inside = (): Blueprint => {
     return { view: p() };
   };
-  const Panel = (): StanzaDefinition => {
+  const Panel = (): Blueprint => {
     return { view: html(jsx("section", { children: [jsx(Inside, {}), jsx(Slot, {})] })) };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     const [state] = defineState({ items: [] as { id: string }[], on: true }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
@@ -670,10 +670,10 @@ test("collectDefs:根の直下・一覧の行・条件・スロットの子に�
 });
 
 test("collectDefs:相互に置き合うスタンザでも、無限に辿らず 1 つずつ数える", () => {
-  const A = (): StanzaDefinition => {
+  const A = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx(B, {}) })) };
   };
-  const B = (): StanzaDefinition => {
+  const B = (): Blueprint => {
     return { view: html(jsx("div", { children: [jsx(A, {}), jsx(B, {})] })) };
   };
   const ids = collectDefs(defOf(A));
@@ -681,16 +681,16 @@ test("collectDefs:相互に置き合うスタンザでも、無限に辿らず 1
 });
 
 test("collectDefs:渡した ID の表に続けて振り、既にある定義は振り直さない。新しい表なら振り直す", () => {
-  const Shared = (): StanzaDefinition => {
+  const Shared = (): Blueprint => {
     return { view: p() };
   };
-  const Other = (): StanzaDefinition => {
+  const Other = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx(Shared, {}) })) };
   };
-  const First = (): StanzaDefinition => {
+  const First = (): Blueprint => {
     return { view: doc(jsx(Shared, {})) as never };
   };
-  const Second = (): StanzaDefinition => {
+  const Second = (): Blueprint => {
     return { view: doc(jsx(Other, {})) as never };
   };
   const ids = collectDefs(defOf(First));
@@ -731,7 +731,7 @@ test("createStore は不正な初期値やアクションを拒否する", () =>
 // ---- defineState の初期値の誤用 ----
 
 test("defineState の初期値:関数を含む値は複製できず、定義時に例外になる", () => {
-  assert.throws(() => defOf((): StanzaDefinition => {
+  assert.throws(() => defOf((): Blueprint => {
     defineState({ cb: () => {} }, {});
     return { view: p() };
   }));
@@ -739,7 +739,7 @@ test("defineState の初期値:関数を含む値は複製できず、定義時�
 
 test("defineState の初期値:オブジェクトでない値(null・数)は、定義時に分かる例外にする", () => {
   for (const bad of [null, 1, "s"]) {
-    assert.throws(() => defOf((): StanzaDefinition => {
+    assert.throws(() => defOf((): Blueprint => {
       (defineState as unknown as (i: unknown, a: object) => unknown)(bad, {});
       return { view: p() };
     }), /defineState には/, String(bad));
@@ -747,7 +747,7 @@ test("defineState の初期値:オブジェクトでない値(null・数)は、�
 });
 
 test("defineTask の bind:Object.prototype の名前(constructor など)はない欄として例外にする", () => {
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const task = defineTask(async () => {});
     assert.throws(() => Reflect.get(task.bind, "constructor"), /非同期の操作の状態に constructor はありません/);
     assert.ok(task.bind.pending);
@@ -756,7 +756,7 @@ test("defineTask の bind:Object.prototype の名前(constructor など)はな�
 });
 
 test("collectDefs:定義関数が投げた定義には ID を振らず、登録しない", () => {
-  const Bad = (): StanzaDefinition => { throw new Error("壊れた定義"); };
+  const Bad = (): Blueprint => { throw new Error("壊れた定義"); };
   const ids = new Map<string, Def>();
   assert.throws(() => collectDefs(defOf(Bad, false), ids), /壊れた定義/);
   assert.equal(ids.size, 0);
@@ -773,7 +773,7 @@ test("Binding.map / when と parsePath / applyTransform:変換番号の往復と
   let kindMatch!: Binding<string>;
   let postIs!: Binding<boolean>;
   let postNot!: Binding<boolean>;
-  const def = defOf((): StanzaDefinition => {
+  const def = defOf((): Blueprint => {
     const [state] = defineState({ ratio: 0.5, active: true, kind: "a|b" }, {});
     late = state.bind.ratio;
     mapped = state.bind.ratio.map(r => Math.round(r * 100));
@@ -814,7 +814,7 @@ test("Binding.map / when と parsePath / applyTransform:変換番号の往復と
 
 test("defineContext:target は ~番号.名前 になり、定義関数外や不正な契約は例外", () => {
   const ctx = createContext<{ open(id: string): void; close(): void }>("library");
-  const def = defOf((): StanzaDefinition => {
+  const def = defOf((): Blueprint => {
     const lib = defineContext(ctx);
     assert.equal(lib.close.target, "~0.close");
     assert.equal(lib.open.target, "~0.open");

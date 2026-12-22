@@ -3,7 +3,7 @@
 
 import { click, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineEach, defineState } from "../index.ts";
+import { html, type Blueprint, defineEach, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 const XLINK = "http://www.w3.org/1999/xlink";
 
 function svgUse(initial: string) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ href: initial }, { set: (_st, v: { href: string }) => ({ href: v.href }) });
     return {
       view: html(jsx("div", { children: [
@@ -48,7 +48,7 @@ const isXlinkPlain = (c: { args: unknown[] }) => String(c.args[0]).toLowerCase()
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("<svg> の中は SVG の名前空間で作り、<foreignObject> の中は HTML の名前空間に戻す", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx("svg", { children: jsx("foreignObject", { children: jsx("p", { children: jsx("b", { children: "x" }) }) }) }) })) };
   };
   const place = host();
@@ -93,7 +93,7 @@ test("SVG の xlink:href の束縛が許可されない URL になると、名�
 });
 
 test("同じキーの行で SVG の use を残したまま参照先を替え、null で外せる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ icon: "#left" as string | null }, {
       next: s => ({ icon: s.icon === "#left" ? "#right" : null }),
     });

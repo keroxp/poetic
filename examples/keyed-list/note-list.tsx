@@ -1,8 +1,8 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineEach, watch } from "poetic";
+import { type Blueprint, html, css, defineState, defineRef, defineEach, watch } from "poetic";
 import * as model from "./notes.model.ts";
 
 /** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
-export const NoteList = (): StanzaDefinition => {
+export const NoteList = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const add = defineRef("button");
   const shuffle = defineRef("button");

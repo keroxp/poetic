@@ -4,7 +4,7 @@
 
 import { assertDev, devStats, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, type LiveValue, type Props } from "../index.ts";
+import { html, type Blueprint, type Feed, type Props } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -57,14 +57,14 @@ function silent<T>(initial: T) {
   };
 }
 
-const Title = (props: Props<{ text: string }>): StanzaDefinition => {
+const Title = (props: Props<{ text: string }>): Blueprint => {
   return { view: html(jsx("h1", { children: props.bind.text })) };
 };
 const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 
-// ---- mount の props(LiveValue) ----
+// ---- mount の props(Feed) ----
 
-test("LiveValue:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で描き直さない", () => {
+test("Feed:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で描き直さない", () => {
   const v = leaky("a");
   const m = mount(Title, host(), { props: { text: v } });
   assertDev();
@@ -81,7 +81,7 @@ test("LiveValue:signal を無視するアダプタでも、stop で解除関数�
   assert.equal(devStats().renders[idOf(m.element)], before);
 });
 
-test("LiveValue:signal を無視するアダプタでも、options.signal の中断で解除関数が 1 回だけ呼ばれる", () => {
+test("Feed:signal を無視するアダプタでも、options.signal の中断で解除関数が 1 回だけ呼ばれる", () => {
   const v = leaky("a");
   const ac = new AbortController();
   const m = track(mount(Title, host(), { props: { text: v }, signal: ac.signal }));
@@ -92,7 +92,7 @@ test("LiveValue:signal を無視するアダプタでも、options.signal の中
   assert.equal(m.element.textContent, "a");
 });
 
-test("LiveValue:signal を尊重するアダプタでは、解除関数も 1 回だけ呼ばれ、二重に外しても害がない", () => {
+test("Feed:signal を尊重するアダプタでは、解除関数も 1 回だけ呼ばれ、二重に外しても害がない", () => {
   const v = polite("a");
   const m = mount(Title, host(), { props: { text: v } });
   assert.equal(v.stats.listeners, 1);
@@ -103,9 +103,9 @@ test("LiveValue:signal を尊重するアダプタでは、解除関数も 1 回
   assert.equal(m.element.textContent, "a");
 });
 
-test("LiveValue:subscribe が何も返さないアダプタも受け付ける(型も実行も従来どおり)", () => {
+test("Feed:subscribe が何も返さないアダプタも受け付ける(型も実行も従来どおり)", () => {
   const v = silent("a");
-  const typed: LiveValue<string> = v;
+  const typed: Feed<string> = v;
   const m = mount(Title, host(), { props: { text: typed } });
   v.set("b");
   assert.equal(m.element.textContent, "b");

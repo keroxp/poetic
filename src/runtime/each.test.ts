@@ -4,7 +4,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, live, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { Slot, createStore, html, type StanzaDefinition, type Props, defineState, defineEach, defineStore } from "../index.ts";
+import { Slot, createStore, html, type Blueprint, type Props, defineState, defineEach, defineStore } from "../index.ts";
 import { collectErrors, mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { ElementHandle } from "../define.ts";
@@ -16,7 +16,7 @@ const item = (id: string, label = id.toUpperCase(), done = false): Item => ({ id
 /** 要素の行の一覧。items を setItems で差し替える(connect で取り出す) */
 function elementList(initial: Item[]) {
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: initial }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -43,7 +43,7 @@ interface RowCalls { picked: string[]; started: Record<string, number>; aborted:
 function stanzaList(initial: Item[]) {
   const calls: RowCalls = { picked: [], started: {}, aborted: [], incs: {} };
   const control: { set(items: Item[]): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const Row = (props: Props<{ id: string; label: string; pick: (id: string) => void }>): StanzaDefinition => {
+  const Row = (props: Props<{ id: string; label: string; pick: (id: string) => void }>): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return {
       view: html(jsx("li", {
@@ -62,7 +62,7 @@ function stanzaList(initial: Item[]) {
       },
     };
   };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: initial }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { calls.picked.push(id); return st; },
@@ -88,7 +88,7 @@ const leaf = (name: string, children: Node[] = [], parent = ""): Node => ({ path
 
 function treeApp(initial: Node[]) {
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode = (props: Props<{ item: Node }>): StanzaDefinition => {
+  const TreeNode = (props: Props<{ item: Node }>): Blueprint => {
     const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     const children = defineEach(props, p => p.item.children, c => c.path);
     return {
@@ -101,7 +101,7 @@ function treeApp(initial: Node[]) {
       })),
     };
   };
-  const Tree = (): StanzaDefinition => {
+  const Tree = (): Blueprint => {
     const [state, actions] = defineState({ tree: initial }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = defineEach(state, st => st.tree, n => n.path);
     return {
@@ -120,7 +120,7 @@ const childRows = (li: Element) => [...li.querySelectorAll(":scope > ul > li")];
 
 test("mountApp でも、初期の行が描かれ、項目の変化に追従する", () => {
   const { List, control } = elementList([item("a"), item("b")]);
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
   };
   document.body.replaceChildren();
@@ -134,7 +134,7 @@ test("mountApp でも、初期の行が描かれ、項目の変化に追従す�
 
 test("mountApp でも、キーが空文字の行は初期の行がそのまま使い回され、重ねて置かれない", () => {
   const { List, control } = elementList([item(""), item("b")]);
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
   };
   document.body.replaceChildren();
@@ -149,7 +149,7 @@ test("mountApp でも、キーが空文字の行は初期の行がそのまま�
 test("mountApp でも、present で出し入れする要素の中の一覧(file-tree の形)が、開いた後の変化に追従する", () => {
   const files = (names: string[]) => names.map(n => leaf(n, [], "/src"));
   const { Tree, control } = treeApp([leaf("src", files(["a", "b"]))]);
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(Tree, {}) }) })) };
   };
   document.body.replaceChildren();
@@ -171,7 +171,7 @@ test("mountApp でも、present で出し入れする要素の中の一覧(file-
 /** present の付いた要素の中の行(要素の行 + present={row.bind.x}) */
 function presentRows(initial: Array<{ id: string; open: boolean }>) {
   const control: { set(items: Array<{ id: string; open: boolean }>): void } = { set: () => { throw new Error("まだ描かれていません"); } };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: initial }, { set: (_st, items: Array<{ id: string; open: boolean }>) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -191,7 +191,7 @@ const shown = (root: ParentNode) => [...root.querySelectorAll("li")].map(li => l
 for (const via of ["mount", "mountApp"] as const) {
   const place = (List: ReturnType<typeof presentRows>["List"]): ParentNode => {
     if (via === "mount") return track(mount(List, host())).element;
-    const App = (): StanzaDefinition => {
+    const App = (): Blueprint => {
       return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
     };
     document.body.replaceChildren();
@@ -355,7 +355,7 @@ test("並べ替えと同時に値が変わっても、束縛は正しい行に�
 
 test("行の中の入力欄の値は、並べ替えても保たれる", () => {
   const control = { set: (_ids: string[]) => {} };
-  const Fields = (): StanzaDefinition => {
+  const Fields = (): Blueprint => {
     const [state, actions] = defineState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -505,7 +505,7 @@ test("onclick={props.pick.with(props.bind.id)} は、押した行のキーで呼
 test("要素の行の onclick={actions.x.with(row.bind.id)} は、押した行の値で呼ばれる", () => {
   const picked: string[] = [];
   const control = { set: (_items: Item[]) => {} };
-  const Picker = (): StanzaDefinition => {
+  const Picker = (): Blueprint => {
     const [state, actions] = defineState({ items: [item("a"), item("b"), item("c")] }, {
       set: (_st, items: Item[]) => ({ items }),
       pick: (st, id: string) => { picked.push(id); return st; },
@@ -532,10 +532,10 @@ test("行のスタンザにも、キーの重複は例外になる", () => {
 
 test("行のスタンザに子要素は渡せない", () => {
   // Slot を持つ行でも、一覧の行には子要素を渡せない(Slot がないための例外と取り違えない)
-  const Row = (): StanzaDefinition => {
+  const Row = (): Blueprint => {
     return { view: html(jsx("li", { children: jsx(Slot, {}) })) };
   };
-  const Bad = (): StanzaDefinition => {
+  const Bad = (): Blueprint => {
     const [state] = defineState({ items: [item("a")] }, { noop: st => st });
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(() => jsx(Row, { children: jsx("i", {}) })) })) };
@@ -544,13 +544,13 @@ test("行のスタンザに子要素は渡せない", () => {
 });
 
 test("行のスタンザに row.value を渡すと、項目の参照が同じなら描き直さず、作り直した項目だけ描き直す", () => {
-  const Row = (props: Props<{ item: Item }>): StanzaDefinition => {
+  const Row = (props: Props<{ item: Item }>): Blueprint => {
     return {
       view: html(jsx("li", { children: props.bind.item.bind.label })),
     };
   };
   const control = { set: (_items: Item[]) => {} };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state, actions] = defineState({ items: [item("a"), item("b"), item("c")] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, i => i.id);
     return {
@@ -578,7 +578,7 @@ test("行のスタンザに row.value を渡すと、項目の参照が同じな
 
 test("1 つのスタンザに一覧が 2 つあっても、それぞれ自分の項目で描かれ、独立して更新される", () => {
   const control = { setFirst: (_items: Item[]) => {}, setSecond: (_items: Item[]) => {} };
-  const Two = (): StanzaDefinition => {
+  const Two = (): Blueprint => {
     const [state, actions] = defineState({ first: [item("a"), item("b")], second: [item("x"), item("y"), item("z")] }, {
       setFirst: (st, first: Item[]) => ({ ...st, first }),
       setSecond: (st, second: Item[]) => ({ ...st, second }),
@@ -677,7 +677,7 @@ test("再帰:行のスタンザが自分自身の一覧を置け、深さごと�
 test("木から行がなくなると、深い子孫の connect も中断される", () => {
   const aborted: string[] = [];
   const control = { set: (_tree: Node[]) => {} };
-  const TreeNode = (props: Props<{ item: Node }>): StanzaDefinition => {
+  const TreeNode = (props: Props<{ item: Node }>): Blueprint => {
     const [state] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
     const children = defineEach(props, p => p.item.children, c => c.path);
     return {
@@ -693,7 +693,7 @@ test("木から行がなくなると、深い子孫の connect も中断され�
       },
     };
   };
-  const Tree = (): StanzaDefinition => {
+  const Tree = (): Blueprint => {
     const [state, actions] = defineState({ tree: [leaf("p", [leaf("q", [leaf("r", [], "/p/q")], "/p")])] }, { set: (_st, tree: Node[]) => ({ tree }) });
     const top = defineEach(state, st => st.tree, n => n.path);
     return {
@@ -709,7 +709,7 @@ test("木から行がなくなると、深い子孫の connect も中断され�
 });
 
 test("props から作る一覧(defineEach(props, …))が、mount の props の変化に追従する", () => {
-  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
+  const Rows = (props: Props<{ items: Item[] }>): Blueprint => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   };
@@ -723,7 +723,7 @@ test("props から作る一覧(defineEach(props, …))が、mount の props の�
 });
 
 test("props の一覧が空でも描け、定数の props からも一覧を作れる", () => {
-  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
+  const Rows = (props: Props<{ items: Item[] }>): Blueprint => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   };
@@ -734,7 +734,7 @@ test("props の一覧が空でも描け、定数の props からも一覧を作�
 });
 
 test("props から作る一覧のキーが重複すると、例外になる", () => {
-  const Rows = (props: Props<{ items: Item[] }>): StanzaDefinition => {
+  const Rows = (props: Props<{ items: Item[] }>): Blueprint => {
     const rows = defineEach(props, p => p.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
   };
@@ -767,7 +767,7 @@ test("ストアから作る一覧(defineEach(store, …))が、ストアの状�
     initial: { items: [item("a"), item("b")] },
     actions: { replace: (_, items: Item[]) => ({ items }) },
   });
-  const Rows = (): StanzaDefinition => {
+  const Rows = (): Blueprint => {
     const store = defineStore(listStore);
     const rows = defineEach(store, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(row => jsx("li", { children: row.bind.label })) })) };
@@ -791,7 +791,7 @@ test("一覧の描き直しで console.error が出ない(開発時の見張り�
 });
 
 test("1 つの defineEach の map を 2 か所に書くと、例外で知らせて defineEach を 2 つ宣言するよう案内する", () => {
-  const Twice = (): StanzaDefinition => {
+  const Twice = (): Blueprint => {
     const [state] = defineState({ items: [item("a")] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
@@ -808,7 +808,7 @@ test("同じ元とキーで defineEach を 2 つ宣言すれば、同じ一覧�
     set: () => { throw new Error("まだ描かれていません"); },
     elements: () => { throw new Error("まだ描かれていません"); },
   };
-  const Two = (): StanzaDefinition => {
+  const Two = (): Blueprint => {
     const [state, actions] = defineState({ items: [item("a"), item("b")] }, { set: (_st, items: Item[]) => ({ items }) });
     const tabs = defineEach(state, st => st.items, i => i.id);
     const panels = defineEach(state, st => st.items, i => i.id);

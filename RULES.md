@@ -40,13 +40,13 @@ Poetic では、UI の単位 **stanza** を、HTML・CSS・振る舞いを 1 つ
 ## 3. スタンザの形
 
 ```tsx
-import { html, css, defineRef, type Props, type StanzaDefinition } from "poetic";
+import { html, css, defineRef, type Props, type Blueprint } from "poetic";
 import { themeChannel } from "./theme.channel.ts";
 
 export const ThemeSwitch = (props: Props<{
   dark: boolean;
   toggle: () => void;
-}>): StanzaDefinition => {
+}>): Blueprint => {
   const button = defineRef("button");
 
   return {
@@ -66,7 +66,7 @@ export const ThemeSwitch = (props: Props<{
 };
 ```
 
-- `.tsx` で `export const X = (): StanzaDefinition => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineContext`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
+- `.tsx` で `export const X = (): Blueprint => { … };` と書く。定義関数は中で道具(`defineState`、`defineRef`、`defineEach`、`defineDerived`、`defineInitial`、`defineTask`、`defineName`、`defineStore`、`defineCommand`、`defineContext`、`defineHandler`。`poetic` から import する。4 章)を呼び、`{ view, style, connect }` を返す。`view` だけが必須。他のファイルから配置するものは export する。
 - 置き場所から値や操作を受け取る場合は、定義関数の引数を `props: Props<…>` とする。受け取るものがなければ引数を書かない。props を受け取るかは定義関数の引数の数(`length`)で決まるので、既定値つきの引数や残余引数(`(props = …) =>`、`(...args) =>`)にしない(受け取らない定義になる)。定義は `<X />` として配置する。
 - 返す欄:`view` は `html(<div>…</div>)` で包んだマークアップ(5 章)、`style` は `` css`…` `` で作ったスタイル(6 章)、`connect` はブラウザでの処理(8 章)。ほかの欄を返すと例外になる。文書のチャネルの書き込み元は `createRoot({ channels })` で指定する。
 - **`view` は定義の時点で確定する。**JSX は定義関数の中で 1 回だけ評価され、その木からランタイムが 1 回だけテンプレートを描き、インスタンスはそれを複製する。描画のたびに作り直す関数ではない。`html(…)` は受け取った木をそのまま返すだけの包みで、`view` 欄に渡す印(`` css`…` `` と同じ)。包まずに JSX を書くと型エラーになる。
@@ -94,7 +94,7 @@ export const ThemeSwitch = (props: Props<{
 |---|---|---|
 | `defineState` | `const [state, actions] = defineState(initial, { name: fn })` | 状態と、それを変えるアクションを組で宣言する。`fn` は `(state, ...args) => 新しい state` の純粋な関数。状態を変えられるのはアクションだけ |
 | `defineRef` | `const button = defineRef("button")` | マークアップの要素への参照を 1 つ宣言する。引数はタグ名の文字列。名前は宣言の順に振られる。`use(button)` は生の要素ではなく取っ手を返す(8 章)。`defineRef(Island)` は島への参照で、`use(body)` は生の要素(8 章) |
-| `props` | `const Title = (props: Props<{ title: string }>): StanzaDefinition => { … };` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
+| `props` | `const Title = (props: Props<{ title: string }>): Blueprint => { … };` | 定義関数の引数で、置き場所の属性から受け取る依存を宣言する(8 章) |
 | `defineEach` | `const rows = defineEach(state, st => items, item => item.id)` | 状態から一覧の項目を作る。第 3 引数はキー(5 章)。`use(rows)` で行の要素を引く(8 章)。受け取った props からも一覧を作れる(`defineEach(props, p => p.rows, r => r.id)`) |
 | `defineTask` | `const save = defineTask(async (arg, { signal }) => …, { mode, done })` | 非同期の操作を宣言する(下の「非同期の操作」)。`onclick={save.run}`、状態は `save.bind.pending` / `save.bind.error` |
 | `defineStore` | `const editor = defineStore(editorStore)` | 共有ストアを読む(9 章)。`editor.bind.x` で束縛し、`editor.actions.save` で操作する。`defineEach` / `defineDerived` の元にもできる。`use(editor)` で `get` / `subscribe` / `actions` |
@@ -186,12 +186,12 @@ view: html(
 - **DOM イベントの情報が要るときは `defineHandler` を使う。** 行のスタンザでクリック回数を読み、親にその行の ID と固定するかどうかを渡す例。
 
 ```tsx
-import { defineHandler, html, type Props, type StanzaDefinition } from "poetic";
+import { defineHandler, html, type Props, type Blueprint } from "poetic";
 
 export const NoteRow = (props: Props<{
   note: { id: string; title: string };
   open(id: string, pinned: boolean): void;
-}>): StanzaDefinition => {
+}>): Blueprint => {
   const open = defineHandler<MouseEvent>(({ use }, event) => {
     const p = use(props);
     p.open(p.note.id, event.detail >= 2);
@@ -224,7 +224,7 @@ view: html(<div>
 - **参照**:`ref={button}`。`defineRef("button")` で宣言したものは `<button>` にしか付けられない(型エラー)。
 - **束縛**:`aria-pressed={state.bind.open}` のように、状態のキーを属性に結び付ける。`aria-*` と `data-*` は `"true"` / `"false"`、それ以外の真偽値は属性の有無になる(`hidden={state.bind.closed}`)。
   - **属性の有無や `"true"` だけを出したいとき**:CSS が `[data-active]` や `[aria-invalid="true"]` を見るなら、真偽値の束縛に `.when(…)` を付ける:`data-active={flag.when("")}`(`true` なら `""`、`false` なら `null` で属性を外す)、`aria-invalid={invalid.when("true")}`(`true` なら `"true"`、`false` なら `null`)、`aria-label={open.when("隠す", "表示")}`。
-- **比べる・反転する・軽く変換する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` か `.map(…)` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。単一の束縛の値に対する 1 行の変換には `x.bind.ratio.map(r => Math.round(r * 100))` や `flag.when("A", "B")`(第 2 引数の既定は `null`)を使える。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。複数の値を合わせる計算は `defineDerived` を使う。外から渡す値(`LiveValue`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。
+- **比べる・反転する・軽く変換する**:束縛は値ではないので、`===` や `!` は使えない(`===` は型エラー。`!x.bind.a` は型では止まらず、いつも `false` になる)。文字列や数値にもできない(`` `${x.bind.a}` ``、`"件数: " + x.bind.n` は実行時に例外。テキストは `<span>{x.bind.a}</span>` と要素のただ 1 つの子に書き、組み合わせた文字列は `defineDerived` か `.map(…)` で作る)。`x.bind.kind.is("doc")` で等しいか(相手に束縛も渡せる。`<li data-active={row.bind.id.is(state.bind.current)}>` は選択の印で、`current` が変わると、前と後の値の 2 行だけを描き直す)、`x.bind.active.not()` で反転した真偽値の束縛になる。単一の束縛の値に対する 1 行の変換には `x.bind.ratio.map(r => Math.round(r * 100))` や `flag.when("A", "B")`(第 2 引数の既定は `null`)を使える。属性、テキスト、条件のどこにでも書ける(`hidden={item.bind.active.not()}`)。複数の値を合わせる計算は `defineDerived` を使う。外から渡す値(`Feed`)の `get` は、変わったら新しいオブジェクト(配列)を返す約束にする(同じオブジェクトを書き換えて返すと、変わった欄が見つからず描かれない。可変の既存ストアは、知らせるときに浅い写しを返す)。`is` の引数は束縛の型で縛られる(`"pdf"` のような範囲外の値は型エラー)。
 - **条件で出し入れする**:`<ul present={state.bind.open}>…</ul>` と書くと、条件が true の間だけ要素を DOM ごと置く。スタンザにも書ける(`<Panel present={state.bind.open} />`)。DOM ごと出し入れする書き方はこれだけ。
   - 2 つのうち 1 つを置くなら、条件と反転した条件を並べる:`<ImageView present={item.bind.kind.is("image")} />` と `<DocView present={item.bind.kind.is("image").not()} />`。種類が 3 つ以上なら `.is(…)` を並べる。
   - 値は束縛か、`.is(…)` / `.not()` を付けた束縛。真偽値の定数も書ける(`false` なら置かない)。
@@ -330,7 +330,7 @@ ${layoutChannel.is("dense", true)} .item { padding: 2px; }     /* 自分の中�
 - **`@media`、`@supports`、`@container`、`@layer` は書ける**(中のセレクタにも `@scope` が掛かる)。**`@keyframes`、`@property`、`@font-face` は大域**で、`@scope` の中に書いても外に効き、同じ名前を書いた別のスタンザと黙って上書きし合う。スタンザでは名前に `defineName` の戻り値を使う(直書きは描画エラー)。文書で共有する大域の名前は静的な CSS に書く。
 
 ```tsx
-const Spinner = (): StanzaDefinition => {
+const Spinner = (): Blueprint => {
   const spin = defineName("spin");     // "spin-3" のように、ほかのスタンザと重ならない名前
   const angle = defineName("angle");
   return {
@@ -383,7 +383,7 @@ style: css`
 `,
 ```
 
-- `from` はストアか `LiveValue` を受け取る。`LiveValue` は現在値を返す `get` と、変更を知らせる `subscribe` を持つ。写す関数はチャネルのキーをすべて返す。同じ名前のチャネルを `channels` に 2 回書くと例外になる。
+- `from` はストアか `Feed` を受け取る。`Feed` は現在値を返す `get` と、変更を知らせる `subscribe` を持つ。写す関数はチャネルのキーをすべて返す。同じ名前のチャネルを `channels` に 2 回書くと例外になる。
 - ルートは起動時に現在値を写し、元の値が変わったら、そのチャネルだけを書き直す。ルートの `stop()` で購読を外し、チャネルが書いた属性と CSS 変数を取り除く。
 - `channels` は `createRoot` の設定に書く。スタンザの戻り値に書くと型検査と実行時の両方で拒否される。
 - `bool` と `oneOf` は属性に写り、`is()` で読む。ほかは CSS 変数に写り、`var()` で読む。属性名は `data-<チャネル名>-<キー>`、CSS 変数名は `--<チャネル名>-<キー>`。
@@ -536,9 +536,9 @@ style: [
 ### 依存:`props` と置き場所の属性
 
 ```tsx
-import { html, type Props, type StanzaDefinition } from "poetic";
+import { html, type Props, type Blueprint } from "poetic";
 
-export const Header = (props: Props<{ title: string; close: () => void }>): StanzaDefinition => {
+export const Header = (props: Props<{ title: string; close: () => void }>): Blueprint => {
   return {
     view: html(<header><h2>{props.bind.title}</h2><button onclick={props.close}>閉じる</button></header>),
   };
@@ -572,7 +572,7 @@ export const Header = (props: Props<{ title: string; close: () => void }>): Stan
 親が描き直したとき、子(一覧の行のスタンザと、束縛を受け取った子)は**入力が変わったときだけ**描き直す。束縛で受け取った各値を `Object.is` で比べる。
 
 - **モデルは、変えていないオブジェクトをそのまま返す。**変えた項目だけ `{ ...doc, title }` と作り直す。すべてを作り直すと(`docs.map(d => ({ ...d }))`)、すべての子が描き直される(型でもビルドでも止まらない)。
-- **状態はその場で書き換えない。**遷移は、変えた所を作り直した新しいオブジェクトを返す。`st.items.push(x)` や `st.n++` で書き換えて同じ参照を返すと、変わっていないとみなして描き直さない。ランタイムは、この誤りを検出しない(凍らせることもしない)。外から渡す値(`LiveValue`)の `get` も同じで、変わったら新しいオブジェクトを返す。
+- **状態はその場で書き換えない。**遷移は、変えた所を作り直した新しいオブジェクトを返す。`st.items.push(x)` や `st.n++` で書き換えて同じ参照を返すと、変わっていないとみなして描き直さない。ランタイムは、この誤りを検出しない(凍らせることもしない)。外から渡す値(`Feed`)の `get` も同じで、変わったら新しいオブジェクトを返す。
 - `row.bind.x` を渡した場合、項目を作り直しても欄の値が同じなら描き直さない。`row.value` を渡した場合は項目全体の参照を比べる。
 - 開発時は `window.__stanza.renders` にスタンザごとの描き直しの回数が出る。
 
@@ -581,10 +581,10 @@ export const Header = (props: Props<{ title: string; close: () => void }>): Stan
 置かれた側に `<Slot />` があれば、置く側は子要素(children)を渡せる。中身を知らない枠(開閉する枠、カード、ダイアログの枠)を、中身を変えて使い回すためのもの。
 
 ```tsx
-import { html, Slot, css, defineState, type Props, type StanzaDefinition } from "poetic";
+import { html, Slot, css, defineState, type Props, type Blueprint } from "poetic";
 
 // 枠:中身を知らない
-export const Collapsible = (props: Props<{ title: string }>): StanzaDefinition => {
+export const Collapsible = (props: Props<{ title: string }>): Blueprint => {
   const [state, actions] = defineState({ open: true }, { toggle: st => ({ open: !st.open }) });
   return {
     view: html(
@@ -740,10 +740,10 @@ export const editorStore = createStore({
 
 ```tsx
 // status-bar.tsx
-import { defineDerived, defineStore, html, type StanzaDefinition } from "poetic";
+import { defineDerived, defineStore, html, type Blueprint } from "poetic";
 import { editorStore } from "./editor.store.ts";
 
-export const StatusBar = (): StanzaDefinition => {
+export const StatusBar = (): Blueprint => {
   const editor = defineStore(editorStore);
   const view = defineDerived(editor, st => ({ label: st.activeId ?? "(なし)" }));
   return {

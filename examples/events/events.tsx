@@ -1,11 +1,11 @@
-import { type StanzaDefinition, html, css, defineState, defineDerived, defineEach, defineRef, defineHandler } from "poetic";
+import { type Blueprint, html, css, defineState, defineDerived, defineEach, defineRef, defineHandler } from "poetic";
 
 /**
  * イベントの扱いを固定する .on({ prevent, bubble })。
  * - prevent:操作やハンドラの前に preventDefault する(フォームの送信やリンクの遷移を止める)
  * - bubble:同じ種類のイベントを入れ子で宣言したとき、外側の宣言にも配る(既定は内側だけ)
  */
-export const Events = (): StanzaDefinition => {
+export const Events = (): Blueprint => {
   const [state, actions] = defineState(
     {
       memos: [] as { id: string; text: string }[],

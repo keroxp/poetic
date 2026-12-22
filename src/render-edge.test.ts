@@ -2,7 +2,7 @@
 // render.test.ts / attr.test.ts / channel.test.ts にあるものは重ねない。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Island, Slot, css, defOf, html, type StanzaDefinition, type PropsHandle, defineState, defineRef, defineEach } from "./define.ts";
+import { Island, Slot, css, defOf, html, type Blueprint, type PropsHandle, defineState, defineRef, defineEach } from "./define.ts";
 import { attrText } from "./attr.ts";
 import { bool, color, createChannel, dimension, fontFamily, image, keyword, num, oneOf, percent, px, text } from "./channel.ts";
 import { Fragment, jsx, jsxs } from "./jsx-runtime.ts";
@@ -13,9 +13,9 @@ import { renderChildren } from "./testing/render.ts";
 const doc = (...children: unknown[]) => jsx("div", { children });
 const markup = (r: ReturnType<typeof renderChildren>) => r.mounts.map(m => toHTML(m.nodes)).join("");
 /** スタンザを 1 つ置いたページを描く */
-const place = (S: unknown) => markup(renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) })));
+const place = (S: unknown) => markup(renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) })));
 /** view だけのスタンザ */
-const plain = (view: unknown, style?: string) => (): StanzaDefinition => ({ view: html(view as never), ...(style ? { style: style as never } : {}) });
+const plain = (view: unknown, style?: string) => (): Blueprint => ({ view: html(view as never), ...(style ? { style: style as never } : {}) });
 const el = (tag: string, attrs: [string, string][] = [], children: OutNode[] = []): OutNode => ({ kind: "element", tag, attrs, children });
 const txt = (text: string): OutNode => ({ kind: "text", text });
 
@@ -82,7 +82,7 @@ test("テキストの子:0 は書き、false / true / null / undefined は書か
 });
 
 test("テキストの束縛:値が 0 や false なら書き、null と undefined は空にする", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ zero: 0, no: false, empty: "", nothing: null as string | null, missing: undefined as string | undefined }, {});
     return { view: html(jsx("div", { children: [
       jsx("b", { children: state.bind.zero }), jsx("i", { children: state.bind.no }), jsx("u", { children: state.bind.empty }),
@@ -98,7 +98,7 @@ test("テキストの束縛:値が 0 や false なら書き、null と undefined
 });
 
 test("属性の束縛:真偽値は属性の有無、is() と not() は比べた結果で決まる。値が null なら属性を省く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ closed: true, open: false, kind: "doc", label: null as string | null }, {});
     return { view: html(jsx("div", { children: [
       jsx("a", { hidden: state.bind.closed, class: "a" }),
@@ -133,13 +133,13 @@ test("イベント属性:文字列・生の関数・null、別のスタンザの
   assert.throws(() => place(plain(jsx("button", { onclick: () => {} }))), /onclick には Actions のハンドル/);
   assert.throws(() => place(plain(jsx("button", { onclick: null }))), /onclick には Actions のハンドル/);
   let foreign: any;
-  defOf((): StanzaDefinition => { [, foreign] = defineState({}, { go: s => s }); return { view: html(jsx("p", {})) }; });
+  defOf((): Blueprint => { [, foreign] = defineState({}, { go: s => s }); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(plain(jsx("button", { onclick: foreign.go }))), /別のスタンザの操作です/);
 });
 
 test("操作の引数の束縛は、使える場所でだけ書ける(行の外の row、別のスタンザの状態は描画エラー)", () => {
   let leaked: any;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ items: [{ id: "a" }] }, { pick: (st, _: string) => st });
     const rows = defineEach(state, st => st.items, i => i.id);
     const list = rows.map(row => { leaked = row; return jsx("li", {}); });
@@ -148,8 +148,8 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
   assert.throws(() => place(S), /行の束縛.*その rows\.map\(…\) の中でだけ/);
 
   let foreign: any;
-  defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
-  const T = (): StanzaDefinition => {
+  defOf((): Blueprint => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
+  const T = (): Blueprint => {
     const [, actions] = defineState({}, { pick: (st, _: string) => st });
     return { view: html(jsx("button", { onclick: actions.pick.with(foreign.bind.x) })) };
   };
@@ -157,7 +157,7 @@ test("操作の引数の束縛は、使える場所でだけ書ける(行の外�
 });
 
 test("テキストの束縛が唯一の子でないと描画エラー", () => {
-  const S = (children: (b: unknown) => unknown) => (): StanzaDefinition => {
+  const S = (children: (b: unknown) => unknown) => (): Blueprint => {
     const [state] = defineState({ x: "a" }, {});
     return { view: html(jsx("p", { children: children(state.bind.x) } as never)) };
   };
@@ -170,7 +170,7 @@ test("テキストの束縛が唯一の子でないと描画エラー", () => {
 
 test("別のスタンザの束縛は、テキストにも属性にも使えない", () => {
   let foreign: any;
-  defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
+  defOf((): Blueprint => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(plain(jsx("p", { children: foreign.bind.x }))), /別のスタンザの状態です/);
   assert.throws(() => place(plain(jsx("p", { title: foreign.bind.x }))), /別のスタンザの状態です/);
 });
@@ -178,21 +178,21 @@ test("別のスタンザの束縛は、テキストにも属性にも使えな�
 test("ref:ハンドル以外、タグ違い、別のスタンザのものは描画エラー。ref は属性として書かれず、ハンドルの名前で引ける", () => {
   assert.throws(() => place(plain(jsx("button", { ref: "x" }))), /ref には Refs のハンドル/);
   assert.throws(() => place(plain(jsx("button", { ref: null }))), /ref には Refs のハンドル/);
-  const wrongTag = (): StanzaDefinition => {
+  const wrongTag = (): Blueprint => {
     return { view: html(jsx("button", { ref: defineRef("input") })) };
   };
   assert.throws(() => place(wrongTag), /<input> のはずですが <button> に付いています/);
   let foreign: any;
-  defOf((): StanzaDefinition => { foreign = defineRef("button"); return { view: html(jsx("p", {})) }; });
+  defOf((): Blueprint => { foreign = defineRef("button"); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(plain(jsx("button", { ref: foreign }))), /別のスタンザの ref です/);
-  assert.throws(() => defOf((): StanzaDefinition => { defineRef(1 as never); return { view: html(jsx("p", {})) }; }), /defineRef にはタグ名か Island/);
+  assert.throws(() => defOf((): Blueprint => { defineRef(1 as never); return { view: html(jsx("p", {})) }; }), /defineRef にはタグ名か Island/);
 });
 
 test("値に書けないもの(関数、オブジェクト、別の操作)を属性に書くと描画エラー", () => {
   assert.throws(() => place(plain(jsx("p", { title: {} }))), /属性 title に書けない値です/);
   assert.throws(() => place(plain(jsx("p", { title: [1] }))), /属性 title に書けない値です/);
   assert.throws(() => place(plain(jsx("p", { title: () => "x" }))), /属性 title に書けない値です/);
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [, actions] = defineState({}, { go: s => s });
     return { view: html(jsx("p", { title: actions.go })) };
   };
@@ -209,21 +209,21 @@ test("スタンザの view の根は要素 1 つ。テキストだけ、複数�
 });
 
 test("一覧:rows.map は要素のただ 1 つの子。ほかの子と並べると描画エラー", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: ["見出し", rows.map(row => jsx("li", { "data-id": row.bind.id }))] })) };
   };
   assert.throws(() => place(S), /rows\.map\(…\) は、要素のただ 1 つの子/);
   // ただ 1 つの子なら通る
-  const R = (): StanzaDefinition => {
+  const R = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [jsx("b", {}), jsx("ul", { children: rows.map(row => jsx("li", { "data-id": row.bind.id })) })] })) };
   };
   assert.doesNotThrow(() => place(R));
   // view の根に置くと、根は要素 1 つという検査で落ちる
-  const Root = (): StanzaDefinition => {
+  const Root = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(rows.map(row => jsx("li", { "data-id": row.bind.id })) as never) };
@@ -232,7 +232,7 @@ test("一覧:rows.map は要素のただ 1 つの子。ほかの子と並べる�
 });
 
 test("一覧:行の根が要素 1 つでない、行に Slot がある、キーが重複すると描画エラー", () => {
-  const list = (row: (r: any) => unknown, items: { id: string }[] = [{ id: "a" }]) => (): StanzaDefinition => {
+  const list = (row: (r: any) => unknown, items: { id: string }[] = [{ id: "a" }]) => (): Blueprint => {
     const [state] = defineState({ items }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => row(r) as never) })) };
@@ -246,7 +246,7 @@ test("一覧:行の根が要素 1 つでない、行に Slot がある、キー�
 });
 
 test("一覧:空の一覧は行のテンプレートだけ、項目があればその数だけ行が増える", () => {
-  const list = (items: { id: string; text: string }[]) => (): StanzaDefinition => {
+  const list = (items: { id: string; text: string }[]) => (): Blueprint => {
     const [state] = defineState({ items }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx("li", { children: r.bind.text })) })) };
@@ -260,7 +260,7 @@ test("一覧:空の一覧は行のテンプレートだけ、項目があれば�
 });
 
 test("一覧:行の中の一覧は row.each で宣言する。defineEach の一覧は行の中に描けない。別のスタンザの一覧は置けない", () => {
-  const nested = (): StanzaDefinition => {
+  const nested = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }], subs: [{ id: "x" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     const subs = defineEach(state, st => st.subs, i => i.id);
@@ -269,7 +269,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
   assert.throws(() => place(nested), /defineEach の一覧は、別の一覧の行の中に描けません/);
 
   // row.each は、その行の map の外では書けない。その行の外にも描けない
-  const outside = (): StanzaDefinition => {
+  const outside = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }] }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     let saved: any;
@@ -278,7 +278,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
     return { view: html(jsx("ul", { children: list })) };
   };
   assert.throws(() => place(outside), /row\.each\(…\) は、その行の map\(…\) の中でだけ書けます/);
-  const escaped = (): StanzaDefinition => {
+  const escaped = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }] }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     let inner: any;
@@ -287,7 +287,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
   };
   assert.throws(() => place(escaped), /row\.each\(…\) の一覧は、その行の中/);
   // 外側の行の row.each を、さらに内側の一覧の行の中に描くと、外側の行 1 つに置き場所がいくつもできるので例外
-  const deeper = (): StanzaDefinition => {
+  const deeper = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", subs: [{ id: "x" }], tags: [{ id: "t" }] }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(g => jsx("li", { children: jsx("ol", { children: g.each(g => g.subs, i => i.id).map(() => jsx("li", { children: jsx("p", { children: g.each(g => g.tags, t => t.id).map(() => jsx("b", {})) }) })) }) })) })) };
@@ -295,7 +295,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
   assert.throws(() => place(deeper), /さらに内側の一覧の行の外/);
 
   let foreign: any;
-  defOf((): StanzaDefinition => {
+  defOf((): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     foreign = rows.map(() => jsx("li", {}));
@@ -305,7 +305,7 @@ test("一覧:行の中の一覧は row.each で宣言する。defineEach の一�
 });
 
 test("一覧:別の一覧の row の束縛は使えない", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ a: [{ id: "a" }], b: [{ id: "b" }] }, {});
     const as = defineEach(state, st => st.a, i => i.id);
     const bs = defineEach(state, st => st.b, i => i.id);
@@ -318,10 +318,10 @@ test("一覧:別の一覧の row の束縛は使えない", () => {
 });
 
 test("一覧の行がスタンザのとき:条件と子要素は付けられず、行の中の要素にスタンザは置けない", () => {
-  const Item = (): StanzaDefinition => {
+  const Item = (): Blueprint => {
     return { view: html(jsx("li", {})) };
   };
-  const rowOf = (row: (r: any) => unknown) => (): StanzaDefinition => {
+  const rowOf = (row: (r: any) => unknown) => (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }], on: true }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => row({ r, state }) as never) })) };
@@ -333,7 +333,7 @@ test("一覧の行がスタンザのとき:条件と子要素は付けられず�
 });
 
 test("条件:Slot や Island を含む要素は条件で出し入れできない", () => {
-  const S = (child: (tools: any) => unknown) => (): StanzaDefinition => {
+  const S = (child: (tools: any) => unknown) => (): Blueprint => {
     const [state] = defineState({ open: false }, {});
     return { view: html(jsx("div", { children: jsx("section", { present: state.bind.open, children: child({ defineRef }) } as never) })) };
   };
@@ -342,7 +342,7 @@ test("条件:Slot や Island を含む要素は条件で出し入れできない
 });
 
 test("Slot:書けるのは class(文字列)だけ。置かれていなければ空の差し込み口になる", () => {
-  const Panel = (props: Record<string, unknown>) => (): StanzaDefinition => ({ view: html(jsx("div", { children: jsx(Slot, props) })) });
+  const Panel = (props: Record<string, unknown>) => (): Blueprint => ({ view: html(jsx("div", { children: jsx(Slot, props) })) });
   assert.throws(() => place(Panel({ id: "x" })), /Slot に書けるのは class\(文字列\)だけです\(id\)/);
   assert.throws(() => place(Panel({ class: 1 })), /Slot に書けるのは class\(文字列\)だけです\(class\)/);
   const bare = place(Panel({ class: "body" }));
@@ -351,10 +351,10 @@ test("Slot:書けるのは class(文字列)だけ。置かれていなければ�
 });
 
 test("Slot:置いた側の children は、置いた側のものとして差し込み口の中に描く", () => {
-  const Panel = (): StanzaDefinition => {
+  const Panel = (): Blueprint => {
     return { view: html(jsx("section", { children: jsx(Slot, { class: "body" }) })) };
   };
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     const [state] = defineState({ t: "本文" }, {});
     return { view: html(jsx("div", { children: jsx(Panel, { children: [jsx("p", { children: state.bind.t }), "末尾"] }) })) };
   };
@@ -377,7 +377,7 @@ test("Slot:子要素を渡せるのは Slot が 1 つのスタンザだけ。差
 
 test("Slot の中身を持つスタンザの CSS は、差し込み口の中にもスコープし、根を主語にした規則に :not([data-slot]) を付ける", () => {
   const Panel = plain(jsx("section", { children: jsx(Slot, {}) }));
-  const Parent = (): StanzaDefinition => {
+  const Parent = (): Blueprint => {
     return {
       view: html(jsx("div", { children: jsx(Panel, { children: jsx("p", {}) }) })),
       style: css`
@@ -388,7 +388,7 @@ test("Slot の中身を持つスタンザの CSS は、差し込み口の中に�
       `,
     };
   };
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(doc(jsx(Parent, {}))) };
   };
   const r = renderChildren(App);
@@ -403,13 +403,13 @@ test("Slot の中身を持つスタンザの CSS は、差し込み口の中に�
 
 test("Slot の中身を持たないスタンザの CSS には、差し込み口のスコープも :not も付けない", () => {
   const S = plain(jsx("div", {}), ":scope { gap: 1px; }");
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) }));
   assert.doesNotMatch(r.css, /data-slot-owner/);
   assert.doesNotMatch(r.css, /:not\(\[data-slot\]\)/);
 });
 
 test("Island:ref が要る。束縛、イベント、object、style は書けない。根や一覧の行の根にはできない", () => {
-  const isl = (props: (tools: any) => Record<string, unknown>, extra?: (tools: any) => unknown) => (): StanzaDefinition => {
+  const isl = (props: (tools: any) => Record<string, unknown>, extra?: (tools: any) => unknown) => (): Blueprint => {
     const tools: any = { defineState, defineRef };
     const [state, actions] = tools.defineState({ v: "a" }, { go: (s: any) => s });
     return { view: html(jsx("div", { children: jsx(Island, props({ ...tools, state, actions })) as never })) };
@@ -428,14 +428,14 @@ test("Island:ref が要る。束縛、イベント、object、style は書けな
     assert.throws(() => place(isl(({ defineRef, actions }) => ({ ref: defineRef(Island), [name]: actions.go }))), new RegExp(`Island には束縛もイベントも書けません\\(${name}\\)`), `ActionRef ${name}`);
   }
   let foreign: any;
-  defOf((): StanzaDefinition => { foreign = defineRef(Island); return { view: html(jsx("p", {})) }; });
+  defOf((): Blueprint => { foreign = defineRef(Island); return { view: html(jsx("p", {})) }; });
   assert.throws(() => place(isl(() => ({ ref: foreign }))), /別のスタンザの ref です/);
 
-  const root = (): StanzaDefinition => {
+  const root = (): Blueprint => {
     return { view: html(jsx(Island, { ref: defineRef(Island) } as never)) };
   };
   assert.throws(() => place(root), /Island はスタンザや一覧の行の根にはできません/);
-  const inRow = (): StanzaDefinition => {
+  const inRow = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     const ref = defineRef(Island);
@@ -445,7 +445,7 @@ test("Island:ref が要る。束縛、イベント、object、style は書けな
 });
 
 test("Island:class や contenteditable などの束縛でない属性は書き、中身は書かない。URL 属性は検査する", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx(Island, { ref: defineRef(Island), class: "body", contenteditable: "true", hidden: false, "aria-label": "本文", "data-url": "x", src: "javascript:x" } as never) })) };
   };
   const out = place(S);
@@ -455,7 +455,7 @@ test("Island:class や contenteditable などの束縛でない属性は書き�
 
 test("置き場所の属性(props):受け取らないスタンザに渡す、受け取るのに渡さない、渡せない値は描画エラー", () => {
   const NoProps = plain(jsx("p", {}));
-  const WithProps = (props: PropsHandle<{ a: string }>): StanzaDefinition => {
+  const WithProps = (props: PropsHandle<{ a: string }>): Blueprint => {
     return { view: html(jsx("p", { children: props.bind.a })) };
   };
   const via = (Child: unknown, props: Record<string, unknown>) => plain(jsx("div", { children: jsx(Child, props) }));
@@ -469,12 +469,12 @@ test("置き場所の属性(props):受け取らないスタンザに渡す、受
 });
 
 test("props に別のスタンザの操作・状態を渡すと描画エラー。props の束縛は親の値で描く", () => {
-  const Child = (props: PropsHandle<{ f: () => void; v: string }>): StanzaDefinition => {
+  const Child = (props: PropsHandle<{ f: () => void; v: string }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.f, children: props.bind.v })) };
   };
   let foreign: any, foreignActions: any;
-  defOf((): StanzaDefinition => { [foreign, foreignActions] = defineState({ x: "a" }, { go: s => s }); return { view: html(jsx("p", {})) }; });
-  const via = (props: (own: any) => Record<string, unknown>) => (): StanzaDefinition => {
+  defOf((): Blueprint => { [foreign, foreignActions] = defineState({ x: "a" }, { go: s => s }); return { view: html(jsx("p", {})) }; });
+  const via = (props: (own: any) => Record<string, unknown>) => (): Blueprint => {
     const [state, actions] = defineState({ label: "親の値" }, { go: s => s });
     return { view: html(jsx("div", { children: jsx(Child, props({ state, actions }) as never) })) };
   };
@@ -484,12 +484,12 @@ test("props に別のスタンザの操作・状態を渡すと描画エラー�
 });
 
 test("props の引数付きの操作は、使える場所の束縛だけを渡せる", () => {
-  const Child = (props: PropsHandle<{ pick: () => void }>): StanzaDefinition => {
+  const Child = (props: PropsHandle<{ pick: () => void }>): Blueprint => {
     return { view: html(jsx("button", { onclick: props.pick })) };
   };
   let foreign: any;
-  defOf((): StanzaDefinition => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
-  const S = (): StanzaDefinition => {
+  defOf((): Blueprint => { [foreign] = defineState({ x: "a" }, {}); return { view: html(jsx("p", {})) }; });
+  const S = (): Blueprint => {
     const [, actions] = defineState({}, { pick: (st, _: string) => st });
     return { view: html(jsx("div", { children: jsx(Child, { pick: actions.pick.with(foreign.bind.x) } as never) })) };
   };
@@ -506,21 +506,21 @@ test("スタンザの view にある <style> / <script> の検査は、入れ子
 
 test("スタンザの CSS は @scope で包む。下限は子のスタンザの根の子と差し込み口の子", () => {
   const S = plain(jsx("p", {}), ":scope { margin: 0; }\np { color: red; }");
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) }));
   const id = defOf(S).id;
   assert.equal(r.styles.find(s => s.id === id)!.css,
     `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *) {\n:scope { margin: 0; }\np { color: red; }\n}`);
 });
 
 test("css.island は同じ @scope の中で島の要素の下に入れ子にし、style の配列は種類ごとに順につなぐ", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const body = defineRef(Island);
     return {
       view: html(jsx("div", { children: jsx(Island, { ref: body }) })),
       style: [css`:scope { a: 1; }`, css.island`.cm-scroller { b: 1; }`, css`p { c: 1; }`, css.island`&.x .cm-cursor { d: 1; }`],
     };
   };
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(S, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) }));
   const id = defOf(S).id;
   const scope = `@scope ([data-stanza="${id}"]) to (:scope [data-stanza] > *, :scope [data-slot] > *)`;
   const entry = r.styles.find(s => s.id === id)!;
@@ -530,27 +530,27 @@ test("css.island は同じ @scope の中で島の要素の下に入れ子にし�
 });
 
 test("css.island だけのスタンザも styles に出す(css は空)。:scope と、defineName でない大域の名前はエラー", () => {
-  const Only = (): StanzaDefinition => {
+  const Only = (): Blueprint => {
     return { view: html(jsx("div", {})), style: css.island`.x { a: 1; }` };
   };
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Only, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(Only, {}))) }));
   const entry = r.styles.find(s => s.id === defOf(Only).id)!;
   assert.equal(entry.css, "");
   assert.match(entry.island, /\[data-island\] \{\n\.x \{ a: 1; \}/);
-  const Scope = (): StanzaDefinition => {
+  const Scope = (): Blueprint => {
     return { view: html(jsx("div", {})), style: [css.island`:scope .x { a: 1; }`] };
   };
-  assert.throws(() => renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Scope, {}))) })), /css\.island の中に :scope は書けません/);
-  const Frames = (): StanzaDefinition => {
+  assert.throws(() => renderChildren((): Blueprint => ({ view: html(doc(jsx(Scope, {}))) })), /css\.island の中に :scope は書けません/);
+  const Frames = (): Blueprint => {
     return { view: html(jsx("div", {})), style: css.island`@keyframes spin { to { a: 1; } }` };
   };
-  assert.throws(() => renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(Frames, {}))) })), /@keyframes の名前「spin」は大域です/);
+  assert.throws(() => renderChildren((): Blueprint => ({ view: html(doc(jsx(Frames, {}))) })), /@keyframes の名前「spin」は大域です/);
 });
 
 test("style に css`…` / css.island`…` 以外を渡すと、定義でエラー(配列の中も見る)", () => {
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: 1 as never })), /css\.island/);
-  assert.throws(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: [css`a{}`, { text: "x" }] as never })), /css\.island/);
-  assert.doesNotThrow(() => defOf((): StanzaDefinition => ({ view: html(jsx("i", {})), style: [] })));
+  assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("i", {})), style: 1 as never })), /css\.island/);
+  assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("i", {})), style: [css`a{}`, { text: "x" }] as never })), /css\.island/);
+  assert.doesNotThrow(() => defOf((): Blueprint => ({ view: html(jsx("i", {})), style: [] })));
 });
 
 test("CSS が空(空白だけを含む)のスタンザは、styles に出さない。styles は描いた順で、css はそれを改行でつなぐ", () => {
@@ -558,13 +558,13 @@ test("CSS が空(空白だけを含む)のスタンザは、styles に出さな�
   const B = plain(jsx("b", {}), "  \n\t ");
   const C = plain(jsx("u", {}));
   const D = plain(jsx("s", {}), ":scope { d: 1; }");
-  const App = (): StanzaDefinition => {
+  const App = (): Blueprint => {
     return { view: html(doc(jsx(A, {}), jsx(B, {}), jsx(C, {}), jsx(D, {}))), style: css`:scope { f: 1; }` };
   };
   const r = renderChildren(App);
   assert.deepEqual(r.styles.map(s => s.id), [defOf(App).id, defOf(A).id, defOf(D).id]);
   assert.equal(r.css, r.styles.map(s => s.css).join("\n"));
-  assert.equal(renderChildren((): StanzaDefinition => ({ view: html(doc()) })).css, "");
+  assert.equal(renderChildren((): Blueprint => ({ view: html(doc()) })).css, "");
 });
 
 test("スタンザの CSS:html / body / :root を主語にできない(クラスなどが続いても、カンマの 2 つ目、@media の中でも)", () => {
@@ -849,7 +849,7 @@ test("チャネルの var():既定値を format してフォールバックに�
   assert.throws(() => ch.var("nope" as never), /キー nope はありません/);
 });
 
-test("ch.from は、チャネルと LiveValue と写しをそのまま持つ書き込みを返す", () => {
+test("ch.from は、チャネルと Feed と写しをそのまま持つ書き込みを返す", () => {
   const ch = createChannel("t", { mode: oneOf(["a"], { default: "a" }) });
   const source = { get: () => ({ m: "a" as const }), subscribe() {} };
   const map = (st: { m: "a" }) => ({ mode: st.m });
@@ -931,7 +931,7 @@ test("jsx:スタンザに ref は付けられない。active はふつうの pro
 
 test("jsx:present の束縛は、要素なら when、スタンザなら place の when になる。Island には付けられない", () => {
   let binding: any;
-  defOf((): StanzaDefinition => { [binding] = defineState({ open: true }, {}); return { view: html(jsx("p", {})) }; });
+  defOf((): Blueprint => { [binding] = defineState({ open: true }, {}); return { view: html(jsx("p", {})) }; });
   const open = binding.bind.open;
   const el = jsx("ul", { present: open }) as any;
   assert.equal(el.kind, "when");
@@ -977,10 +977,10 @@ test("style 属性の検査は大文字小文字を区別しない(HTML の属�
 // ---------------------------------------------------------------- 一覧の行スタンザ、条件、data-on / data-bind の名前
 
 const rowStanzaList = () => {
-  const Row = (props: PropsHandle<{ t: string }>): StanzaDefinition => {
+  const Row = (props: PropsHandle<{ t: string }>): Blueprint => {
     return { view: html(jsx("li", { children: props.bind.t })) };
   };
-  const List = (): StanzaDefinition => {
+  const List = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", t: "x" }, { id: "b", t: "y" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx(Row, { t: r.bind.t })) })) };
@@ -990,7 +990,7 @@ const rowStanzaList = () => {
 
 test("一覧:行がスタンザなら、行のテンプレートは templates に入り、初期の項目ごとに行の根がキー付きで並ぶ", () => {
   const { Row, List } = rowStanzaList();
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(List, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(List, {}))) }));
   const rowId = defOf(Row).id;
   assert.deepEqual([...r.templates.keys()], [rowId]);
   assert.match(toHTML([r.templates.get(rowId)!]), /^<li [^>]*data-stanza="[^"]+"[^>]*><\/li>$/);
@@ -1002,19 +1002,19 @@ test("一覧:行がスタンザなら、行のテンプレートは templates �
 
 test("一覧:同じ行スタンザを複数の一覧で使っても、テンプレートは 1 つ", () => {
   const { Row } = rowStanzaList();
-  const mk = () => (): StanzaDefinition => {
+  const mk = () => (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", t: "x" }] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx(Row, { t: r.bind.t })) })) };
   };
   const A = mk();
   const B = mk();
-  const r = renderChildren((): StanzaDefinition => ({ view: html(doc(jsx(A, {}), jsx(B, {}))) }));
+  const r = renderChildren((): Blueprint => ({ view: html(doc(jsx(A, {}), jsx(B, {}))) }));
   assert.equal(r.templates.size, 1);
 });
 
 test("一覧:項目が空なら行は出ず、テンプレートだけが残る", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [] as { id: string }[] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("ul", { children: rows.map(r => jsx("li", { "data-id": r.bind.id })) })) };
@@ -1025,7 +1025,7 @@ test("一覧:項目が空なら行は出ず、テンプレートだけが残る"
 });
 
 test("renderStanza(mount のテンプレート):条件の中身と一覧の初期の行は書かず、テンプレートだけ書く。初期値を描く場合では初期の中身も書く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a", t: "x" }], ok: true }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
     return { view: html(jsx("div", { children: [
@@ -1044,7 +1044,7 @@ test("renderStanza(mount のテンプレート):条件の中身と一覧の初�
 
 test("renderStanza(mount のテンプレート):present を付けて置いたスタンザは、初期値が true でもテンプレートだけ書く", () => {
   const Child = plain(jsx("em", { children: "c" }));
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ ok: true }, {});
     return { view: html(jsx("div", { children: jsx(Child, { present: state.bind.ok }) })) };
   };
@@ -1064,7 +1064,7 @@ test("差し込み口の中身に、同じスタンザを children なしで置�
 });
 
 test("イベント名と束縛の属性名:イベントは小文字にして data-on に、束縛の属性名は URL エンコードして data-bind に書く", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ok: true, v: "a" }, { go: (s: any) => s });
     return { view: html(jsx("button", { ondblclick: actions.go, onpointerdown: actions.go, "data-a&c:d": state.bind.v })) };
   };
@@ -1074,7 +1074,7 @@ test("イベント名と束縛の属性名:イベントは小文字にして dat
 });
 
 test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き間違いは例外。camelCase(React の名前、大文字小文字の混在)と文字列の値は例外", () => {
-  const withEvent = (name: string) => (): StanzaDefinition => {
+  const withEvent = (name: string) => (): Blueprint => {
     const [, actions] = defineState({}, { go: (s: any) => s });
     return { view: html(jsx("button", { [name]: actions.go })) };
   };
@@ -1090,7 +1090,7 @@ test("イベント名は dom-names.ts の EVENTS にあるものだけ。書き�
   }
   assert.throws(() => place(withEvent("onClik")), /onClik というイベントはありません/);
   // 文字列を実行する onclick="…" の本体:値が文字列(や関数)なら例外
-  const withValue = (value: unknown) => (): StanzaDefinition => ({ view: html(jsx("button", { onclick: value })) });
+  const withValue = (value: unknown) => (): Blueprint => ({ view: html(jsx("button", { onclick: value })) });
   assert.throws(() => place(withValue("alert(1)")), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/);
   assert.throws(() => place(withValue(() => {})), /onclick には Actions のハンドルか defineHandler の戻り値を渡します/);
 });
@@ -1101,7 +1101,7 @@ test("SVG、MathML、カスタム要素でも、文字列のイベント属性�
     assert.throws(() => place(plain(jsx(tag, { onerror: "alert(1)" }))), /onerror には Actions のハンドルか defineHandler の戻り値を渡します/, tag);
     assert.throws(() => place(plain(jsx(tag, { onfoo: "x" }))), /onfoo というイベントはありません/, tag);
     assert.throws(() => place(plain(jsx(tag, { ONCLICK: "alert(1)" }))), /ONCLICK は書けません。DOM の名前のまま onclick と書きます/, tag);
-    const S = (): StanzaDefinition => {
+    const S = (): Blueprint => {
       const [, actions] = defineState({}, { go: (s: any) => s });
       return { view: html(jsx(tag, { onclick: actions.go })) };
     };
@@ -1126,7 +1126,7 @@ test("attrText:オブジェクトや関数は String() で文字列になる(現
 });
 
 test("束縛した URL 属性の初期値:許可されない URL は属性を書かず、data-bind だけ残す。許可される URL は書く", () => {
-  const link = (url: string) => (): StanzaDefinition => {
+  const link = (url: string) => (): Blueprint => {
     const [state] = defineState({ url }, {});
     return { view: html(jsx("a", { href: state.bind.url })) };
   };
@@ -1146,7 +1146,7 @@ test("Poetic が目印に使う属性(data-on、data-bind、data-stanza、data-k
   for (const name of ["data-on", "data-bind", "data-stanza", "data-key", "data-ref", "data-slot", "data-island", "data-when", "data-each", "DATA-ON"]) {
     assert.throws(() => place(plain(jsx("p", { [name]: "x" }))), /Poetic が内部で使うので書けません/, name);
   }
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ on: true }, {});
     return { view: html(jsx("p", { "data-on": state.bind.on })) };
   };

@@ -3,7 +3,7 @@
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, type ElementHandle, type InputHandle, type SelectHandle, type DialogHandle, type TextFieldHandle, defineState, defineRef } from "../index.ts";
+import { html, type Blueprint, type ElementHandle, type InputHandle, type SelectHandle, type DialogHandle, type TextFieldHandle, defineState, defineRef } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ const totalViolations = (): number => Object.values(devStats().violations).reduc
 /** <input type=…> を 1 つ持ち、connect で取っ手を取り出すスタンザ。value 属性は attrs で渡す */
 function field(type: string | undefined, attrs: Record<string, unknown> = {}) {
   const probe: { handle?: InputHandle } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("input");
     return {
       view: html(jsx("div", { children: jsx("input", { ref: f, ...(type === undefined ? {} : { type }), ...attrs }) })),
@@ -28,7 +28,7 @@ function field(type: string | undefined, attrs: Record<string, unknown> = {}) {
 test("取っ手の addEventListener はリスナーを付け、signal を中断すると外れる", () => {
   const abort = new AbortController();
   let count = 0;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b, children: "b" })),
@@ -46,7 +46,7 @@ test("取っ手の addEventListener はリスナーを付け、signal を中断�
 
 test("connect の signal で付けたリスナーは、stop の後は動かない", () => {
   let count = 0;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -63,7 +63,7 @@ test("connect の signal で付けたリスナーは、stop の後は動かな�
 });
 
 test("取っ手の addEventListener は、signal がないと例外にする(options 自体がない場合も)", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -71,7 +71,7 @@ test("取っ手の addEventListener は、signal がないと例外にする(opt
     };
   };
   assert.throws(() => mount(S, host()), /addEventListener には connect の signal を渡します/);
-  const T = (): StanzaDefinition => {
+  const T = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -83,7 +83,7 @@ test("取っ手の addEventListener は、signal がないと例外にする(opt
 
 test("取っ手は見た目を書く口(textContent、setAttribute、classList、querySelector、parentElement)を持たない", () => {
   let handle: Record<string, unknown> | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -101,7 +101,7 @@ test("取っ手は見た目を書く口(textContent、setAttribute、classList�
 
 test("同じ ref を何度 use しても、同じ取っ手が返る", () => {
   const seen: unknown[] = [];
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b })),
@@ -114,7 +114,7 @@ test("同じ ref を何度 use しても、同じ取っ手が返る", () => {
 
 test("取っ手の focus と blur は、要素のフォーカスを動かす", () => {
   let handle: ElementHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const b = defineRef("button");
     return {
       view: html(jsx("button", { ref: b, children: "b" })),
@@ -133,7 +133,7 @@ test("取っ手の contains は、要素・取っ手・イベントの target �
   let inner: ElementHandle | undefined;
   let rawInner: HTMLElement | undefined;
   let nullResult = true;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const a = defineRef("div");
     const b = defineRef("span");
     return {
@@ -159,7 +159,7 @@ test("取っ手の contains は、要素・取っ手・イベントの target �
 
 test("input の取っ手は value を読み書きでき、書いた値は要素に出る", () => {
   let handle: InputHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("input");
     return {
       view: html(jsx("input", { ref: f, type: "text" })),
@@ -176,7 +176,7 @@ test("input の取っ手は value を読み書きでき、書いた値は要素�
 
 test("input の取っ手は checked を読み書きできる", () => {
   let handle: InputHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("input");
     return {
       view: html(jsx("input", { ref: f, type: "checkbox" })),
@@ -194,7 +194,7 @@ test("input の取っ手は checked を読み書きできる", () => {
 
 test("input の取っ手は select() と setSelectionRange() を持ち、selectionStart / End は読むだけ", () => {
   let handle: InputHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("input");
     return {
       view: html(jsx("input", { ref: f, type: "text" })),
@@ -214,7 +214,7 @@ test("input の取っ手は select() と setSelectionRange() を持ち、selecti
 
 test("textarea の取っ手は value を読み書きでき、checked は持たない", () => {
   let handle: TextFieldHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("textarea");
     return {
       view: html(jsx("textarea", { ref: f, children: "はじめ" })),
@@ -232,7 +232,7 @@ test("textarea の取っ手は value を読み書きでき、checked は持た�
 
 test("div の取っ手は value を持たない", () => {
   let handle: Record<string, unknown> | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("div");
     return {
       view: html(jsx("div", { ref: f })),
@@ -245,7 +245,7 @@ test("div の取っ手は value を持たない", () => {
 
 test("select の取っ手は value を読み書きできる", () => {
   let handle: SelectHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("select");
     return {
       view: html(jsx("div", { children: jsx("select", { ref: f, children: [jsx("option", { value: "a", children: "A" }), jsx("option", { value: "b", children: "B" })] }) })),
@@ -262,7 +262,7 @@ test("select の取っ手は value を読み書きできる", () => {
 
 test("dialog の取っ手は showModal / close ができ、open は読むだけ", () => {
   let handle: DialogHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("dialog");
     return {
       view: html(jsx("dialog", { ref: f, children: "d" })),
@@ -282,7 +282,7 @@ test("dialog の取っ手は showModal / close ができ、open は読むだけ"
 
 test("dialog の close(returnValue) は returnValue を要素に残す", () => {
   let handle: DialogHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("dialog");
     return {
       view: html(jsx("dialog", { ref: f })),
@@ -297,7 +297,7 @@ test("dialog の close(returnValue) は returnValue を要素に残す", () => {
 
 test("取っ手の getBoundingClientRect は、要素の矩形を返す(レイアウトがないので値は検証しない)", () => {
   let handle: ElementHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("div");
     return {
       view: html(jsx("div", { ref: f })),
@@ -313,7 +313,7 @@ test("取っ手の getBoundingClientRect は、要素の矩形を返す(レイ�
 test("取っ手の scrollIntoView と pointer capture 系は、要素の同じ名前の操作に引数と戻り値をそのまま渡す", () => {
   const calls: Array<[string, unknown[]]> = [];
   let handle: ElementHandle | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("div");
     return {
       view: html(jsx("div", { ref: f })),
@@ -345,7 +345,7 @@ test("見張り:checkbox の value を connect で取っ手に書くと例外に
   // 見張りを先に動かしておく(下の mount は例外で終わる)
   track(mount(field("text").S, host()));
   assertDev();
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const f = defineRef("input");
     return {
       view: html(jsx("input", { ref: f, type: "checkbox" })),
@@ -391,7 +391,7 @@ test("type を大文字で書いた checkbox でも、value は取っ手で書�
 test("type を状態から束縛した欄は、書くたびにいまの type で判定する(text のときは書け、checkbox に変わった後は例外になる)", async () => {
   captureErrors();
   const probe: { handle?: InputHandle; toggle?: () => void } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ t: "text" }, { toggle: st => ({ t: st.t === "text" ? "checkbox" : "text" }) });
     const f = defineRef("input");
     return {
@@ -444,7 +444,7 @@ for (const type of [undefined, "text", "search", "email", "number", "password"])
 test("textarea と select の value は、従来どおり取っ手で書ける(見張りは鳴らない)", async () => {
   captureErrors();
   const probe: { area?: TextFieldHandle; choice?: SelectHandle } = {};
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const area = defineRef("textarea");
     const choice = defineRef("select");
     return {

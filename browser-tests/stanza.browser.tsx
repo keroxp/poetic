@@ -2,7 +2,7 @@
 // Vitest のブラウザモードで走らせる(vitest.config.ts)。開発時(DEV)で走るので、@property の確認も動く。
 
 import { beforeAll, expect, test, vi } from "vitest";
-import { createRoot, type RootHandle, type StanzaDefinition, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
+import { createRoot, type RootHandle, type Blueprint, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
 
 let root: RootHandle;
 let stage: HTMLElement;
@@ -37,7 +37,7 @@ test("moveBefore の有無(ないブラウザは insertBefore で動かす)", ({
 
 test("CSS 変数の束縛:書く・変える・外す。inherits: false で子に受け継がれない", () => {
   const api: { set?: (v: number | null) => void } = {};
-  const Dot = (): StanzaDefinition => {
+  const Dot = (): Blueprint => {
     const [state, actions] = defineState({ v: 0.5 as number | null }, { set: (_s, v: number | null) => ({ v }) });
     const v = defineName("v");
     return {
@@ -65,11 +65,11 @@ test("CSS 変数の束縛:書く・変える・外す。inherits: false で子�
 
 test("@property:正しい登録は残り、捨てられた登録だけを開発時の確認が知らせる", () => {
   const before = violations();
-  const Good = (): StanzaDefinition => {
+  const Good = (): Blueprint => {
     const g = defineName("g");
     return { view: html(<div style={{ [`--${g}`]: 1 }} />), style: css`@property --${g} { syntax: "<number>"; inherits: false; initial-value: 0; }` };
   };
-  const Bad = (): StanzaDefinition => {
+  const Bad = (): Blueprint => {
     const b = defineName("b");
     // フォントに依存する単位は initial-value に書けない。ブラウザが規則を捨てる
     return { view: html(<div style={{ [`--${b}`]: 1 }} />), style: css`@property --${b} { syntax: "<length>"; inherits: false; initial-value: 1em; }` };
@@ -91,8 +91,8 @@ test("@property:正しい登録は残り、捨てられた登録だけを開発�
 });
 
 test("@scope:自分の要素とフォームの部品に効き、子のスタンザの中身には効かない(根は親が置ける)", () => {
-  const Child = (): StanzaDefinition => ({ view: html(<div class="child-root"><p class="child">子</p></div>) });
-  const Parent = (): StanzaDefinition => ({
+  const Child = (): Blueprint => ({ view: html(<div class="child-root"><p class="child">子</p></div>) });
+  const Parent = (): Blueprint => ({
     view: html(<div><p class="own">親</p><textarea /><input /><Child /></div>),
     style: css`
       p, textarea, input, div { border-top: 4px solid; }
@@ -109,7 +109,7 @@ test("@scope:自分の要素とフォームの部品に効き、子のスタン�
 });
 
 test("@layer:導入先の CSS(レイヤーの外)は、詳細度に関係なくスタンザの CSS に勝つ", () => {
-  const Styled = (): StanzaDefinition => ({
+  const Styled = (): Blueprint => ({
     view: html(<div><span class="page-wins x">文字</span></div>),
     style: css`.x.page-wins.page-wins.page-wins { color: rgb(9, 9, 9); }`,
   });
@@ -119,7 +119,7 @@ test("@layer:導入先の CSS(レイヤーの外)は、詳細度に関係なく�
 });
 
 test("css.island:型セレクタで始まる入れ子の規則が島の中に効く(CSS の入れ子)", () => {
-  const Host = (): StanzaDefinition => {
+  const Host = (): Blueprint => {
     const body = defineRef(Island);
     return {
       view: html(<div><Island ref={body} class="body" /></div>),
@@ -138,7 +138,7 @@ test("css.island:型セレクタで始まる入れ子の規則が島の中に効
 test("一覧の行:行ごとの CSS 変数が並べ替えでも行に付いて回り、フォーカスが残る", () => {
   type Item = { id: string; x: number };
   const api: { set?: (items: Item[]) => void } = {};
-  const Rows = (): StanzaDefinition => {
+  const Rows = (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[] }, { set: (_s, items: Item[]) => ({ items }) });
     const rows = defineEach(state, s => s.items, item => item.id);
     const x = defineName("x");
@@ -166,7 +166,7 @@ test("一覧の行:行ごとの CSS 変数が並べ替えでも行に付いて�
 });
 
 test("イベントの委譲:泡立たない toggle と scroll が届く", async () => {
-  const Ev = (): StanzaDefinition => {
+  const Ev = (): Blueprint => {
     const [state, actions] = defineState({ toggled: 0, scrolled: 0 }, {
       toggle: s => ({ ...s, toggled: s.toggled + 1 }),
       scroll: s => ({ ...s, scrolled: s.scrolled + 1 }),
@@ -193,7 +193,7 @@ test("イベントの委譲:泡立たない toggle と scroll が届く", async 
 
 test("島の setHTML は、実ブラウザでも危険なものだけを消し、class と img は残す", () => {
   let island: { setHTML(html: string): void; setTrustedHTML(html: never, options?: { sanitize?: boolean }): void; innerHTML: string } | undefined;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const body = defineRef(Island);
     return { view: html(<div><Island ref={body} /></div>), connect: ({ use }) => { island = use(body); } };
   };

@@ -1,7 +1,7 @@
-import { type StanzaDefinition, html, css, defineName } from "poetic";
+import { type Blueprint, html, css, defineName } from "poetic";
 import { Spinner, Pulse } from "./animations.tsx";
 
-export const App = (): StanzaDefinition => {
+export const App = (): Blueprint => {
   const appear = defineName("page-appear");
   return {
     view: html(

@@ -4,7 +4,7 @@
 
 import { click, flush, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type Props, type StanzaDefinition, defineState, defineEach, defineInitial, defineRef } from "../index.ts";
+import { html, type Props, type Blueprint, defineState, defineEach, defineInitial, defineRef } from "../index.ts";
 import { collectErrors, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import type { RowsLive } from "../define.ts";
@@ -23,7 +23,7 @@ function sections(initial: Group[]) {
     inner: undefined as RowsLive<readonly [string, string]> | undefined,
     picked: [] as string[],
   };
-  const Sections = (): StanzaDefinition => {
+  const Sections = (): Blueprint => {
     const [state, actions] = defineState({ groups: initial, current: "" }, {
       set: (st, groups: Group[]) => ({ ...st, groups }),
       select: (st, current: string) => ({ ...st, current }),
@@ -186,7 +186,7 @@ test("3 段の入れ子:いちばん内側の行が、2 つ外の行まで束縛
   interface Mid { id: string; name: string; leaves: Leaf3[] }
   interface Top { id: string; name: string; mids: Mid[] }
   const control = { set(_t: Top[]) {}, path: undefined as RowsLive<readonly [string, string, string]> | undefined };
-  const Tree = (): StanzaDefinition => {
+  const Tree = (): Blueprint => {
     const [state, actions] = defineState({ tops: [] as Top[] }, { set: (_st, tops: Top[]) => ({ tops }) });
     const tops = defineEach(state, st => st.tops, t => t.id);
     let leaves!: { map: Function } & object;
@@ -230,7 +230,7 @@ test("3 段の入れ子:いちばん内側の行が、2 つ外の行まで束縛
 
 test("内側の行の present と、内側の一覧の defineInitial", () => {
   const control = { set(_g: Group[]) {}, init: undefined as { get(key: readonly [string, string]): boolean | undefined } | undefined };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ groups: [group("a", [leaf("x", "X", true), leaf("y")])] }, { set: (_st, groups: Group[]) => ({ groups }) });
     const groups = defineEach(state, st => st.groups, g => g.id);
     let done!: ReturnType<typeof defineInitial>;
@@ -271,7 +271,7 @@ test("内側の行の present と、内側の一覧の defineInitial", () => {
 
 test("外側の行の中の present の中にある内側の一覧は、開いたときに描かれ、閉じると消える", () => {
   const control = { set(_g: Group[]) {} };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ groups: [{ ...group("a", [leaf("x")]), open: false }] as Group[] }, { set: (_st, groups: Group[]) => ({ groups }) });
     const groups = defineEach(state, st => st.groups, g => g.id);
     return {
@@ -314,7 +314,7 @@ test("内側の行の項目で開く present の中にある、さらに内側�
   interface M { id: string; open: boolean; leaves: L[] }
   interface T { id: string; mids: M[] }
   const control = { set(_t: T[]) {} };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ tops: [{ id: "t", mids: [{ id: "m", open: false, leaves: [{ id: "a", name: "A" }] }] }] as T[] }, { set: (_s, tops: T[]) => ({ tops }) });
     const tops = defineEach(state, s => s.tops, t => t.id);
     return {
@@ -345,7 +345,7 @@ test("内側のキーの重複は、直すまで描き直しのたびに知ら�
 
 test("行ごとの初期値の get は、一覧が present で外れていても項目から計算する(外側も内側も)", () => {
   const control = { toggle() {}, outer: undefined as any, inner: undefined as any };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ show: true, groups: [group("a", [leaf("x", "X")])] }, { toggle: s => ({ ...s, show: !s.show }) });
     const groups = defineEach(state, s => s.groups, g => g.id);
     const title = defineInitial(groups, g => g.title);
@@ -369,11 +369,11 @@ test("行ごとの初期値の get は、一覧が present で外れていても
 });
 
 test("内側の行をスタンザにすると、外側の行と内側の行の値を props で受け、追従する", () => {
-  const Row = (props: Props<{ title: string; label: string }>): StanzaDefinition => ({
+  const Row = (props: Props<{ title: string; label: string }>): Blueprint => ({
     view: html(jsx("li", { children: [jsx("b", { children: props.bind.title }), jsx("i", { children: props.bind.label })] })),
   });
   const control = { set(_g: Group[]) {} };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ groups: [group("g", [leaf("1", "one"), leaf("2", "two")], "T")] }, { set: (_s, groups: Group[]) => ({ groups }) });
     const groups = defineEach(state, s => s.groups, g => g.id);
     return {
@@ -392,7 +392,7 @@ test("内側の行をスタンザにすると、外側の行と内側の行の�
 
 test("外側の一覧から、内側の行の中の ref は引けない(例外で内側の一覧から引くよう知らせる)", () => {
   const control = { outer: undefined as any, inner: undefined as any };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state] = defineState({ groups: [group("a", [leaf("x"), leaf("y")])] }, {});
     const groups = defineEach(state, s => s.groups, g => g.id);
     const head = defineRef("h2");
@@ -415,7 +415,7 @@ test("外側の一覧から、内側の行の中の ref は引けない(例外�
 
 test("段取りで置く行:初期値・present・状態との比較が混ざっても、2 行目以降も 1 行目と同じに描かれる", () => {
   const control = { set(_g: Group[]) {}, select(_id: string) {} };
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ groups: [] as Group[], current: "" }, { set: (s, groups: Group[]) => ({ ...s, groups }), select: (s, current: string) => ({ ...s, current }) });
     const groups = defineEach(state, s => s.groups, g => g.id);
     return {

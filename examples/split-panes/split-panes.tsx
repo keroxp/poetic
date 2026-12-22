@@ -1,11 +1,11 @@
-import { type StanzaDefinition, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial, defineName, watch } from "poetic";
+import { type Blueprint, html, css, defineState, defineRef, defineDerived, defineEach, defineInitial, defineName, watch } from "poetic";
 import * as model from "./panes.model.ts";
 
 /**
  * 分割ペイン。分割の木から、ペインと境界線を「平らな一覧」として作り、位置は要素ごとの CSS 変数から CSS が決める。
  * 分割の箱を作らないので、木を変えてもペインの要素は DOM の中で動かない(入力中の文字・カーソル・スクロールが残る)。
  */
-export const SplitPanes = (): StanzaDefinition => {
+export const SplitPanes = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const view = defineDerived(state, st => ({ tree: model.describe(st) }));
   // 学習用の表示:ペインの要素を作った回数と、既存の要素を DOM から外して付け直した回数

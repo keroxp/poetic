@@ -6,7 +6,7 @@
 // parsePath は文字列ごとに覚えるので、「解く」費用は最初の 1 回だけで、ほとんどは探す費用になる。
 // 時間は操作を呼んでから戻るまで(同期の JS と DOM の操作)。その後のレイアウトと描画は含まない。
 
-import { createRoot, defineEach, defineInitial, defineState, html, type Props, type StanzaDefinition } from "poetic";
+import { createRoot, defineEach, defineInitial, defineState, html, type Props, type Blueprint } from "poetic";
 import { parsePath } from "../../src/define.ts";
 
 interface Item { id: string; title: string; meta: string; done: boolean }
@@ -25,7 +25,7 @@ type Shape = "plain" | "rich" | "stanza";
 
 /** 束縛 1 つの行:<li>{title}</li> */
 function plainList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, item => item.id);
     return {
@@ -37,7 +37,7 @@ function plainList(api: { current?: Api }) {
 
 /** よくある行:属性 2 つ(うち 1 つは状態と比べる)、初期値 1 つ、テキスト 2 つ、引数つきのイベント 1 つ */
 function richList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[], current: "" }, {
       set: (st, items: Item[]) => ({ ...st, items }),
       pick: (st, current: string) => ({ ...st, current }),
@@ -63,7 +63,7 @@ function richList(api: { current?: Api }) {
 }
 
 /** 行がスタンザの一覧:行ごとにインスタンスができ、props(テキスト 2 つ、属性 1 つ)と自前の状態(数)を持つ */
-const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): StanzaDefinition => {
+const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
     view: html(
@@ -77,7 +77,7 @@ const ItemRow = (props: Props<{ title: string; meta: string; done: boolean }>): 
   };
 };
 function stanzaList(api: { current?: Api }) {
-  return (): StanzaDefinition => {
+  return (): Blueprint => {
     const [state, actions] = defineState({ items: [] as Item[] }, { set: (_st, items: Item[]) => ({ items }) });
     const rows = defineEach(state, st => st.items, item => item.id);
     return {

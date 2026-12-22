@@ -3,7 +3,7 @@
 
 import { fire, host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState } from "../index.ts";
+import { html, type Blueprint, defineState } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ const text = (root: ParentNode, selector: string) => root.querySelector(selector
 // ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
 
 test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)も、その要素の操作で受けられる", () => {
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       seen: (st, v: { name: string }) => ({ log: st.log + v.name + "," }),
     });

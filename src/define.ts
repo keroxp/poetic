@@ -716,8 +716,8 @@ export interface ConnectTools extends HandlerTools {
 // 宣言したハンドルを connect の中で use(xx) すると、インスタンスごとの実体になる。
 // 状態・派生・一覧・ref は宣言した順に番号が付き、ビルドとブラウザで同じ順に宣言されることを前提にする。
 
-/** 定義関数の中で呼ぶ道具の型。`import { defineState, defineRef } from "poetic"` */
-export interface StanzaTools {
+/** スタンザの中で呼ぶデファイナ(defineState、defineRef など)の型。内部用で、公開しない */
+interface Definers {
   /** DOM イベントをその場で受け、use で発火時の props や状態を引く。 */
   defineHandler<E extends Event = Event>(fn: Handler<E>): HandlerRef<E>;
   /**
@@ -830,7 +830,7 @@ export function html(tree: JSX.Element): View {
 }
 
 /** スタンザの定義関数が返すもの。欄はどれも 1 つずつ */
-export interface StanzaDefinition {
+export interface Blueprint {
   /** マークアップ:`view: html(<div>…</div>)`。根の要素を 1 つ。定義の時点で確定する */
   view: View;
   /** 自分の領域にだけ効く CSS。島の中身に向けた css.island`…` と並べるときは配列にする */
@@ -844,9 +844,9 @@ export interface StanzaDefinition {
 }
 
 /** JSX や mount で置けるスタンザの定義関数。 */
-export type StanzaComponent<P = never> = (props: P) => StanzaDefinition;
+export type Stanza<P = never> = (props: P) => Blueprint;
 
-type PropsOf<S extends StanzaComponent> =
+type PropsOf<S extends Stanza> =
   Parameters<S> extends [] ? {} :
   Parameters<S>[0] extends { readonly kind: "needs" } & Live<infer P> ? P : never;
 
@@ -854,13 +854,13 @@ type PropsOf<S extends StanzaComponent> =
 type CommonProps<F> = [F] extends [(props: infer P) => void] ? P : never;
 
 /** mount が定義関数に渡す props の元の型。 */
-export type StanzaProps<S extends StanzaComponent> = CommonProps<
-  S extends StanzaComponent ? (props: PropsOf<S>) => void : never
+export type StanzaProps<S extends Stanza> = CommonProps<
+  S extends Stanza ? (props: PropsOf<S>) => void : never
 >;
 
 /** JSX では、候補ごとに属性に変換したうえで全部に渡せる型を得る。 */
-export type StanzaPlacementProps<S extends StanzaComponent> = CommonProps<
-  S extends StanzaComponent ? (props: PlacementProps<PropsOf<S>>) => void : never
+export type StanzaPlacementProps<S extends Stanza> = CommonProps<
+  S extends Stanza ? (props: PlacementProps<PropsOf<S>>) => void : never
 >;
 
 // ---- 定義の中身(内部) ----
@@ -870,13 +870,13 @@ export type StanzaPlacementProps<S extends StanzaComponent> = CommonProps<
  * subscribe は options.signal の中断で外れるのが望ましい。解除関数を返せば、ランタイムが中断のときにそれも 1 回だけ呼ぶ
  * (signal を見ないアダプタでも漏れない)。何も返さなくてもよい
  */
-export interface LiveValue<T> {
+export interface Feed<T> {
   get(): T;
   subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): (() => void) | void;
 }
 
-export const isLive = (value: unknown): value is LiveValue<unknown> =>
-  typeof value === "object" && value !== null && typeof (value as LiveValue<unknown>).get === "function" && typeof (value as LiveValue<unknown>).subscribe === "function";
+export const isLive = (value: unknown): value is Feed<unknown> =>
+  typeof value === "object" && value !== null && typeof (value as Feed<unknown>).get === "function" && typeof (value as Feed<unknown>).subscribe === "function";
 
 /** 一覧と派生の値の出どころ。自分の状態の番号か、受け取った props か、ストア("s" と番号)。 */
 export type Source = number | "needs" | `s${number}`;
@@ -999,7 +999,7 @@ function createProps(def: Def): PropsHandle<unknown> {
  * いま動いている定義関数の道具(入れ子で動くことがあるので積む)。道具は、いちばん上の定義に宣言する。
  * 定義関数は初めて使われるときに同期的に 1 回だけ動くので、React のフックと同じく、呼び出しの文脈から持ち主が決まる
  */
-const defining: StanzaTools[] = [];
+const defining: Definers[] = [];
 const definingDefs: Def[] = [];
 
 function assertDefining(owner: Def, method: string): void {
@@ -1008,7 +1008,7 @@ function assertDefining(owner: Def, method: string): void {
   }
 }
 
-function toolsFor(name: keyof StanzaTools): StanzaTools {
+function toolsFor(name: keyof Definers): Definers {
   const tools = defining.at(-1);
   if (!tools) throw new Error(`${name} は定義関数の中で、同期的に呼びます(const Example = () => { const … = ${name}(…); return { view }; };)。connect の中やモジュールの最上位、定義関数が return した後には呼べません`);
   return tools;
@@ -1021,17 +1021,17 @@ function withTools<T>(def: Def, run: () => T): T {
   try { return run(); } finally { definingDefs.pop(); defining.pop(); }
 }
 
-export const defineState: StanzaTools["defineState"] = (initial, actions) => toolsFor("defineState").defineState(initial, actions);
-export const defineRef = ((tag: never) => toolsFor("defineRef").defineRef(tag)) as StanzaTools["defineRef"];
-export const defineDerived = ((source: never, fn: never) => toolsFor("defineDerived").defineDerived(source, fn)) as StanzaTools["defineDerived"];
-export const defineEach = ((source: never, items: never, key: never) => toolsFor("defineEach").defineEach(source, items, key)) as StanzaTools["defineEach"];
-export const defineInitial = ((source: never, fn: never) => toolsFor("defineInitial").defineInitial(source, fn)) as StanzaTools["defineInitial"];
-export const defineName: StanzaTools["defineName"] = label => toolsFor("defineName").defineName(label);
-export const defineTask: StanzaTools["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
-export const defineStore: StanzaTools["defineStore"] = store => toolsFor("defineStore").defineStore(store);
-export const defineHandler: StanzaTools["defineHandler"] = fn => toolsFor("defineHandler").defineHandler(fn);
-export const defineCommand: StanzaTools["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
-export const defineContext: StanzaTools["defineContext"] = context => toolsFor("defineContext").defineContext(context);
+export const defineState: Definers["defineState"] = (initial, actions) => toolsFor("defineState").defineState(initial, actions);
+export const defineRef = ((tag: never) => toolsFor("defineRef").defineRef(tag)) as Definers["defineRef"];
+export const defineDerived = ((source: never, fn: never) => toolsFor("defineDerived").defineDerived(source, fn)) as Definers["defineDerived"];
+export const defineEach = ((source: never, items: never, key: never) => toolsFor("defineEach").defineEach(source, items, key)) as Definers["defineEach"];
+export const defineInitial = ((source: never, fn: never) => toolsFor("defineInitial").defineInitial(source, fn)) as Definers["defineInitial"];
+export const defineName: Definers["defineName"] = label => toolsFor("defineName").defineName(label);
+export const defineTask: Definers["defineTask"] = (fn, options) => toolsFor("defineTask").defineTask(fn, options);
+export const defineStore: Definers["defineStore"] = store => toolsFor("defineStore").defineStore(store);
+export const defineHandler: Definers["defineHandler"] = fn => toolsFor("defineHandler").defineHandler(fn);
+export const defineCommand: Definers["defineCommand"] = command => toolsFor("defineCommand").defineCommand(command);
+export const defineContext: Definers["defineContext"] = context => toolsFor("defineContext").defineContext(context);
 
 /** defineName の通し番号。定義関数が動く順に振るので、スタンザの ID(ページごと)とは別に、プロセスの中で一意 */
 let nameSerial = 0;
@@ -1187,7 +1187,7 @@ function createTools(def: Def) {
     }) as never;
   }
 
-  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand, defineHandler, defineContext } as unknown as StanzaTools;
+  return { defineState, defineRef, defineEach, defineDerived, defineInitial, defineName, defineTask, defineStore, defineCommand, defineHandler, defineContext } as unknown as Definers;
 }
 
 const STANZA_KEYS = ["view", "style", "connect"];
@@ -1195,7 +1195,7 @@ const STANZA_KEYS = ["view", "style", "connect"];
 /** 定義関数が返したものを確かめて、定義に写す。 */
 function applyDefinition(def: Def, value: unknown): void {
   if (!value || typeof value !== "object") throw new TypeError(`${def.id}: 定義関数は { view, style, connect } を返します`);
-  const record = value as Partial<StanzaDefinition>;
+  const record = value as Partial<Blueprint>;
   for (const key of Object.keys(record)) {
     if (!STANZA_KEYS.includes(key)) {
       const hint = key === "channels" ? "。channels は createRoot の設定に書きます" : "";

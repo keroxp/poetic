@@ -5,14 +5,14 @@
 
 import { host, track } from "../testing/dom.ts";
 import { test } from "node:test";
-import { html, type StanzaDefinition, defineState, defineEach } from "../index.ts";
+import { html, type Blueprint, defineState, defineEach } from "../index.ts";
 import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
 const keyed = (initial: string[]) => {
   let set!: (ids: string[]) => void;
-  const S = (): StanzaDefinition => {
+  const S = (): Blueprint => {
     const [state, actions] = defineState({ ids: initial }, { set: (_st, ids: string[]) => ({ ids }) });
     const rows = defineEach(state, st => st.ids.map(id => ({ id })), i => i.id);
     return {

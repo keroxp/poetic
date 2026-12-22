@@ -18,4 +18,4 @@ export { createRoot, type RootHandle } from "./root.ts";
 export { watch, type WatchOptions } from "./observe.ts";
 export type { ErrorInfo, ErrorPhase, RootOptions } from "./error.ts";
 export type { MountArgs, MountOptions, MountProps, Mounted } from "./mount.ts";
-export type { LiveValue } from "../define.ts";
+export type { Feed } from "../define.ts";
