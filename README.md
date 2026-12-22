@@ -40,6 +40,7 @@ createRoot().mount(Counter, document.body);
 | 資料 | 中身 |
 |---|---|
 | [RULES.md](RULES.md) | スタンザを書く人のための規則。書き方は、まずこれを読む |
+| [GLOSSARY.md](GLOSSARY.md) | 用語集。日本語と英語の対応と、使わない語 |
 | [INSTALL.md](INSTALL.md) | 別のプロジェクトで使う(Vite と tsconfig の設定、React との同居) |
 | [TESTING.md](TESTING.md) | このリポジトリのテスト(happy-dom の道具、実際のブラウザでのテスト) |
 | [notes/design.md](notes/design.md) | 決まった設計とその理由 |
