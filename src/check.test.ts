@@ -7,7 +7,7 @@ import { checkView } from "poetic/test";
 import { defineEach, defineState, html } from "./index.ts";
 import { Fragment, jsxDEV } from "./jsx-dev-runtime.ts";
 
-test("根と子の制約は mount 前にスタンザ名と JSX の位置を添えて知らせる", () => {
+test("ルート要素と子の制約は mount 前にスタンザ名と JSX の位置を添えて通知する", () => {
   const source = { fileName: "panel.tsx", lineNumber: 7, columnNumber: 3 };
   const BadRoot = () => ({ view: html(jsxDEV(Fragment, { children: [jsxDEV("p", {}), jsxDEV("p", {})] }, undefined, true, source)) });
   const Broken = () => {
@@ -19,8 +19,8 @@ test("根と子の制約は mount 前にスタンザ名と JSX の位置を添�
     const rows = defineEach(state, s => s.items, item => item.id);
     return { view: html(jsxDEV("ul", { children: ["一覧", rows.map(() => jsxDEV("li", {}))] }, undefined, true, source)) };
   };
-  assert.throws(() => checkView(BadRoot), /BadRoot.*panel.tsx:7:3.*根の要素/);
-  assert.throws(() => checkView(Broken), /Broken.*panel.tsx:7:3.*テキストの束縛/);
+  assert.throws(() => checkView(BadRoot), /BadRoot.*panel.tsx:7:3.*ルート要素/);
+  assert.throws(() => checkView(Broken), /Broken.*panel.tsx:7:3.*テキストのバインディング/);
   assert.throws(() => checkView(List), /List.*panel.tsx:7:3.*rows.map/);
 });
 

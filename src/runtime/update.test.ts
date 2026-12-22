@@ -1,4 +1,4 @@
-// 対象:src/runtime/update.ts。描き直しの合流と、変わり続けたときの例外。
+// 対象:src/runtime/update.ts。再描画の合流と、変わり続けたときの例外。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { captureErrors, click, host, track } from "../testing/dom.ts";
@@ -21,7 +21,7 @@ function collectErrors(fn: () => void, errors: { calls: unknown[][] }): string {
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-/** 描き直しの最中に、行の子の connect が親の操作を呼ぶスタンザ。行のキーが n なので、n が変わるたびに子が作り直される。armed を true にしてから押すと、limit 回まで呼び続ける */
+/** 再描画の最中に、行の子の connect が親のアクションを呼ぶスタンザ。行のキーが n なので、n が変わるたびに子が作り直される。armed を true にしてから押すと、limit 回まで呼び続ける */
 function pingPong(limit: number) {
   const log = { armed: false, flips: 0 };
   const Kid = (props: Props<{ next: () => void }>): Blueprint => {
@@ -62,7 +62,7 @@ test("subscribe の中で状態を有限回変え続けても、最後の値ま�
   assert.equal(text(place, "output"), "50");
 });
 
-test("描き直しの最中に状態が変わったら、終わってからもう一度描き、最後の値に揃う", () => {
+test("再描画の最中に状態が変わったら、終わってからもう一度描き、最後の値に揃う", () => {
   const { S, log } = pingPong(3);
   const place = host();
   track(mount(S, place));
@@ -73,7 +73,7 @@ test("描き直しの最中に状態が変わったら、終わってからも�
   assert.equal(place.querySelectorAll("p > b").length, 1);   // 行は最後のキーの 1 つだけ
 });
 
-test("描き直しの最中に何度も変わっても、subscribe は描き終えてから最後の値で 1 回だけ呼ばれる", () => {
+test("再描画の最中に何度も変わっても、subscribe は描き終えてから最後の値で 1 回だけ呼ばれる", () => {
   const seen: string[] = [];
   const log = { armed: false, flips: 0 };
   const Kid = (props: Props<{ next: () => void }>): Blueprint => {
@@ -104,7 +104,7 @@ test("描き直しの最中に何度も変わっても、subscribe は描き終�
   assert.deepEqual(seen, ["4@4"]);
 });
 
-test("描き直しの中で状態が変わり続けると、「変わり続けています」の例外になる", () => {
+test("再描画の中で状態が変わり続けると、「変わり続けています」の例外になる", () => {
   const { S, log } = pingPong(Infinity);
   const place = host();
   track(mount(S, place));
@@ -112,7 +112,7 @@ test("描き直しの中で状態が変わり続けると、「変わり続け�
   const errors = captureErrors();
   const messages = collectErrors(() => click(place.querySelector("button")!), errors);
   assert.match(messages, /変わり続けています/);
-  assert.ok(log.flips >= 100, "上限まで描き直しを繰り返してから止まる");
+  assert.ok(log.flips >= 100, "上限まで再描画を繰り返してから止まる");
 });
 
 test("subscribe の中で状態を変え続けると、「変わり続けています」の例外になる", () => {

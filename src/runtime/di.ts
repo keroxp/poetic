@@ -1,4 +1,4 @@
-// 静的な依存注入(createContext / defineContext)。値は createRoot / mount の時点で解決し、再描画は起こさない。
+// コンテキスト(createContext / defineContext。依存性注入)。値は createRoot / mount の時点で解決し、再描画は起こさない。
 
 import { ContextContract, type ContextEntry } from "../define.ts";
 

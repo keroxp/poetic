@@ -22,7 +22,7 @@ function taskStanza(mode: "replace" | "queue") {
   return { S, gates, box };
 }
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("replace:捨てた実行が最後に終わっても、新しい実行の error が保たれ、pending は全部終わってから false になる", async () => {
   const { S, gates, box } = taskStanza("replace");

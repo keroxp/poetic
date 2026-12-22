@@ -7,7 +7,7 @@ export const Flaky = (): Blueprint => {
     poison: st => ({ ...st, poisoned: true }),
     heal: st => ({ ...st, poisoned: false }),
   });
-  // 派生の関数が投げると、描き直しの例外(phase: render)になる。状態は進んでいる
+  // 派生の関数が投げると、再描画の例外(phase: render)になる。状態は進んでいる
   const view = defineDerived(state, st => {
     if (st.poisoned) throw new Error("派生の計算で失敗しました");
     return { label: "正常" };
@@ -26,7 +26,7 @@ export const Flaky = (): Blueprint => {
         <div class="row">
           <button type="button" onclick={throwSync}>イベントで投げる</button>
           <button type="button" onclick={rejectAsync}>Promise を拒否する</button>
-          <button type="button" onclick={actions.poison}>描き直しで投げる</button>
+          <button type="button" onclick={actions.poison}>再描画で投げる</button>
           <button type="button" onclick={actions.heal}>直す</button>
         </div>
       </div>

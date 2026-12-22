@@ -1,4 +1,4 @@
-// 対象:src/runtime/di.ts。静的な依存注入 createContext / defineContext。
+// 対象:src/runtime/di.ts。コンテキスト(createContext / defineContext)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -12,7 +12,7 @@ import {
 import { jsx } from "../jsx-runtime.ts";
 import { mount } from "../testing/mount.ts";
 
-test("createRoot({ context }) は兄弟の root.mount 同士で静的な依存を共有できる", () => {
+test("createRoot({ context }) は兄弟の root.mount 同士でコンテキストを共有できる", () => {
   const log: string[] = [];
   const actionsCtx = createContext<{ open(id: string): void; prefix: string }>("actions");
   const A = (): Blueprint => {

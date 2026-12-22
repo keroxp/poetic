@@ -90,7 +90,7 @@ test("ストアと親の props の両方を読む子は一度だけ描かれ、�
   assert.deepEqual(observed, ["2@82/2/2"]);
 });
 
-test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶたびに描き、通知する(W38)", () => {
+test("委譲リスナーはまとめない。宣言ごとにアクションを呼ぶたびに描き、通知する(W38)", () => {
   const order: string[] = [];
   const App = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, {
@@ -112,11 +112,11 @@ test("委譲リスナーはまとめない。宣言ごとに操作を呼ぶた�
   click(element.querySelector("button")!);
   assert.equal(element.querySelector("output")?.textContent, "2");
   assert.equal(devStats().renders[id], before + 2);
-  // 内側の操作は描いて通知まで終えてから、外側の操作が動く(外側からは描き終えた DOM が見える)
+  // 内側のアクションは描いて通知まで終えてから、外側のアクションが動く(外側からは描き終えた DOM が見える)
   assert.deepEqual(order, ["inner:0", "notify:1", "outer:1@1", "notify:2"]);
 });
 
-test("命令の受け手の中でも、アクションを呼んだ次の行から DOM は最新。自分で batch() で包めば、その内側では古い", () => {
+test("コマンドの受け手の中でも、アクションを呼んだ次の行から DOM は最新。自分で batch() で包めば、その内側では古い", () => {
   const remove = createCommand<{ id: string; next: string }>("remove-row");
   const seen: string[] = [];
   const List = (): Blueprint => {

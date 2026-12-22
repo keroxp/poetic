@@ -1,7 +1,7 @@
 import { type Blueprint, html, css, defineState, defineName } from "poetic";
 
 /**
- * 回るリング。@keyframes と @property は @scope の中に書いても大域になるので、名前は defineName で得る。
+ * 回るリング。@keyframes と @property は @scope の中に書いてもグローバルになるので、名前は defineName で得る。
  * Pulse も同じラベル "spin" を使うが、返る名前が違うので衝突しない。
  */
 export const Spinner = (): Blueprint => {

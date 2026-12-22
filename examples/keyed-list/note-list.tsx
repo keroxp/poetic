@@ -1,7 +1,7 @@
 import { type Blueprint, html, css, defineState, defineRef, defineEach, watch } from "poetic";
 import * as model from "./notes.model.ts";
 
-/** メモの一覧。行はキー(ID)で使い回されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
+/** メモの一覧。行はキー(ID)で再利用されるので、並べ替えても選択・フォーカス・入力中の値が残る。 */
 export const NoteList = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
   const add = defineRef("button");
@@ -73,7 +73,7 @@ export const NoteList = (): Blueprint => {
       const current = use(state);
       const lines = use(rows);
 
-      // 行の中の要素は一覧から引く。アクションから戻った時点で、DOM は描き直し済み
+      // 行の中の要素は一覧から引く。アクションから戻った時点で、DOM は再描画済み
       const focusRow = (id: string | null) => { if (id) lines.ref(id, main)?.focus(); };
 
       use(add).addEventListener("click", () => {
@@ -136,7 +136,7 @@ export const NoteList = (): Blueprint => {
         action();
       }, { signal });
 
-      // 入力欄からフォーカスが外れたら確定する(blur は泡立たないので focusout)
+      // 入力欄からフォーカスが外れたら確定する(blur はバブリングしないので focusout)
       box.addEventListener("focusout", event => {
         const renaming = lines.keyOf(event, rename);
         if (renaming) finish(lines.ref(renaming, rename)!.value);

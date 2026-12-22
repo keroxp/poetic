@@ -7,7 +7,7 @@ import { guard } from "./error.ts";
 import { observeLive } from "./live.ts";
 import { runtimeWrite } from "./watch.ts";
 
-/** チャネルが書いている属性。開発時の見張りが使う。 */
+/** チャネルが書いている属性。開発時の DOM 変更検査が使う。 */
 export const channelAttrs = new Set<string>();
 
 function readChannel(write: ChannelWrite) {

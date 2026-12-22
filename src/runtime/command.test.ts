@@ -1,5 +1,5 @@
-// 対象:src/runtime/command.ts(送信は start.ts の $cmd 操作、受信は connect.ts の use(command).handle から)
-// 命令(createCommand / defineCommand)の振る舞い:送る・受ける・宛先は受ける側が決める・外れる・例外の境界。
+// 対象:src/runtime/command.ts(送信は start.ts の $cmd、受信は connect.ts の use(command).handle から)
+// コマンド(createCommand / defineCommand)の振る舞い:送る・受ける・宛先は受ける側が決める・外れる・例外の境界。
 
 import { click, host, track } from "../testing/dom.ts";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import { defOf } from "../define.ts";
 const bold = createCommand("bold");
 const jump = createCommand<{ line: number }>("jump");
 
-/** 命令を受けるスタンザ。active が真のときだけ実行する(宛先は受ける側が決める) */
+/** コマンドを受けるスタンザ。active が真のときだけ実行する(宛先は受ける側が決める) */
 function receiver(log: string[], name: string, active: () => boolean) {
   return (): Blueprint => {
     const b = defineCommand(bold);
@@ -27,7 +27,7 @@ function receiver(log: string[], name: string, active: () => boolean) {
   };
 }
 
-test("マークアップの send で送ると、受けているスタンザの関数がその場で呼ばれ、宛先は受ける側が決める", () => {
+test("マークアップの send で送ると、受けているインスタンスの関数がその場で呼ばれ、宛先は受ける側が決める", () => {
   const log: string[] = [];
   let active = "a";
   const Bar = (): Blueprint => {
@@ -43,7 +43,7 @@ test("マークアップの send で送ると、受けているスタンザの�
   assert.deepEqual(log, ["a:bold", "b:bold"]);
 });
 
-test("引数は .with で渡す(束縛から、イベントのときの値を引く)", () => {
+test("引数は .with で渡す(バインディングから、イベントのときの値を引く)", () => {
   const log: string[] = [];
   const Outline = (): Blueprint => {
     const [st] = defineState({ items: [{ id: "x", line: 3 }, { id: "y", line: 7 }] }, {});
@@ -88,7 +88,7 @@ test("send は props で子に渡せる", () => {
   assert.deepEqual(log, ["c:bold"]);
 });
 
-test("受けたスタンザが止まると、受けなくなる(connect の signal で外れる)。状態には何も残らない", () => {
+test("受けたインスタンスが止まると、受けなくなる(connect の signal で解除される)。状態には何も残らない", () => {
   const log: string[] = [];
   const control = { send() {} };
   const Sender = (): Blueprint => {
@@ -101,7 +101,7 @@ test("受けたスタンザが止まると、受けなくなる(connect の sign
   r.stop();
   control.send();
   assert.deepEqual(log, ["gone:bold"]);
-  // 送る側の定義に状態の欄は増えない
+  // 送る側の定義に状態のフィールドは増えない
   assert.equal(defOf(Sender).states.length, 0);
 });
 
@@ -168,7 +168,7 @@ test("受け手が投げても残りの受け手は呼ばれ、例外は受け�
   assert.equal(errors[0]!.info.stanza, boom.element.getAttribute("data-stanza"));
 });
 
-test("誤用:handle に signal がない・関数でない、契約でないものや同じ命令を 2 回 defineCommand、名前が英数字でない", () => {
+test("誤用:handle に signal がない・関数でない、契約でないものや同じコマンドを 2 回 defineCommand、名前が英数字でない", () => {
   const Bad = (run: (h: { handle(fn: unknown, o?: unknown): unknown }) => void) => (): Blueprint => {
     const b = defineCommand(bold);
     return { view: html(jsx("i", {})), connect: ({ use }) => run(use(b) as never) };
@@ -177,6 +177,6 @@ test("誤用:handle に signal がない・関数でない、契約でないも�
   assert.throws(() => mount(Bad(h => h.handle("x", { signal: new AbortController().signal })), host()), /handle には関数を渡します/);
   assert.throws(() => defOf((): Blueprint => { defineCommand({} as never); return { view: html(jsx("i", {})) }; }), /createCommand/);
   assert.throws(() => defOf((): Blueprint => { defineCommand(bold); defineCommand(bold); return { view: html(jsx("i", {})) }; }), /2 回 defineCommand/);
-  assert.throws(() => createCommand("1x"), /命令の名前は英数字/);
-  assert.throws(() => defineCommand(bold), /defineCommand は定義関数の中で/);
+  assert.throws(() => createCommand("1x"), /コマンドの名前は英数字/);
+  assert.throws(() => defineCommand(bold), /defineCommand はスタンザの中で/);
 });

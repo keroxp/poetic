@@ -1,4 +1,4 @@
-// data-bind の記録を DOM に書く(テキストと属性)。
+// data-bind のレコードを DOM に書く(テキストと属性)。
 
 import { FIXED_VALUE_TYPES } from "../dom-names.ts";
 import { attrText, styleVarText } from "../attr.ts";
@@ -9,7 +9,7 @@ import { updateIfChanged } from "./deps.ts";
 import { type Rec, UNWRITTEN, rememberRow } from "./table.ts";
 import { valueAt } from "./values.ts";
 
-/** bind の記録を当て直す:束縛の値を DOM に書く。 */
+/** bind のレコードを更新する:バインディングの値を DOM に書く。 */
 function evalBind(inst: Instance, rec: Rec) {
   if (rec.group) { evalGroup(inst, rec); return; }
   const value = valueAt(inst, rec.el, rec.path, rec);
@@ -17,7 +17,7 @@ function evalBind(inst: Instance, rec: Rec) {
   write(rec.el, rec.name, value);
 }
 
-/** 行の記録を当て直す:行の項目から束縛を順に読み、前に書いた値と違うものだけを書く。 */
+/** 行グループを更新する:行の項目からバインディングを順に読み、前に書いた値と違うものだけを書く。 */
 function evalGroup(inst: Instance, rec: Rec) {
   const at = rec.at!;
   const item = rowsOf(inst, at.site)?.get(at.key);
@@ -50,7 +50,7 @@ function write(el: Element, name: string, value: unknown) {
     const type = (el.getAttribute("type") ?? "").toLowerCase();
     if (type === "file") {
       const text = value === undefined || value === null ? "" : String(value);
-      if (text !== "") throw new Error('<input type="file"> の value には空文字("")以外を束縛できません');
+      if (text !== "") throw new Error('<input type="file"> の value には空文字("")以外をバインドできません');
       if ((el as HTMLInputElement).value !== "") (el as HTMLInputElement).value = "";
       return;
     }
@@ -83,7 +83,7 @@ function write(el: Element, name: string, value: unknown) {
   else if (el.getAttribute(name) !== text) el.setAttribute(name, text);
 }
 
-/** 溜まった記録を当て直す。当て直しの途中で増えた記録も、続けて当て直す。select の value は option の更新後に揃える。 */
+/** 溜まったレコードを更新する。更新の途中で増えたレコードも、続けて更新する。select の value は option の更新後に揃える。 */
 export function flushPending(inst: Instance, kind: "bind" | "child") {
   const set = inst.table.pending[kind];
   if (kind === "child") {
@@ -100,7 +100,7 @@ export function flushPending(inst: Instance, kind: "bind" | "child") {
           if (inst.signal.aborted) return;
         }
       } catch (error) {
-        for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まった記録と残りは、次の描き直しでやり直す
+        for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まったレコードと残りは、次の再描画でやり直す
         throw error;
       }
     }
@@ -134,7 +134,7 @@ export function flushPending(inst: Instance, kind: "bind" | "child") {
         if (inst.signal.aborted) return;
       }
     } catch (error) {
-      for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まった記録と残りは、次の描き直しでやり直す
+      for (const rec of batch.slice(at)) set.add(rec);   // 例外で止まったレコードと残りは、次の再描画でやり直す
       for (const sel of deferredSelects) set.add(sel);
       throw error;
     }

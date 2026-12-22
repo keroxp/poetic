@@ -1,5 +1,5 @@
-// 明示的セレクタ購読。監視対象のソースとセレクタを明示し、前回値と比べて変わったときだけ effect を呼ぶ。
-// 暗黙の自動依存追跡は行わない。
+// セレクターによる購読。監視対象のソースとセレクタを明示し、前回値と比べて変わったときだけ effect を呼ぶ。
+// 暗黙の依存追跡は行わない。
 
 import { isLive, type Feed } from "../define.ts";
 import { adoptSubscribe } from "./live.ts";
@@ -16,7 +16,7 @@ export interface WatchOptions<T> {
 /**
  * source の状態から select で選んだ値が変わったときだけ effect を呼ぶ。
  * immediate: true なら登録時にも現在値(prev は undefined)で 1 回呼ぶ。
- * 戻り値の関数か options.signal の中断で購読を外す。
+ * 戻り値の関数か options.signal の中断で購読を解除する。
  */
 export function watch<S, T>(
   source: Feed<S>,

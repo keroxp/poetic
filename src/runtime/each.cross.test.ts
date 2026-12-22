@@ -8,7 +8,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("一覧の並べ替えは、moveBefore がある環境ではそれで動かし、並びは同じになる", () => {
   const moves: string[] = [];
@@ -41,7 +41,7 @@ test("一覧の並べ替えは、moveBefore がある環境ではそれで動か
   }
 });
 
-// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を島に置いた行) ----
+// ---- 並べ替えても、行の中の選択範囲とフォーカスを保つ(CodeMirror を Island に配置した行) ----
 
 /** 行に contenteditable の段落と入力欄を持つ一覧。set で並びを変える */
 const editableRows = () => {

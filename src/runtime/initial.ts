@@ -1,5 +1,5 @@
-// defineInitial の初期値を、要素を置いたときに 1 回だけフォームの欄に入れる(W18)。
-// 束縛と違い、表にも索引にも載らない。後から元が変わっても書き直さない(利用者が触った欄の値を上書きしない)。
+// defineInitial の初期値を、要素を配置したときに 1 回だけフォームコントロールに入れる(W18)。
+// バインディングと違い、表にもインデックスにも載らない。後からソースが変わっても書き直さない(ユーザーが触ったフォームコントロールの値を上書きしない)。
 
 import type { FormValue } from "../define.ts";
 import type { Instance } from "./context.ts";
@@ -7,7 +7,7 @@ import { sourceAt } from "./values.ts";
 import { type RowAt, itemByKey, rowItem, rowsOf } from "./each.ts";
 import { runtimeWrite } from "./watch.ts";
 
-/** 初期値を、いまの元から計算する。行ごとの初期値は、要素 el のある行のいまの項目から(at はその行が分かっていれば)。 */
+/** 初期値を、いまのソースから計算する。行ごとの初期値は、要素 el のある行のいまの項目から(at はその行が分かっていれば)。 */
 export function initialValue(inst: Instance, index: number, el?: Element, at?: RowAt): FormValue {
   const initial = inst.def.initials[index]!;
   if (initial.row === undefined) return initial.fn(sourceAt(inst, initial.state!));

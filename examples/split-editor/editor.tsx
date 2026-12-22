@@ -1,7 +1,7 @@
 import { type Blueprint, html, css, defineState, defineRef, defineDerived, defineEach } from "poetic";
 import * as model from "./editor.model.ts";
 
-/** 2 つの下書きと入れ替え操作を、同じスタンザに置く。 */
+/** 2 つの下書きと入れ替え操作を、同じスタンザに書く。 */
 const DraftPair = (): Blueprint => {
   const draftA = defineRef("textarea");
   const draftB = defineRef("textarea");

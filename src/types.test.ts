@@ -33,7 +33,7 @@ test("JSX の属性:React の名前(className、htmlFor、onClick などの came
   });
 });
 
-test("mount:必須の props は省けない。必須の欄がなければ省ける", () => {
+test("mount:必須の props は省けない。必須のフィールドがなければ省ける", () => {
   void (() => {
     const place = null as unknown as Element;
     const NoProps = (): Blueprint => {
@@ -60,7 +60,7 @@ test("mount:必須の props は省けない。必須の欄がなければ省け�
     mount(Required, place, {});
     // @ts-expect-error 必須の props があるのに props を省いた
     mount(Required, place, { signal: AbortSignal.abort() });
-    // @ts-expect-error 必須の欄を省いた
+    // @ts-expect-error 必須のフィールドを省いた
     mount(Required, place, { props: { count: 1 } });
   });
 });

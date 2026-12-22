@@ -1,4 +1,4 @@
-// 対象:src/runtime/watch.ts。開発時の見張り(違反の数え上げ、島・dialog・head・根の外の除外)。
+// 対象:src/runtime/watch.ts。開発時の DOM 変更検査(違反の数え上げ、Island・dialog・head・ルート要素の外の除外)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, track } from "../testing/dom.ts";
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 const totalViolations = (): number => Object.values(devStats().violations).reduce((a, b) => a + b, 0);
 const idOf = (m: { element: Element }): string => m.element.getAttribute("data-stanza")!;
 
-// ---- 開発時の見張り ----
+// ---- 開発時の DOM 変更検査 ----
 
 /** connect の中で p を書く(書き方を渡す) */
 function rogue(write: (el: HTMLElement) => void) {
@@ -26,9 +26,9 @@ function rogue(write: (el: HTMLElement) => void) {
 
 const watchChannel = createChannel("cwatch", { mode: oneOf(["a", "b"], { default: "a" }) });
 
-// ---- 取っ手で value を書けない input(RULES.md 8 章) ----
+// ---- 要素ハンドルで value を書けない input(RULES.md 8 章) ----
 
-test("見張り:connect が属性を書くと、スタンザの ID つきで console.error に出て、数えられる", async () => {
+test("DOM 変更検査:connect が属性を書くと、スタンザの ID つきで console.error に出て、数えられる", async () => {
   const errors = captureErrors();
   const mounted = track(mount(rogue(el => el.setAttribute("data-rogue", "1")), host()));
   await flush();
@@ -36,11 +36,11 @@ test("見張り:connect が属性を書くと、スタンザの ID つきで con
   assert.equal(totalViolations(), 1);
   assert.equal(devStats().violations[idOf(mounted)], 1);
   assert.equal(errors.calls.length, 1);
-  assert.match(String(errors.calls[0]![0]), new RegExp(`\\[stanza\\] ${idOf(mounted)}: 描き直し以外で DOM が変わりました\\(属性 data-rogue\\)`));
+  assert.match(String(errors.calls[0]![0]), new RegExp(`\\[stanza\\] ${idOf(mounted)}: 再描画以外で DOM が変わりました\\(属性 data-rogue\\)`));
   assert.equal(errors.calls[0]![1], mounted.element);
 });
 
-test("見張り:connect がテキストを書くと「テキスト」、子要素を足すと「子要素」として知らせる", async () => {
+test("DOM 変更検査:connect がテキストを書くと「テキスト」、子要素を足すと「子要素」として通知する", async () => {
   const errors = captureErrors();
   track(mount(rogue(el => { (el.firstChild as Text).data = "y"; }), host()));
   track(mount(rogue(el => { el.append(document.createElement("i")); }), host()));
@@ -52,7 +52,7 @@ test("見張り:connect がテキストを書くと「テキスト」、子要�
   assert.equal(totalViolations(), 2);
 });
 
-test("見張り:書いた回数だけ数える。スタンザごとに別々に数える", async () => {
+test("DOM 変更検査:書いた回数だけ数える。スタンザごとに別々に数える", async () => {
   captureErrors();
   const A = track(mount(rogue(el => { el.setAttribute("data-a", "1"); el.setAttribute("data-a", "2"); el.setAttribute("data-b", "1"); }), host()));
   const B = track(mount(rogue(el => el.setAttribute("data-c", "1")), host()));
@@ -64,7 +64,7 @@ test("見張り:書いた回数だけ数える。スタンザごとに別々に�
   assert.equal(stats[idOf(B)], 1);
 });
 
-test("見張り:イベントのリスナーなど、connect を抜けた後の書き込みも知らせる", async () => {
+test("DOM 変更検査:イベントのリスナーなど、connect を抜けた後の書き込みも通知する", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const b = defineRef("button");
@@ -85,7 +85,7 @@ test("見張り:イベントのリスナーなど、connect を抜けた後の�
   assert.match(String(errors.calls[0]![0]), /属性 data-clicked/);
 });
 
-test("見張り:書き込みの直後にランタイムが描き直しても、その書き込みは数えられる(取りこぼさず、二重にも数えない)", async () => {
+test("DOM 変更検査:書き込みの直後にランタイムが再描画しても、その書き込みは数えられる(取りこぼさず、二重にも数えない)", async () => {
   captureErrors();
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
@@ -108,7 +108,7 @@ test("見張り:書き込みの直後にランタイムが描き直しても、�
   assert.equal(devStats().violations[idOf(mounted)], 1);
 });
 
-test("見張り:ランタイム自身の描き直し(束縛、属性、行の追加と削除)は数えない", async () => {
+test("DOM 変更検査:ランタイム自身の再描画(バインディング、属性、行の追加と削除)は数えない", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0, items: [{ id: "a" }] as { id: string }[], on: false }, {
@@ -142,7 +142,7 @@ test("見張り:ランタイム自身の描き直し(束縛、属性、行の追
   assert.equal(devStats().violations[idOf(mounted)], undefined);
 });
 
-test("見張り:島の中の書き込みと島自身の属性は数えない。島の外の書き込みは数える", async () => {
+test("DOM 変更検査:Island の中の書き込みと Island 自身の属性は数えない。Island の外の書き込みは数える", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const body = defineRef(Island);
@@ -168,7 +168,7 @@ test("見張り:島の中の書き込みと島自身の属性は数えない。�
   assert.match(String(errors.calls[0]![0]), /属性 data-outside/);
 });
 
-test("見張り:一覧の行の中の島の書き込みも数えない", async () => {
+test("DOM 変更検査:一覧の行の中の Island の書き込みも数えない", async () => {
   captureErrors();
   const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
@@ -185,7 +185,7 @@ test("見張り:一覧の行の中の島の書き込みも数えない", async (
   assert.equal(totalViolations(), 0);
 });
 
-test("見張り:<dialog> と <details> の open は数えないが、ほかの属性は数える", async () => {
+test("DOM 変更検査:<dialog> と <details> の open は数えないが、ほかの属性は数える", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const d = defineRef("dialog");
@@ -210,7 +210,7 @@ test("見張り:<dialog> と <details> の open は数えないが、ほかの�
   assert.match(String(errors.calls[0]![0]), /属性 data-x/);
 });
 
-test("見張り:open 属性でも、<dialog> と <details> 以外の要素は数える", async () => {
+test("DOM 変更検査:open 属性でも、<dialog> と <details> 以外の要素は数える", async () => {
   captureErrors();
   track(mount(rogue(el => el.setAttribute("open", "")), host()));
   await flush();
@@ -218,7 +218,7 @@ test("見張り:open 属性でも、<dialog> と <details> 以外の要素は数
   assert.equal(totalViolations(), 1);
 });
 
-test("見張り:子のスタンザの書き込みは、親ではなく子の ID で数える", async () => {
+test("DOM 変更検査:子のスタンザの書き込みは、親ではなく子の ID で数える", async () => {
   captureErrors();
   let childId = "";
   const Child = rogue(el => { childId = el.closest("[data-stanza]")!.getAttribute("data-stanza")!; el.setAttribute("data-child", "1"); });
@@ -232,7 +232,7 @@ test("見張り:子のスタンザの書き込みは、親ではなく子の ID 
   assert.deepEqual(devStats().violations, { [childId]: 1 });
 });
 
-test("見張り:スタンザの外(置き場所の要素)への書き込みは数えない", async () => {
+test("DOM 変更検査:スタンザの外(マウント先の要素)への書き込みは数えない", async () => {
   const errors = captureErrors();
   const place = host();
   track(mount(rogue(() => {}), place));
@@ -246,7 +246,7 @@ test("見張り:スタンザの外(置き場所の要素)への書き込みは�
   assert.equal(errors.calls.length, 0);
 });
 
-test("見張り:head への書き込み(開発サーバーが足すスタイルなど)は数えない", async () => {
+test("DOM 変更検査:head への書き込み(開発サーバーが足すスタイルなど)は数えない", async () => {
   const errors = captureErrors();
   track(mount(rogue(() => {}), host()));
   await flush();
@@ -259,7 +259,7 @@ test("見張り:head への書き込み(開発サーバーが足すスタイル�
   assert.equal(errors.calls.length, 0);
 });
 
-test("見張り:vite-error-overlay を足すだけの変化は数えない", async () => {
+test("DOM 変更検査:vite-error-overlay を足すだけの変化は数えない", async () => {
   const errors = captureErrors();
   const mounted = track(mount(rogue(() => {}), host()));
   await flush();
@@ -270,7 +270,7 @@ test("見張り:vite-error-overlay を足すだけの変化は数えない", asy
   assert.equal(errors.calls.length, 0);
 });
 
-test("見張り:何も書かない connect は、数も console.error も出さない", async () => {
+test("DOM 変更検査:何も書かない connect は、数も console.error も出さない", async () => {
   const errors = captureErrors();
   track(mount(rogue(() => {}), host()));
   await flush();
@@ -279,7 +279,7 @@ test("見張り:何も書かない connect は、数も console.error も出さ�
   assert.equal(errors.calls.length, 0);
 });
 
-test("見張り:入力欄の value を取っ手で書くのは(属性ではなくプロパティなので)数えない", async () => {
+test("DOM 変更検査:入力欄の value を要素ハンドルで書くのは(属性ではなくプロパティなので)数えない", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const f = defineRef("input");
@@ -296,7 +296,7 @@ test("見張り:入力欄の value を取っ手で書くのは(属性ではな�
   assert.equal(errors.calls.length, 0);
 });
 
-test("見張り:input イベントで入力しても(ブラウザが値を持つ)数えない", async () => {
+test("DOM 変更検査:input イベントで入力しても(ブラウザが値を持つ)数えない", async () => {
   captureErrors();
   const S = (): Blueprint => {
     const f = defineRef("input");
@@ -309,7 +309,7 @@ test("見張り:input イベントで入力しても(ブラウザが値を持つ
   assert.equal(totalViolations(), 0);
 });
 
-test("見張り:描き直しの中で動く子の connect の書き込みは数え、直前のランタイムの書き込みは数えない", async () => {
+test("DOM 変更検査:再描画の中で動く子の connect の書き込みは数え、直前のランタイムの書き込みは数えない", async () => {
   const errors = captureErrors();
   const Child = rogue(el => el.setAttribute("data-child", "1"));
   const Parent = (): Blueprint => {
@@ -333,7 +333,7 @@ test("見張り:描き直しの中で動く子の connect の書き込みは数�
   assert.match(String(errors.calls[0]![0]), /属性 data-child/);
 });
 
-test("見張り:subscribe のリスナーの中の書き込みも数える", async () => {
+test("DOM 変更検査:subscribe のリスナーの中の書き込みも数える", async () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
@@ -356,7 +356,7 @@ test("見張り:subscribe のリスナーの中の書き込みも数える", asy
   assert.match(String(errors.calls[0]![0]), /属性 data-sub/);
 });
 
-test("見張り:島の中に mount したスタンザの中は、島の中でも数える", async () => {
+test("DOM 変更検査:Island の中に mount したスタンザの中は、Island の中でも数える", async () => {
   const errors = captureErrors();
   const Inner = rogue(el => el.setAttribute("data-inner", "1"));
   let innerId = "";
@@ -379,9 +379,9 @@ test("見張り:島の中に mount したスタンザの中は、島の中でも
   assert.match(String(errors.calls[0]![0]), /属性 data-inner/);
 });
 
-test("見張り(mountApp):根の直下に置いたスタンザの書き込みは数え、根が置いていない静的な部分への書き込みは数えない", async () => {
+test("DOM 変更検査(mountApp):ルート要素の直下に配置したスタンザの書き込みは数え、ルートが配置していない静的な部分への書き込みは数えない", async () => {
   captureErrors();
-  const untouched = host("main");   // index.html に手で書かれた、ルートが置いたのではない要素
+  const untouched = host("main");   // index.html に手で書かれた、ルートが配置したのではない要素
   untouched.textContent = "静的";
   const Rogue = rogue(el => el.setAttribute("data-rogue", "1"));
   const App = (): Blueprint => {
@@ -399,7 +399,7 @@ test("見張り(mountApp):根の直下に置いたスタンザの書き込みは
   assert.deepEqual(devStats().violations, { [rogueId]: 1 });
 });
 
-test("見張り: <html> に対するチャネルの属性への書き込みだけを数える", async () => {
+test("DOM 変更検査: <html> に対するチャネルの属性への書き込みだけを数える", async () => {
   captureErrors();
   const source = { get: () => ({ mode: "a" as const }), subscribe() {} };
   track(createRoot({ channels: [watchChannel.from(source, st => ({ mode: st.mode }))] }));

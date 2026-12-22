@@ -1,9 +1,9 @@
-// 実ブラウザのテストの入口(pnpm run test:browsers)。Vitest を包み、走らせた後に何も残さない。
+// 実ブラウザのテストのエントリーポイント(pnpm run test:browsers)。Vitest を包み、走らせた後に何も残さない。
 //
 // - この実行だけのフォルダを作り、Chrome と Firefox のプロファイルをその中に置く(vitest.config.ts が環境変数で受け取る)。
-//   ドライバーに任せると、macOS では TMPDIR に従わず利用者の一時フォルダにプロファイルを作り、ブラウザが signal で
+//   ドライバーに任せると、macOS では TMPDIR に従わずユーザーの一時フォルダにプロファイルを作り、ブラウザが signal で
 //   止まると片付けられずに残すため。終わったらフォルダをまるごと消す。
-// - Chrome のクラッシュレポートの置き場所も、このフォルダに移す(プロファイルにもフラグにも従わない。Chrome 159、macOS)。
+// - Chrome のクラッシュレポートの保存先も、このフォルダに移す(プロファイルにもフラグにも従わない。Chrome 159、macOS)。
 //   Firefox のクラッシュレポートは普段の Firefox のフォルダに書かれるので、止める。
 // - Vitest は別のプロセスグループで起動し、SIGINT / SIGTERM はグループ全体に送る。Vitest だけが止まると、
 //   ドライバーとブラウザが親のないまま走り続けるため。グループが空になり、このフォルダを使うプロセス
@@ -66,7 +66,7 @@ async function cleanUp() {
 }
 
 /**
- * Chrome は利用者の一時フォルダにも com.google.Chrome.* を作り、プロファイルの SingletonSocket からそこへリンクする。
+ * Chrome はユーザーの一時フォルダにも com.google.Chrome.* を作り、プロファイルの SingletonSocket からそこへリンクする。
  * 普段の Chrome も同じ名前を使うので、名前では消さず、テストのプロファイルのリンクが指す先だけを消す
  */
 function chromeSocketDirs(): string[] {

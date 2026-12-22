@@ -5,7 +5,7 @@ import * as model from "./note.model.ts";
 const countChars = (el: IslandElement) => [...(el.textContent ?? "").replace(/\s/g, "")].length;
 
 /**
- * リッチテキストの編集欄。本文は島(contenteditable)の中にあり、ブラウザが構造を作る。
+ * リッチテキストの編集欄。本文は Island(contenteditable)の中にあり、ブラウザが構造を作る。
  * ランタイムが描くのは、ツールバーの押下状態と文字数だけ。
  */
 export const Editor = (props: Props<{ body: string; commit: (body: string) => void }>): Blueprint => {
@@ -44,12 +44,12 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
       .body p { margin: 0 0 8px; }
     `,
     connect: ({ use, signal }) => {
-      const el = use(body);   // 島:生の要素。中は自由に書いてよい
+      const el = use(body);   // Island:DOM 要素。中は自由に書いてよい
       const { commit } = use(props);
       const current = use(state);
       const act = use(actions);
 
-      let shown = "";   // 島に最後に入れた(または保存した)本文。同じなら入れ直さない
+      let shown = "";   // Island に最後に入れた(または保存した)本文。同じなら入れ直さない
       const load = (html: string) => {
         shown = html;
         el.setHTML(html);   // スクリプトになりうるものは、ランタイムが消す
@@ -57,12 +57,12 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
       };
       load(use(props).body);
 
-      // 外 → 島:保存した本文が変わったら(保存した値の読み込みなど)、未保存の変更がなければ入れ直す
+      // 外 → Island:保存した本文が変わったら(保存した値の読み込みなど)、未保存の変更がなければ入れ直す
       use(saved).subscribe(({ body: next }) => {
         if (!current.get().dirty && next !== shown) load(next);
       }, { signal });
 
-      // 島 → 外:中身は島に置いたまま、文字数と書式だけを状態に入れる
+      // Island → 外:中身は Island に置いたまま、文字数と書式だけを状態に入れる
       el.addEventListener("input", () => act.edited(countChars(el)), { signal });
       const readFormat = () => act.format({
         bold: document.queryCommandState("bold"),
@@ -80,13 +80,13 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
         handle.addEventListener("mousedown", event => event.preventDefault(), { signal });
         handle.addEventListener("click", () => {
           el.focus();
-          document.execCommand(command);   // 島の中の DOM は、ブラウザが書き換える
+          document.execCommand(command);   // Island の中の DOM は、ブラウザが書き換える
           readFormat();
           act.edited(countChars(el));
         }, { signal });
       }
 
-      // 確定:島の中身を読んで、依存の関数で親の状態に入れる
+      // 確定:Island の中身を読んで、props の関数で親の状態に入れる
       const doSave = () => {
         shown = el.innerHTML;
         commit(shown);   // 読むのは素のまま。読み込むときに setHTML が消す
@@ -101,7 +101,7 @@ export const Editor = (props: Props<{ body: string; commit: (body: string) => vo
   };
 };
 
-/** 保存した本文を読むだけで表示する。HTML の文字列は束縛では描けないので、これも島に入れる */
+/** 保存した本文を読むだけで表示する。HTML の文字列はバインディングでは描けないので、これも Island に入れる */
 export const Preview = (props: Props<{ body: string }>): Blueprint => {
   const view = defineDerived(props, d => ({ body: d.body }));
   const out = defineRef(Island);
@@ -123,7 +123,7 @@ export const Preview = (props: Props<{ body: string }>): Blueprint => {
   };
 };
 
-/** 本文の持ち主。編集欄を条件で置き、保存した本文を localStorage に書く */
+/** 本文の所有者。編集欄を条件で配置し、保存した本文を localStorage に書く */
 export const Note = (): Blueprint => {
   const [state, actions] = defineState(model.initial, model.actions);
 

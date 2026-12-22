@@ -1,5 +1,5 @@
 // 対象:src/runtime/table.ts
-// 起動の段取り(registerRoot)と行の段取り(registerRow)。定義ごとに 1 回だけ探して書き留め、2 回目からは位置をたどる。
+// 初期化のプラン(registerRoot)と行のプラン(registerRow)。スタンザごとに 1 回だけ探して書き留め、2 回目からは位置をたどる。
 // 2 回目以降の起動・行が、探して作ったときと同じに描かれ、同じに動くかを確かめる。
 // testing/dom.ts を最初に import する
 
@@ -10,7 +10,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-test("差し込み口の中身が置き場所ごとに違っても、同じスタンザの 2 つ目からの起動は自分の束縛と子を正しく引く", () => {
+test("スロットの子要素が配置箇所ごとに違っても、同じスタンザの 2 つ目からの初期化は自分のバインディングと子を正しく引く", () => {
   const started: string[] = [];
   const Badge = (props: Props<{ label: string }>): Blueprint => ({
     view: html(jsx("b", { children: props.bind.label })),
@@ -34,7 +34,7 @@ test("差し込み口の中身が置き場所ごとに違っても、同じス�
     return {
       view: html(jsx("div", { children: [
         jsx(Panel, { name: "一", children: jsx("span", { class: "a", children: state.bind.n }) }),
-        // 2 つ目は中身の要素の数も入れ子も違う(子のスタンザも置く)
+        // 2 つ目は中身の要素の数も入れ子も違う(子のスタンザも配置する)
         jsx(Panel, { name: "二", children: [jsx("i", { children: "前" }), jsx("ul", { children: jsx("li", { children: jsx("em", { class: "b", children: state.bind.n }) }) }), jsx(Badge, { label: "中" })] }),
         jsx(Panel, { name: "三" }),
       ] })),
@@ -53,7 +53,7 @@ test("差し込み口の中身が置き場所ごとに違っても、同じス�
   assert.equal(m.element.querySelector(".b")!.textContent, "5");
 });
 
-test("行のスタンザの起動は 2 行目からも、初期値・present・is・操作が 1 行目と同じに動く", () => {
+test("行のインスタンスの初期化は 2 行目からも、初期値・present・is・アクションが 1 行目と同じに動く", () => {
   const picked: string[] = [];
   const Row = (props: Props<{ id: string; label: string; done: boolean; current: string; pick: (id: string) => void }>): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: s => ({ n: s.n + 1 }) });

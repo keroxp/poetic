@@ -18,9 +18,9 @@ export const SplitPanes = (): Blueprint => {
   const dividerLayer = defineRef("div");
   const field = defineRef("textarea");
   const panes = defineEach(state, model.panes, pane => pane.id);
-  const text = defineInitial(panes, pane => pane.text);   // 行を作ったときの入力欄の中身。入力中の文字は欄が持つ
+  const text = defineInitial(panes, pane => pane.text);   // 行を作ったときの入力欄の中身。入力中の文字はフォームコントロールが持つ
   const dividers = defineEach(state, model.dividers, divider => divider.id);
-  // 要素ごとの位置は CSS 変数に束縛する。@property で inherits: false に登録する(登録しないと子孫に受け継がれ、子が多いと遅い)
+  // 要素ごとの位置は CSS 変数にバインドする。@property で inherits: false に登録する(登録しないと子孫に受け継がれ、子が多いと遅い)
   const x = defineName("x"), y = defineName("y"), w = defineName("w"), h = defineName("h");
   const place = (item: { bind: { x: any; y: any; w: any; h: any } }) => ({ [`--${x}`]: item.bind.x, [`--${y}`]: item.bind.y, [`--${w}`]: item.bind.w, [`--${h}`]: item.bind.h });
 
@@ -67,7 +67,7 @@ export const SplitPanes = (): Blueprint => {
         <pre class="dom-view">{view.bind.tree}</pre>
       </div>
     ),
-    // 位置は style={{ "--x": … }} で束縛した CSS 変数を var() で読む
+    // 位置は style={{ "--x": … }} でバインドした CSS 変数を var() で読む
     style: css`
       @property --${x} { syntax: "<number>"; inherits: false; initial-value: 0; }
       @property --${y} { syntax: "<number>"; inherits: false; initial-value: 0; }
@@ -109,7 +109,7 @@ export const SplitPanes = (): Blueprint => {
       const current = use(state);
       const lines = use(dividers);
       const paneRows = use(panes);
-      // 描き直した後で、操作対象になったペインの入力欄にフォーカスを移す
+      // 再描画した後で、操作対象になったペインの入力欄にフォーカスを移す
       watch(current, st => st.active, active => {
         paneRows.ref(String(active), field)?.focus();
       }, { signal });
@@ -141,7 +141,7 @@ export const SplitPanes = (): Blueprint => {
       };
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) layer.addEventListener(type, release, { signal });
 
-      // 学習用の表示:DOM の変化を観察して数え、数は状態に入れる(観察は読むだけなので生の要素を使う)
+      // 学習用の表示:DOM の変化を観察して数え、数は状態に入れる(観察は読むだけなので DOM 要素を使う)
       const counter = use(count);
       const container = unsafeElement(use(paneLayer));
       const seen = new WeakSet<Node>(container.children);

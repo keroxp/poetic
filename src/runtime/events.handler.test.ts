@@ -42,7 +42,7 @@ test("defineHandler は発火時にインスタンスごとの props とスト�
   assert.deepEqual(calls, ["newtrue", "1", "b", "2"]);
 });
 
-test("キーの再利用、行の削除、present の付け直しと停止で配達が重ならない", () => {
+test("キーの再利用、行の削除、present の付け直しと停止でディスパッチが重ならない", () => {
   const calls: string[] = [];
   const signals: AbortSignal[] = [];
   const Row = (props: Props<{ name: string; shown: boolean }>): Blueprint => {
@@ -105,7 +105,7 @@ test("IME とキーに応じて既定動作と伝播を同期的に止め、.on 
   assert.deepEqual(calls, ["outer", "native", "enter"]);
 });
 
-test("ハンドラの例外と Promise の拒否を event の例外として知らせる", async () => {
+test("ハンドラの例外と Promise の拒否を event の例外として通知する", async () => {
   const errors = collectErrors();
   const App = (): Blueprint => {
     const sync = defineHandler(() => { throw new Error("sync"); });
@@ -130,7 +130,7 @@ test("定義外、関数以外、別のスタンザのハンドラを拒む", ()
   assert.throws(() => checkView(() => ({ view: html(jsx("button", { onclick: foreign })) })), /別のスタンザ/);
 });
 
-test("島に mount したハンドラの preventDefault は、bubble で要求した外への配達を妨げない", () => {
+test("Island に mount したハンドラの preventDefault は、bubble で要求した外へのディスパッチを妨げない", () => {
   const calls: string[] = [];
   const Inner = (): Blueprint => {
     const drag = defineHandler<DragEvent>((_, event) => {
@@ -170,7 +170,7 @@ test("ルートを作り直しても Promise の拒否はイベントを受け�
   assert.deepEqual(calls, ["first event Error: late"]);
 });
 
-test("委譲先の別のリスナーが伝播を止めても同じ根の操作は bubble で外側に届く", () => {
+test("委譲先の別のリスナーが伝播を止めても同じマウント先のアクションは bubble で外側に届く", () => {
   const calls: string[] = [];
   const App = (props: Props<{ inner(): void; outer(): void }>): Blueprint => ({
     view: html(jsx("div", { onclick: props.outer, children: jsx("button", { onclick: props.inner.on({ bubble: true }) }) })),

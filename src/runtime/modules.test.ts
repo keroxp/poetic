@@ -9,10 +9,10 @@ const dir = new URL(".", import.meta.url);
 
 /** 専用のテストを持たないモジュール → 代わりに確かめているテストと、その理由 */
 const INDIRECT: Record<string, string> = {
-  "index.ts": "公開の入口(再エクスポートだけ)。root.test.ts / mount.test.ts が公開の API から確かめる",
+  "index.ts": "公開 API のエントリーポイント(再エクスポートだけ)。root.test.ts / mount.test.ts が公開の API から確かめる",
   "context.ts": "型と、文書に 1 つの状態の置き場(関数を持たない)。どのテストからも使われる",
-  "deps.ts": "子に渡す依存と、束縛を受け取る子の描き直しの判定。mount.test.ts(props)と each.test.ts(行のスタンザ)、update.connect.test.ts の renders(束縛が変わらない子は描き直さない)で確かめる",
-  "start.ts": "インスタンスの起動の順序。connect.test.ts(起動順)、store.test.ts(共有ストアの購読)、when.test.ts / each.test.ts(子の起動)で確かめる",
+  "deps.ts": "子に渡す props と、バインディングを受け取る子の再描画の判定。mount.test.ts(props)と each.test.ts(行のスタンザ)、update.connect.test.ts の renders(バインディングが変わらない子は再描画しない)で確かめる",
+  "start.ts": "インスタンスの初期化の順序。connect.test.ts(初期化の順序)、store.test.ts(共有ストアの購読)、when.test.ts / each.test.ts(子の初期化)で確かめる",
 };
 
 test("runtime の各モジュールに、対応するテストがあるか、間接に確かめる理由が表にある", () => {

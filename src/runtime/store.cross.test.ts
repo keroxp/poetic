@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createRoot, createStore, defineEach, defineStore, html, type Props, type Blueprint } from "../index.ts";
 import { jsx } from "../jsx-runtime.ts";
 
-test("ストアの値と操作を props で渡し、子で一覧・条件・イベントに使える", () => {
+test("ストアの値とコールバックを props で渡し、子で一覧・条件・イベントに使える", () => {
   const store = createStore({
     initial: { items: [{ id: "a" }], open: false },
     actions: {

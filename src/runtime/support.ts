@@ -1,9 +1,9 @@
-// 対応ブラウザの下限を、入口(createRoot)で調べる(W20)。
+// 対応ブラウザの下限を、createRoot で調べる(W20)。
 // 下限は RULES.md に書いた版:Chrome / Edge 120、Firefox 146、Safari 17.4(決めた根拠は notes/design.md)。
 // 版は読まず、必須の機能が使えるかを調べる(古いブラウザは、黙って効かない CSS や未定義の関数で壊れるより、ここで分かる例外にする)。
 // @layer(Chrome 99、Firefox 97、Safari 15.4)と @property(Chrome 85、Firefox 128、Safari 16.4)は @scope より古いので、@scope が使えれば使える
 // (調べない。テスト用の DOM 実装 happy-dom も、この 2 つは構築可能なシートに残さない)。
-// CSS の入れ子は css.island(書き手のセレクタを [data-island] { … } の中に入れ子にする)が使う。Chrome 118〜119 は @scope があって入れ子がないので、
+// CSS の入れ子は css.island(開発者のセレクタを [data-island] { … } の中に入れ子にする)が使う。Chrome 118〜119 は @scope があって入れ子がないので、
 // 別に調べる(nestingKept)。
 // 無くても動くもの(moveBefore、popover、command/commandfor)は調べない。
 
@@ -31,7 +31,7 @@ function ruleKept(css: string): boolean {
 
 /**
  * 型セレクタで始まる入れ子の規則(a { b { … } })が残るか。Chrome 112〜119 と Safari 16.5〜17.1 は `&` で始まる入れ子は読むが、
- * 型セレクタで始まる入れ子は捨てる(CSS.supports("selector(&)") は真。css.island の書き手のセレクタが黙って消える)。
+ * 型セレクタで始まる入れ子は捨てる(CSS.supports("selector(&)") は真。css.island の開発者のセレクタが黙って消える)。
  * `&` で始まる入れ子も読めない実装(happy-dom、入れ子の前のブラウザ)は、ここでは判断しない(入れ子の前のブラウザは @scope の判定が先に落ちる)。
  */
 function nestingKept(): boolean {

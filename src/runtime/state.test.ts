@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-test("同じ参照を返すアクションは、描き直しも subscribe の通知もしない", () => {
+test("同じ参照を返すアクションは、再描画も subscribe の通知もしない", () => {
   const errors = captureErrors();
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { noop: st => st, inc: st => ({ n: st.n + 1 }) });
@@ -33,18 +33,18 @@ test("同じ参照を返すアクションは、描き直しも subscribe の通
   assert.equal(calls, 0);
   click(place.querySelector("#inc")!);
   assert.equal(calls, 1);
-  // 描き直されたかは、束縛の先を外から書き換えて、残るかで確かめる
+  // 再描画されたかは、バインディングの先を外から書き換えて、残るかで確かめる
   out.textContent = "手で書いた";
   click(place.querySelector("#noop")!);
   assert.equal(calls, 1);
   assert.equal(out.textContent, "手で書いた");
   click(place.querySelector("#inc")!);
   assert.equal(out.textContent, "2");
-  // 手で書き換えたのは意図した違反。見張りは(DEV なら)知らせるが、数は問わない
+  // 手で書き換えたのは意図した違反。DOM 変更検査は(DEV なら)通知するが、数は問わない
   errors.restore();
 });
 
-test("同じ値の新しいオブジェクトを返したら、描き直して通知する(参照で比べる)", () => {
+test("同じ値の新しいオブジェクトを返したら、再描画して通知する(参照で比べる)", () => {
   let calls = 0;
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { again: st => ({ ...st }) });
@@ -329,7 +329,7 @@ test("止めた後のアクションは DOM にも購読にも影響しない", 
   assert.equal(calls, 0);
 });
 
-test("input の値を state に入れる:connect で input イベントから操作を呼ぶと束縛に反映される", async () => {
+test("input の値を state に入れる:connect で input イベントからアクションを呼ぶとバインディングに反映される", async () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ text: "" }, { set: (_, text: string) => ({ text }) });
     const field = defineRef("input");

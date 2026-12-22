@@ -1,4 +1,4 @@
-// data-on の操作を、置いた根に付けたリスナーで配る(イベントの委譲)。
+// data-on のアクションを、マウント先に付けたリスナーでディスパッチする(イベントの委譲)。
 
 import type { EVENTS } from "../dom-names.ts";
 import { app, instances } from "./context.ts";
@@ -10,33 +10,33 @@ import { handlerTools } from "./connect.ts";
 import { userCode } from "./watch.ts";
 
 /**
- * 委譲するイベントの種類。テンプレートや置く中身の data-on から集め、どの根にも同じ種類を付ける
- * (一覧の行のテンプレートは文書に 1 つで、どの根の中にも置かれうる)
+ * 委譲するイベントの種類。テンプレートや配置する中身の data-on から集め、どのマウント先にも同じ種類を付ける
+ * (一覧の行のテンプレートは文書に 1 つで、どのマウント先の中にも配置されうる)
  */
 const types = new Set<string>();
 
-/** 委譲の根(mount の置き場所)。同じ要素に何度置いてもリスナーは 1 組 */
+/** 委譲先(マウント先)。同じ要素に何度マウントしてもリスナーは 1 組 */
 const roots = new Map<Element, { count: number; attached: Set<string>; controller: AbortController }>();
 
 /**
- * イベントごとの配り具合。根は入れ子になりうる(入れ子の静的な要素や島の中の置き場所)ので、
- * 各根は自分が受け持つ宣言(いちばん近い根が自分の要素)だけを配り、残りは外側の根が受けたときに配る。
- * 外側の宣言は、間にある要素(島の中のライブラリ、connect のリスナー)が動いた後に配られる
+ * イベントごとのディスパッチの状況。マウント先は入れ子になりうる(入れ子の静的な要素や Island の中のマウント先)ので、
+ * 各マウント先は自分が受け持つ宣言(いちばん近いマウント先が自分の要素)だけをディスパッチし、残りは外側のマウント先が受けたときにディスパッチする。
+ * 外側の宣言は、間にある要素(Island の中のライブラリ、connect のリスナー)が動いた後にディスパッチされる
  */
 interface Delivery {
-  /** 受けた根と、標的。同じ根が 2 回受けたか、標的が変わったら、同じ Event を dispatch し直したとみなして初めから配る */
+  /** 受けたマウント先と、ターゲット。同じマウント先が 2 回受けたか、ターゲットが変わったら、同じ Event を dispatch し直したとみなして初めからディスパッチする */
   seen: Set<Element>;
   target: EventTarget | null;
-  /** いちばん内側の宣言が配り終えた(bubble でない)。外側の根は配らない */
+  /** いちばん内側の宣言がディスパッチし終えた(bubble でない)。外側のマウント先はディスパッチしない */
   done: boolean;
   /** 宣言の .on({ prevent }) またはハンドラが止めた */
   ours: boolean;
-  /** ランタイムの外(島の中のライブラリなど)が止めた */
+  /** ランタイムの外(Island の中のライブラリなど)が止めた */
   others: boolean;
 }
 const deliveries = new WeakMap<Event, Delivery>();
 
-/** source(とその中のテンプレート)にある data-on のイベントの種類を覚え、今ある根に委譲のリスナーを付ける */
+/** source(とその中のテンプレート)にある data-on のイベントの種類を覚え、今あるマウント先に委譲のリスナーを付ける */
 export function listenFor(source: Document | DocumentFragment | Element) {
   const scan = (from: Document | DocumentFragment | Element) => {
     const all = from instanceof Element && from.hasAttribute("data-on") ? [from, ...from.querySelectorAll("[data-on]")] : [...from.querySelectorAll("[data-on]")];
@@ -50,8 +50,8 @@ export function listenFor(source: Document | DocumentFragment | Element) {
 }
 
 /**
- * 要素を委譲の根にする。置いた先の祖先が stopPropagation しても、根より内側で受けるので効く。
- * Shadow DOM の中の根でも、イベントは根に届く。signal が中断したら外す
+ * 要素を委譲先にする。マウント先の祖先が stopPropagation しても、マウント先より内側で受けるので効く。
+ * Shadow DOM の中のマウント先でも、イベントはマウント先に届く。signal が中断したら外す
  */
 export function listenAt(root: Element, signal: AbortSignal) {
   if (signal.aborted) return;
@@ -73,9 +73,9 @@ export function listenAt(root: Element, signal: AbortSignal) {
 function attach(root: Element, state: { attached: Set<string>; controller: AbortController }, type: string) {
   if (state.attached.has(type)) return;
   state.attached.add(type);
-  // 泡立たないイベント(focus、blur、mouseenter など)は、根まで上がってこないので捕獲で受ける
+  // バブリングしないイベント(focus、blur、mouseenter など)は、マウント先まで上がってこないのでキャプチャで受ける
   const capture = NON_BUBBLING.has(type);
-  // 配達をバッチで包まない。操作(アクション、命令の受け手、props の関数)を 1 つ呼ぶたびに描き終えるので、
+  // ディスパッチをバッチで包まない。アクション(アクション、コマンドの受け手、props の関数)を 1 つ呼ぶたびに描き終えるので、
   // 受け手の中でアクションを呼んだ次の行から、DOM は最新(W38)。まとめたいときは、受け手が batch() で包む
   root.addEventListener(type, event => deliver(root, type, event, capture), { signal: AbortSignal.any([app.signal, state.controller.signal]), capture });
 }
@@ -86,7 +86,7 @@ function entryType(entry: string): string {
 }
 
 function deliver(root: Element, type: string, event: Event, capture: boolean) {
-  // 標的から上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は影の外で付け替えられる)。
+  // ターゲットから上へ。Shadow DOM を越えても辿れるよう composedPath を使う(target は Shadow DOM の外で付け替えられる)。
   // Text ノード、document、window(ページ本体の scroll など)は照合しない
   const composed = event.composedPath();
   let state = deliveries.get(event);
@@ -99,16 +99,16 @@ function deliver(root: Element, type: string, event: Event, capture: boolean) {
   if (event.defaultPrevented && !state.ours) state.others = true;
   const path = composed.filter((n): n is Element => n instanceof Element);
   if (!path.length) return;
-  // 各要素を受け持つ根(いちばん近い委譲の根)
+  // 各要素を受け持つマウント先(いちばん近い委譲先)
   const owners: (Element | null)[] = new Array(path.length);
   let current: Element | null = null;
   for (let i = path.length - 1; i >= 0; i--) {
     if (roots.has(path[i]!)) current = path[i]!;
     owners[i] = current;
   }
-  // 捕獲で受ける種類(泡立たない)は外側の根が先に受けるので、標的にいちばん近い根がまとめて配る
+  // キャプチャで受ける種類(バブリングしない)は外側のマウント先が先に受けるので、ターゲットにいちばん近いマウント先がまとめてディスパッチする
   if (capture && owners[0] !== root) return;
-  // 島の中のライブラリが処理済みにした(defaultPrevented)イベントは、島の外の宣言に配らない(W35)
+  // Island の中のライブラリが処理済みにした(defaultPrevented)イベントは、Island の外の宣言にディスパッチしない(W35)
   const islandAt = path.findIndex(el => el.hasAttribute("data-island"));
   for (let i = 0; i < path.length; i++) {
     if (!capture && owners[i] !== root) continue;
@@ -122,12 +122,12 @@ function deliver(root: Element, type: string, event: Event, capture: boolean) {
     const colon = entry.indexOf(":");
     const flags = entry.slice(0, colon).split("!").slice(1);
     const spec = entry.slice(colon + 1);
-    const at = spec.indexOf("=");   // 引数の束縛の場所にも "=" が入りうる(is(…))ので、最初の "=" で分ける
+    const at = spec.indexOf("=");   // 引数のバインディングのパスにも "=" が入りうる(is(…))ので、最初の "=" で分ける
     const [name, arg] = at < 0 ? [spec, undefined] : [spec.slice(0, at), spec.slice(at + 1)];
     const stopped = event.cancelBubble;
     const prevented = event.defaultPrevented;
     if (flags.includes("prevent")) event.preventDefault();
-    // ハンドラも操作も、宣言したスタンザの例外として知らせる。
+    // ハンドラもアクションも、宣言したスタンザの例外として通知する。
     guardEvent(inst.def.id, () => {
       if (name.startsWith("$handler")) {
         const handler = inst.def.handlers[Number(name.slice("$handler".length))]!;
@@ -138,15 +138,15 @@ function deliver(root: Element, type: string, event: Event, capture: boolean) {
       else action();
     });
     if (!prevented && event.defaultPrevented) state.ours = true;
-    // 既定では、いちばん内側の宣言だけが動く。.on({ bubble: true }) なら外側の宣言にも配る
+    // 既定では、いちばん内側の宣言だけが動く。.on({ bubble: true }) なら外側の宣言にもディスパッチする
     if ((!stopped && event.cancelBubble) || !flags.includes("bubble")) { state.done = true; return; }
   }
 }
 
 /**
- * 泡立たないイベント。置き場所まで上がってこないため捕獲で受ける。
- * `cancel` は <input> では泡立つが <dialog> では泡立たないため捕獲に含める。
- * `resize` は <video> でも泡立たない。
+ * バブリングしないイベント。マウント先まで上がってこないためキャプチャで受ける。
+ * `cancel` は <input> ではバブリングするが <dialog> ではバブリングしないためキャプチャに含める。
+ * `resize` は <video> でもバブリングしない。
  */
 const NON_BUBBLING = new Set<string>([
   "abort", "beforetoggle", "blur", "cancel", "canplay", "canplaythrough", "close", "command",

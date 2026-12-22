@@ -8,17 +8,17 @@
  *     import { click, flush, host, track } from "./testing/dom.ts";   // 最初
  *     import { createRoot, html } from "./index.ts";                    // その後で runtime / render
  *
- * 後ろに回すと、DEV が偽のまま固定され(env.ts は読み込み時に 1 回だけ決める)、開発時の見張りが黙って動かなくなる
+ * 後ろに回すと、DEV が偽のまま固定され(env.ts は読み込み時に 1 回だけ決める)、開発時の DOM 変更検査が黙って動かなくなる
  * (document は mount / createRoot の時に初めて参照するので、順序の誤りはエラーにならない)。
  *
  * ## DOM 実装:happy-dom を選んだ理由(jsdom と、使う API を実際に動かして比べた)
  * - どちらも adoptedStyleSheets / CSSStyleSheet.replaceSync、<template> の content と cloneNode、closest / matches、
  *   MutationObserver と takeRecords、CSS.escape、capture と bubbling、focus と document.activeElement は動いた。
  * - 決め手は <dialog>:happy-dom は show / showModal / close が動き、jsdom は showModal / show が未実装。runtime/ は
- *   ダイアログの取っ手(showModal / close / open)を持つ。jsdom は requestAnimationFrame も既定で無い。
+ *   ダイアログの要素ハンドル(showModal / close / open)を持つ。jsdom は requestAnimationFrame も既定で無い。
  *
  * ## 足りない・違う API(テストでは skip にするか、期待しない)
- * - レイアウトは無い。getBoundingClientRect は 0 を返し、scrollIntoView / ポインタの捕捉は意味を持たない。
+ * - レイアウトは無い。getBoundingClientRect は 0 を返し、scrollIntoView / ポインターキャプチャは意味を持たない。
  * - ブラウザの <dialog> の最上位レイヤー、::backdrop、フォーカスの閉じ込み、Esc での閉じは無い(open 属性と close イベントまで)。
  * - CSS は解析されるだけで、@scope などの適用結果(getComputedStyle)は信頼できない。見た目の検証はできない。
  * - フォーカス系のイベントは、blur / focus を起こす操作(el.focus())で来るが、発火の細部(relatedTarget など)はブラウザと違いうる。
@@ -29,7 +29,7 @@
  * 型・関数だけ(下の GLOBALS)。AbortController / AbortSignal / queueMicrotask / setTimeout / structuredClone は Node のものを使う
  * (happy-dom の window のものに差し替えない。signal を AbortSignal.any で合成するため、Node のものに揃える)。
  *
- * ## 後片付け(afterEach に自動で登録される。import するだけで効く)
+ * ## クリーンアップ(afterEach に自動で登録される。import するだけで効く)
  * runtime/(runtime/index.ts)はモジュール直下に状態を持つ。公開の API だけで戻すために、次の約束にする。
  * - テストの中で作った mount / createRoot の戻り値は、**必ず自前で止めるか track(…) に渡す**。
  *   track は afterEach で作った逆順に止める(mount の stop または RootHandle.stop)。
@@ -37,28 +37,28 @@
  *   createRoot はシングルトン(文書に 1 つ)なので、止めないと次のテストの createRoot が「1 回だけ」で落ちる。
  * - 止めた後に、<body> の中身と <html> / <body> の属性(チャネルが書いた data-* と style)を空にする。
  * - 消してはいけないもの:<head> の <template data-stanza-template>(定義の ID とテンプレートのキャッシュと対応している。
- *   消すと次の定義が「入っている」と思い込んだまま、テンプレートが無くなる)と、adoptedStyleSheets(定義ごとの CSS のキャッシュ)。
- * - 戻らないもの:見張りと委譲のリスナー(文書に付けたまま)、mount テンプレートのキャッシュ。これは戻さなくてよい。
+ *   消すと次の定義が「入っている」と思い込んだまま、テンプレートが無くなる)と、adoptedStyleSheets(スタンザごとの CSS のキャッシュ)。
+ * - 戻らないもの:DOM 変更検査と委譲のリスナー(文書に付けたまま)、mount テンプレートのキャッシュ。これは戻さなくてよい。
  * - 定義とテンプレートはテスト間で再利用する。共有ストアはテストごとに作れば初期値から始められる。
- * - 見張りの数(window.__stanza の violations / renders)は afterEach で 0 に戻す。console.error の差し替えも戻す。
+ * - DOM 変更検査の数(window.__stanza の violations / renders)は afterEach で 0 に戻す。console.error の差し替えも戻す。
  *
  * ## assert の守り(import するだけで効く)
  * 要素どうしの assert.equal / deepEqual が失敗すると、node:assert が差分のために happy-dom の要素を奥まで文字列にし、
  * プロセスが CPU とメモリを使い尽くす。このファイルは assert の比較の関数を包み、DOM のノードを含む比較は自前で比べて、
  * 失敗を短い説明(<tag#id.class>)で報告する。ノードは同一性で比べる。assert.ok(a === b) と書いても同じ。
- * この守りは node:assert と node:assert/strict の両方に効く。別の比較の道具を使うときは、要素を直接渡さないこと。
+ * この守りは node:assert と node:assert/strict の両方に効く。別の比較ライブラリを使うときは、要素を直接渡さないこと。
  *
- * ## 小道具
- * - host(): <body> に置く要素(置き場所)を作って返す。mount(S, host()) のように使う。
+ * ## テストユーティリティ
+ * - host(): <body> に置く要素(マウント先)を作って返す。mount(S, host()) のように使う。
  * - track(h): 止める手段を登録して h をそのまま返す。`const m = track(mount(S, host()))`、`track(createRoot())`。
  * - fire(el, type, init?) / click(el): イベントを発火する(bubbles、cancelable)。click は el.click() ではなく MouseEvent を送る。
  * - flush(): マイクロタスクとタイマー 0 を消化する(await flush())。MutationObserver の通知や defineTask の完了を待つ。
  * - deferred<T>(): 外から resolve / reject できる Promise。defineTask の中身を、テストの好きな時に終わらせる。
  * - captureErrors(): console.error を捕まえる。`const errors = captureErrors(); … errors.calls`(引数の配列の配列)。
  *   戻すのは afterEach に任せてよい(途中で戻すなら errors.restore())。
- * - devStats(): 見張りの数。{ violations, renders }(スタンザの ID ごと)。
- * - assertDev(): 開発時の見張りが動いているか確かめる(動いていなければ throw)。import の順序を誤ると DEV が偽で固定され、
- *   見張りは黙る。見張りを使うテストは、最初の mount / createRoot の後でこれを呼ぶ(見張りは最初の mount / createRoot で付く)。
+ * - devStats(): DOM 変更検査の数。{ violations, renders }(スタンザの ID ごと)。
+ * - assertDev(): 開発時の DOM 変更検査が動いているか確かめる(動いていなければ throw)。import の順序を誤ると DEV が偽で固定され、
+ *   DOM 変更検査は黙る。DOM 変更検査を使うテストは、最初の mount / createRoot の後でこれを呼ぶ(DOM 変更検査は最初の mount / createRoot で付く)。
  * - live(initial): { get, subscribe, set } を返す。mount の props やチャネルの書き込み元に渡す Feed(set で値を変えて通知する)。
  * - input(el, value): 入力欄の value を変えてから input イベントを発火する(fire(el, "input") は value を変えない)。
  */
@@ -168,7 +168,7 @@ function guardAssert(target: AssertModule) {
 guardAssert(assert);
 guardAssert(assert.strict as unknown as AssertModule);
 
-// ---- 後片付け ----
+// ---- クリーンアップ ----
 
 const stops: Array<() => void> = [];
 const restores: Array<() => void> = [];
@@ -179,7 +179,7 @@ export function track<T extends { stop(): void } | (() => void)>(handle: T): T {
   return handle;
 }
 
-/** 手動でも呼べる後片付け(テストの途中で状態を戻したいとき) */
+/** 手動でも呼べるクリーンアップ(テストの途中で状態を戻したいとき) */
 export function cleanup(): void {
   const errors: unknown[] = [];
   for (const restore of restores.splice(0).reverse()) restore();
@@ -193,14 +193,14 @@ export function cleanup(): void {
   const stats = devStats();
   for (const key of Object.keys(stats.violations)) delete stats.violations[key];
   for (const key of Object.keys(stats.renders)) delete stats.renders[key];
-  if (errors.length) throw new AggregateError(errors, "後片付けの stop が投げた");
+  if (errors.length) throw new AggregateError(errors, "クリーンアップの stop が投げた");
 }
 
 afterEach(cleanup);
 
-// ---- 小道具 ----
+// ---- テストユーティリティ ----
 
-/** <body> に置き場所の要素を作る */
+/** <body> にマウント先の要素を作る */
 export function host(tag = "div"): HTMLElement {
   const el = document.createElement(tag);
   document.body.append(el);
@@ -238,14 +238,14 @@ export function captureErrors(): CapturedErrors {
   return { calls, restore };
 }
 
-/** 開発時の見張りが動いているか確かめる。import の順序の誤り(DEV が偽で固定)を、謎の失敗ではなくここで知らせる。最初の mount / createRoot の後に呼ぶ */
+/** 開発時の DOM 変更検査が動いているか確かめる。import の順序の誤り(DEV が偽で固定)を、謎の失敗ではなくここで通知する。最初の mount / createRoot の後に呼ぶ */
 export function assertDev(): void {
   if (!(globalThis as { __stanza?: unknown }).__stanza) {
-    throw new Error("開発時の見張りが動いていません。testing/dom.ts を最初に import したか(DEV は読み込み時に 1 回だけ決まる)、mount / createRoot の後に呼んだかを確かめます");
+    throw new Error("開発時の DOM 変更検査が動いていません。testing/dom.ts を最初に import したか(DEV は読み込み時に 1 回だけ決まる)、mount / createRoot の後に呼んだかを確かめます");
   }
 }
 
-/** 外から渡す、変わる値(Feed と同じ get / subscribe に、set を足したもの) */
+/** テスト用のフィード(Feed と同じ get / subscribe に、set を足したもの) */
 export interface Live<T> { get(): T; subscribe(listener: (value: T) => void, options?: { signal?: AbortSignal }): () => void; set(value: T): void }
 export function live<T>(initial: T): Live<T> {
   let value = initial;
@@ -268,7 +268,7 @@ export function input(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEle
   return fire(el, "input", { data: value, inputType: "insertText" });
 }
 
-/** 開発時の見張りの数(window.__stanza)。スタンザの ID ごとに、規則違反の数と描き直しの数 */
+/** 開発時の DOM 変更検査の数(window.__stanza)。スタンザの ID ごとに、規則違反の数と再描画の数 */
 export function devStats(): { violations: Record<string, number>; renders: Record<string, number> } {
   const stanza = (globalThis as { __stanza?: { violations: Record<string, number>; renders: Record<string, number> } }).__stanza;
   return stanza ?? { violations: {}, renders: {} };

@@ -9,7 +9,7 @@ const Counter = (): Blueprint => {
   return { view: html(jsx("button", { onclick: actions.bump, children: state.bind.n })) };
 };
 
-test("createRoot はコンポーネントなしで起動し、同じルートから複数の場所に置ける", () => {
+test("createRoot はコンポーネントなしで起動し、同じルートから複数の場所にマウントできる", () => {
   const first = host();
   const second = host();
   first.append(document.createElement("p"));
@@ -42,7 +42,7 @@ test("createRoot を 2 回呼ぶと例外になり、先に作ったルートは
   assert.equal(counter.element.textContent, "1");
 });
 
-test("文書の既存の要素は mount の置き先になり、静的な DOM を維持する", async () => {
+test("文書の既存の要素は マウント先になり、静的な DOM を維持する", async () => {
   const errors = captureErrors();
   const header = host("header");
   header.textContent = "静的";
@@ -58,7 +58,7 @@ test("文書の既存の要素は mount の置き先になり、静的な DOM �
   assert.equal(header.parentElement, document.body);
 });
 
-test("スタンザは mount に渡し、<html> と <body> は静的な HTML に置く", () => {
+test("スタンザは mount に渡し、<html> と <body> は静的な HTML に書く", () => {
   assert.throws(() => createRoot(Counter as never), /スタンザは mount/);
   const root = track(createRoot());
   for (const tag of ["html", "body"]) {

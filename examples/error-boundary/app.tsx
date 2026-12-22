@@ -18,7 +18,7 @@ export const App = (): Blueprint => {
           <ErrorLog />
           <p class="note">
             phase は例外の起きた所(event / render など)。stanza は例外が起きたスタンザの ID です。<br />
-            「描き直しで投げる」の後も、状態は進んでいて隣は動き続けます。「直す」で次の描き直しがやり直されます。
+            「再描画で投げる」の後も、状態は進んでいて隣は動き続けます。「直す」で次の再描画がやり直されます。
           </p>
         </main>
       </div>

@@ -1,4 +1,4 @@
-// 対象:src/runtime/bind.ts。SVG の名前空間と xlink:href の束縛(領域をまたぐ抜けの補い)。
+// 対象:src/runtime/bind.ts。SVG の名前空間と xlink:href のバインディング(領域をまたぐ抜けの補い)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -8,7 +8,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-// ---- 実行時の SVG の xlink:href の束縛 ----
+// ---- 実行時の SVG の xlink:href のバインディング ----
 
 const XLINK = "http://www.w3.org/1999/xlink";
 
@@ -45,7 +45,7 @@ function recordAttrCalls() {
 }
 const isXlinkPlain = (c: { args: unknown[] }) => String(c.args[0]).toLowerCase() === "xlink:href";
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("<svg> の中は SVG の名前空間で作り、<foreignObject> の中は HTML の名前空間に戻す", () => {
   const S = (): Blueprint => {
@@ -59,7 +59,7 @@ test("<svg> の中は SVG の名前空間で作り、<foreignObject> の中は H
   assert.equal(place.querySelector("b")!.namespaceURI, "http://www.w3.org/1999/xhtml");
 });
 
-test("SVG の <use xlink:href> の束縛は、名前空間付きの属性として書かれ、変わると書き換わる", () => {
+test("SVG の <use xlink:href> のバインディングは、名前空間付きの属性として書かれ、変わると書き換わる", () => {
   const rec = recordAttrCalls();
   try {
     const place = host();
@@ -76,7 +76,7 @@ test("SVG の <use xlink:href> の束縛は、名前空間付きの属性とし�
   } finally { rec.restore(); }
 });
 
-test("SVG の xlink:href の束縛が許可されない URL になると、名前空間付きで属性が外れる", () => {
+test("SVG の xlink:href のバインディングが許可されない URL になると、名前空間付きで属性が削除される", () => {
   const rec = recordAttrCalls();
   try {
     const place = host();

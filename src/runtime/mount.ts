@@ -1,4 +1,4 @@
-// ルートの handle.mount:既存の DOM の要素の中に、スタンザを 1 つ置く。
+// ルートの handle.mount:既存の DOM の要素の中に、スタンザを 1 つ追加する。
 
 import { type ContextContract, type ContextEntry, type Def, type Feed, type Stanza, type StanzaProps, collectDefs, defOf, isLive } from "../define.ts";
 import { renderStanza, toDOM } from "../render.ts";
@@ -12,32 +12,32 @@ import { start } from "./start.ts";
 import { update } from "./update.ts";
 import { ensureWatch, runtimeWrite } from "./watch.ts";
 
-/** mount の props。関数はそのまま、値は定数か、変わる値(Feed) */
+/** mount の props。関数はそのまま、値は定数か、フィード(Feed) */
 export type MountProps<N> = { readonly [K in keyof N]: N[K] extends (...args: any[]) => unknown ? N[K] : N[K] | Feed<N[K]> };
 export interface MountOptions<N> {
   props?: MountProps<N>;
-  /** このマウントとその子孫へ提供する静的な依存(ルートの提供値を上書きできる) */
+  /** このマウントとその子孫へ提供するコンテキスト(ルートの提供値を上書きできる) */
   context?: readonly ContextEntry<any>[];
   /** 中断したら外す */
   signal?: AbortSignal;
 }
-/** mount の第 3 引数。props に必須の欄があれば、options と props を省けない */
+/** mount の第 3 引数。props に必須のフィールドがあれば、options と props を省けない */
 export type MountArgs<N> = {} extends N
   ? [options?: MountOptions<N>]
   : [options: MountOptions<N> & { props: MountProps<N> }];
 export interface Mounted {
-  /** 置いたスタンザの根の要素 */
+  /** マウントしたスタンザのルート要素 */
   readonly element: Element;
   /** 止めて、DOM から外す。 */
   stop(): void;
 }
 
-/** 定義ごとの mount のテンプレート(1 回だけ作る) */
+/** スタンザごとの mount のテンプレート(1 回だけ作る) */
 const mountTemplates = new Map<Def, DocumentFragment>();
 
 /**
- * ルートの handle.mount の中身:既存の DOM の要素の中に、スタンザを 1 つ置く。命令的なコードから少しずつ入れるための入口。
- * テンプレートは定義ごとに 1 回だけ作り、置くたびに複製する。props の変わる値(Feed)が変わったら描き直す。
+ * ルートの handle.mount の中身:既存の DOM の要素の中に、スタンザを 1 つ追加する。命令的なコードから少しずつ入れるための手段。
+ * テンプレートはスタンザごとに 1 回だけ作り、マウントするたびにクローンする。props のフィード(Feed)が変わったら再描画する。
  * ルートが止まったら一緒に止まる
  */
 export function place<S extends Stanza>(
@@ -64,15 +64,15 @@ export function place<S extends Stanza>(
   const own = new AbortController();
   const signal = AbortSignal.any([app.signal, own.signal, rootSignal, ...(options.signal ? [options.signal] : [])]);
   const props = (options.props ?? {}) as Record<string, unknown>;
-  if (!def.needs && Object.keys(props).length) throw new Error(`${def.id} は定義関数の引数で props を受け取っていないので、props は渡せません`);
-  // もう中断されている signal なら、置かない(abort のリスナーは呼ばれないので、置くと残る)
+  if (!def.needs && Object.keys(props).length) throw new Error(`${def.id} はスタンザの引数で props を受け取っていないので、props は渡せません`);
+  // もう中断されている signal なら、マウントしない(abort のリスナーは呼ばれないので、マウントすると残る)
   if (signal.aborted) return { element: root, stop: () => {} };
-  // connect や props の購読が同期的に停止・失敗しても、置いた要素と購読を巻き戻す。
+  // connect や props の購読が同期的に停止・失敗しても、配置した要素と購読をロールバックする。
   signal.addEventListener("abort", () => runtimeWrite(() => root.remove()), { once: true });
   let inst: Instance | undefined;
   try {
     element.append(root);
-    // 置き先を委譲の根にする。スタンザの connect のリスナーが先に動く。
+    // マウント先を委譲先にする。スタンザの connect のリスナーが先に動く。
     listenAt(element, signal);
     let deps: Record<string, unknown> | undefined;
     if (def.needs) {

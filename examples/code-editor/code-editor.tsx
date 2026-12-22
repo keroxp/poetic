@@ -8,8 +8,8 @@ import * as commands from "./editors.commands.ts";
 
 // ---- CodeMirror の側 ----
 // CodeMirror が挿すスタイル(基本のテーマと EditorView.theme)はレイヤーの外にあるので、レイヤー poetic に入るスタンザの css`…` では
-// 勝てない。中の見た目は css.island`…` に書く。島の要素の下に入れ子にしてレイヤーの外に置くので、CodeMirror の規則と詳細度で勝負になる
-// (島の要素の分だけ属性 1 つ重い)。色は CSS 変数で渡すので、ページのテーマ(shared.css)にそのまま追従する。
+// 勝てない。中の見た目は css.island`…` に書く。Island の要素の下に入れ子にしてレイヤーの外に置くので、CodeMirror の規則と詳細度で勝負になる
+// (Island の要素の分だけ属性 1 つ重い)。色は CSS 変数で渡すので、ページのテーマ(shared.css)にそのまま追従する。
 // 2 つのエディタで同じ見た目を使うので、断片を 1 つ作って両方の style に並べる。
 const editorLook = css.island`
   .cm-editor { height: 100%; color: var(--text); background-color: var(--paper); }
@@ -22,7 +22,7 @@ const editorLook = css.island`
 
 // 選択範囲の色は、CodeMirror の基本のテーマが重いセレクタ(.cm-focused > .cm-scroller > .cm-selectionLayer …)で決めているので、
 // 詳細度で張り合わず、CodeMirror のテーマの仕組み(EditorView.theme)で書く。theme() はクラス名を払い出すだけで DOM に触らない
-// (挿すのは最初の EditorView を作るとき)。定義ごとに 1 回だけ作る。
+// (挿すのは最初の EditorView を作るとき)。スタンザごとに 1 回だけ作る。
 const theme = EditorView.theme({
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "color-mix(in srgb, var(--accent) 25%, transparent)" },
 });
@@ -86,10 +86,10 @@ interface PaneProps {
 }
 
 /**
- * 1 枚のエディタ。CodeMirror の EditorView は島の中に connect で作り、signal が切れたら destroy する。
+ * 1 枚のエディタ。CodeMirror の EditorView は Island の中に connect で作り、signal が切れたら destroy する。
  * 本文はエディタが持つ。状態に入れるのは、読んだ結果(report)と保存した本文(commit)だけ。
  * 状態からエディタへは、revision(本文を入れ直す)と readOnly を subscribe で受けて dispatch する。
- * 書式バーとアウトラインからの命令(太字、行へ移る)は、状態を経ずに命令(createCommand)で受け、自分がアクティブなときだけ実行する。
+ * 書式バーとアウトラインからのコマンド(太字、行へ移る)は、状態を経ずにコマンド(createCommand)で受け、自分がアクティブなときだけ実行する。
  */
 export const EditorPane = (props: Props<PaneProps>): Blueprint => {
   // 状態 → エディタの経路。この 2 つが変わったときだけ subscribe が呼ばれる(report で stats が変わっても呼ばれない)
@@ -103,7 +103,7 @@ export const EditorPane = (props: Props<PaneProps>): Blueprint => {
 
   return {
     view: html(
-      // focusin は島の中(CodeMirror の contenteditable)から泡立ってくるので、委譲の宣言で受けられる
+      // focusin は Island の中(CodeMirror の contenteditable)からバブリングしてくるので、委譲の宣言で受けられる
       <section class="pane" data-current={props.bind.current} onfocusin={props.focus.with(props.bind.id)}>
         <header>
           <span class="title">{props.bind.title}</span>
@@ -123,11 +123,11 @@ export const EditorPane = (props: Props<PaneProps>): Blueprint => {
       header button { padding: 0 8px; }
       .title { font-weight: 600; }
       .mark { color: var(--accent); margin-right: auto; }
-      /* 島そのものの箱はここに、中(.cm-editor から下)の見た目は editorLook(css.island)に書く */
+      /* Island そのものの箱はここに、中(.cm-editor から下)の見た目は editorLook(css.island)に書く */
       .body { height: 260px; }
     `, editorLook],
     connect: ({ use, signal, unsafeElement }) => {
-      // 島の生の要素を CodeMirror に渡す。中の DOM は CodeMirror が作り、書き換える(見張りは島の中を数えない)
+      // Island の DOM 要素を CodeMirror に渡す。中の DOM は CodeMirror が作り、書き換える(DOM 変更検査は Island の中を数えない)
       const el = unsafeElement(use(body));
       const p = use(props);   // 読むたびに今の値を引く
       const id = p.id;
@@ -167,7 +167,7 @@ export const EditorPane = (props: Props<PaneProps>): Blueprint => {
         editor.dispatch({ effects: readOnly.reconfigure(readOnlyExtension(ro)) });
       }, { signal });
 
-      // 命令:全エディタが受け、自分がアクティブなときだけ実行する(宛先は受ける側が決める)
+      // コマンド:全エディタが受け、自分がアクティブなときだけ実行する(宛先は受ける側が決める)
       const whenCurrent = (run: () => void) => () => { if (p.current) { run(); editor.focus(); } };
       use(boldCommand).handle(whenCurrent(() => bold(editor)), { signal });
       use(headingCommand).handle(whenCurrent(() => heading(editor)), { signal });
@@ -205,7 +205,7 @@ export const Workbench = (): Blueprint => {
   };
 };
 
-/** 書式バー:アクティブなエディタに命令を送る。どのエディタが実行するかは、受けたエディタが決める */
+/** 書式バー:アクティブなエディタにコマンドを送る。どのエディタが実行するかは、受けたエディタが決める */
 export const FormatBar = (): Blueprint => {
   const ed = defineStore(editorsStore);
   const boldCommand = defineCommand(commands.bold);
@@ -285,7 +285,7 @@ export const Outline = (): Blueprint => {
   };
 };
 
-/** 条件(present)で置く下書き。外すと signal が切れて EditorView を destroy し、置き直すと空から始まる */
+/** 条件(present)で配置する下書き。外すと signal が切れて EditorView を destroy し、配置し直すと空から始まる */
 export const Scratch = (): Blueprint => {
   const [state, actions] = defineState({ chars: 0 }, { count: (_st, chars: number) => ({ chars }) });
   const body = defineRef(Island);

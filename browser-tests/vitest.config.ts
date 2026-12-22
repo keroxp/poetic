@@ -1,6 +1,6 @@
 // 実ブラウザのテスト(pnpm run test:browsers)。Vitest のブラウザモードで、手元の Chrome と Firefox を webdriverio で操る。
 // 単体テスト(node --test と happy-dom)とは別に走らせる。happy-dom で再現しない CSS・フォーカス・イベントの振る舞いを見る。
-// 走らせるのは browser-tests/run.ts から。プロファイルの置き場所を渡し、終わったら片付ける。
+// 走らせるのは browser-tests/run.ts から。プロファイルの保存先を渡し、終わったら片付ける。
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

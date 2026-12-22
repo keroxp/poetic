@@ -76,7 +76,7 @@ function stanzaList(initial: Item[]) {
   return { List, Row, control, calls };
 }
 
-/** 行のスタンザの「定義全体」の描き直しの回数(行ごとではない)。公開の手段がないので、行要素の data-stanza 属性(内部の書式)から ID を読む。ここだけが依存する */
+/** 行のスタンザの「定義全体」の再描画の回数(行ごとではない)。公開の手段がないので、行要素の data-stanza 属性(内部の書式)から ID を読む。ここだけが依存する */
 const rowStanzaRenders = (li: Element) => devStats().renders[li.getAttribute("data-stanza")!] ?? 0;
 const outputs = (root: ParentNode) => lis(root).map(li => li.querySelector("output")!.textContent);
 const buttonOf = (li: Element, role: string) => li.querySelector(`button[data-role="${role}"]`)!;
@@ -132,7 +132,7 @@ test("mountApp でも、初期の行が描かれ、項目の変化に追従す�
   assert.equal(lis(document)[1], a);
 });
 
-test("mountApp でも、キーが空文字の行は初期の行がそのまま使い回され、重ねて置かれない", () => {
+test("mountApp でも、キーが空文字の行は初期の行がそのまま再利用され、重ねて配置されない", () => {
   const { List, control } = elementList([item(""), item("b")]);
   const App = (): Blueprint => {
     return { view: html(jsx("div", { children: jsx("div", { id: "app", children: jsx(List, {}) }) })) };
@@ -208,7 +208,7 @@ for (const via of ["mount", "mountApp"] as const) {
     const { List, control } = presentRows([{ id: "a", open: false }, { id: "b", open: true }]);
     const root = place(List);
     control.set([{ id: "a", open: true }, { id: "b", open: false }]);
-    // flush を挟まず、操作から戻った時点で揃っている
+    // flush を挟まず、アクションから戻った時点で揃っている
     assert.deepEqual(shown(root), ["a", "-"]);
   });
 
@@ -219,7 +219,7 @@ for (const via of ["mount", "mountApp"] as const) {
     assert.deepEqual(shown(root), ["a", "b", "-"]);
   });
 
-  test(`present で出し入れしても、行の要素は使い回される(${via})`, () => {
+  test(`present で出し入れしても、行の要素は再利用される(${via})`, () => {
     const { List, control } = presentRows([{ id: "a", open: true }, { id: "b", open: true }]);
     const root = place(List);
     const before = lis(root);
@@ -239,7 +239,7 @@ for (const via of ["mount", "mountApp"] as const) {
 
 // ---- 要素の行 ----
 
-test("初期の行が、項目の順に描かれ、束縛が入る", () => {
+test("初期の行が、項目の順に描かれ、バインディングが入る", () => {
   const { List } = elementList([item("a", "ア", true), item("b", "イ")]);
   const m = track(mount(List, host()));
   assert.deepEqual(texts(m.element), ["ア", "イ"]);
@@ -333,7 +333,7 @@ test("同じ値の再設定で、行の要素は変わらない", () => {
   assert.deepEqual(texts(m.element), ["A", "B"]);
 });
 
-test("行の中の束縛(row.bind.x)が、項目の変化で更新される", () => {
+test("行の中のバインディング(row.bind.x)が、項目の変化で更新される", () => {
   const { List, control } = elementList([item("a", "ア"), item("b", "イ")]);
   const m = track(mount(List, host()));
   const [a, b] = lis(m.element);
@@ -344,7 +344,7 @@ test("行の中の束縛(row.bind.x)が、項目の変化で更新される", ()
   assert.equal(b!.getAttribute("data-done"), "false");
 });
 
-test("並べ替えと同時に値が変わっても、束縛は正しい行に入る", () => {
+test("並べ替えと同時に値が変わっても、バインディングは正しい行に入る", () => {
   const { List, control } = elementList([item("a", "ア"), item("b", "イ")]);
   const m = track(mount(List, host()));
   const [a, b] = lis(m.element);
@@ -378,7 +378,7 @@ test("キーが重複すると、描くときに例外になる", () => {
   assert.throws(() => mount(List, host()), /一覧のキー a が重複しています/);
 });
 
-test("更新で重複したキーが入ると、例外が onError に知らされる", () => {
+test("更新で重複したキーが入ると、例外が onError に通知される", () => {
   const { List, control } = elementList([item("a")]);
   const errors = collectErrors();
   track(mount(List, host()));
@@ -423,7 +423,7 @@ test("行のスタンザの connect は、行ごとに 1 回だけ動き、並�
   assert.deepEqual(calls.aborted, []);
 });
 
-test("行の props の束縛が変わると、行の表示が更新され、行の状態は保たれる", () => {
+test("行の props のバインディングが変わると、行の表示が更新され、行の状態は保たれる", () => {
   const { List, control } = stanzaList([item("a", "ア"), item("b", "イ")]);
   const m = track(mount(List, host()));
   click(buttonOf(lis(m.element)[0]!, "inc"));
@@ -432,7 +432,7 @@ test("行の props の束縛が変わると、行の表示が更新され、行�
   assert.deepEqual(outputs(m.element), ["1", "0"]);
 });
 
-test("props が変わった行だけ描き直され、変わらない行は描き直されない", () => {
+test("props が変わった行だけ再描画され、変わらない行は再描画されない", () => {
   const { List, control } = stanzaList([item("a", "ア"), item("b", "イ"), item("c", "ウ")]);
   const m = track(mount(List, host()));
   assertDev();
@@ -440,7 +440,7 @@ test("props が変わった行だけ描き直され、変わらない行は描�
   control.set([item("a", "ア"), item("b", "イ2"), item("c", "ウ")]);
   assert.equal(rowStanzaRenders(lis(m.element)[0]!) - before, 1);
   assert.deepEqual(lis(m.element).map(li => li.querySelector("b")!.textContent), ["ア", "イ2", "ウ"]);
-  // 何も変わらなければ描き直さない
+  // 何も変わらなければ再描画しない
   control.set([item("a", "ア"), item("b", "イ2"), item("c", "ウ")]);
   assert.equal(rowStanzaRenders(lis(m.element)[0]!) - before, 1);
 });
@@ -455,7 +455,7 @@ test("行がなくなると、その行の connect の signal が中断され、
   assert.equal(lis(m.element).length, 2);
 });
 
-test("外れた行の状態操作は、もう描き直しも表示の変更も起こさない", () => {
+test("取り除かれた行のアクションは、もう再描画も表示の変更も起こさない", () => {
   const { List, control, calls } = stanzaList([item("a"), item("b")]);
   const m = track(mount(List, host()));
   assertDev();
@@ -543,7 +543,7 @@ test("行のスタンザに子要素は渡せない", () => {
   assert.throws(() => mount(Bad, host()), /一覧の行のスタンザに子要素は渡せません/);
 });
 
-test("行のスタンザに row.value を渡すと、項目の参照が同じなら描き直さず、作り直した項目だけ描き直す", () => {
+test("行のスタンザに row.value を渡すと、項目の参照が同じなら再描画しず、作り直した項目だけ再描画する", () => {
   const Row = (props: Props<{ item: Item }>): Blueprint => {
     return {
       view: html(jsx("li", { children: props.bind.item.bind.label })),
@@ -565,13 +565,13 @@ test("行のスタンザに row.value を渡すと、項目の参照が同じな
   const base = total();
   const current = [item("a"), item("b"), item("c")];
   control.set(current);
-  // 値が同じでも参照が違えば作り直し:3 行とも描き直される
+  // 値が同じでも参照が違えば作り直し:3 行とも再描画される
   assert.equal(total() - base, 3);
   const same = [...current];
   control.set(same);
-  assert.equal(total() - base, 3, "参照が同じなら描き直さない");
+  assert.equal(total() - base, 3, "参照が同じなら再描画しない");
   control.set([same[0]!, { ...same[1]!, label: "B2" }, same[2]!]);
-  assert.equal(total() - base, 4, "作り直した項目だけ描き直す");
+  assert.equal(total() - base, 4, "作り直した項目だけ再描画する");
   assert.deepEqual(lis(m.element), [a, b, c]);
   assert.deepEqual(texts(m.element), ["A", "B2", "C"]);
 });
@@ -662,7 +662,7 @@ test("閉じている間に項目が変わっても、開いたときに最新�
   assert.deepEqual(childRows(src).map(nameOf), ["x", "y"]);
 });
 
-test("再帰:行のスタンザが自分自身の一覧を置け、深さごとに状態が独立する", () => {
+test("再帰:行のスタンザが自分自身の一覧を配置でき、深さごとに状態が独立する", () => {
   const deep = leaf("root", [leaf("m", [leaf("n", [], "/root/m")], "/root"), leaf("k", [], "/root")]);
   const { Tree } = treeApp([deep]);
   const m = track(mount(Tree, host()));
@@ -753,7 +753,7 @@ test("同じスタンザを 2 か所に mount しても、一覧は互いに独�
   assert.deepEqual(texts(two.element), ["A", "B"]);
 });
 
-test("止めた後は、一覧の操作で DOM が変わらない", () => {
+test("止めた後は、一覧のアクションで DOM が変わらない", () => {
   const { List, control } = elementList([item("a")]);
   const m = mount(List, host());
   const root = m.element;
@@ -780,7 +780,7 @@ test("ストアから作る一覧(defineEach(store, …))が、ストアの状�
   assert.equal(lis(m.element)[1], a);
 });
 
-test("一覧の描き直しで console.error が出ない(開発時の見張りに違反がない)", async () => {
+test("一覧の再描画で console.error が出ない(開発時の DOM 変更検査に違反がない)", async () => {
   const errors = captureErrors();
   const { List, control } = elementList([item("a"), item("b")]);
   track(mount(List, host()));
@@ -790,7 +790,7 @@ test("一覧の描き直しで console.error が出ない(開発時の見張り�
   assert.deepEqual(errors.calls, []);
 });
 
-test("1 つの defineEach の map を 2 か所に書くと、例外で知らせて defineEach を 2 つ宣言するよう案内する", () => {
+test("1 つの defineEach の map を 2 か所に書くと、例外で通知して defineEach を 2 つ宣言するよう案内する", () => {
   const Twice = (): Blueprint => {
     const [state] = defineState({ items: [item("a")] }, {});
     const rows = defineEach(state, st => st.items, i => i.id);
@@ -802,7 +802,7 @@ test("1 つの defineEach の map を 2 か所に書くと、例外で知らせ�
   assert.throws(() => mount(Twice, host()), /map は 1 か所にだけ書きます.*defineEach を 2 つ宣言します/);
 });
 
-test("同じ元とキーで defineEach を 2 つ宣言すれば、同じ一覧を 2 か所に描け、どちらも変化に追従し、行の要素はそれぞれの一覧の行を返す", () => {
+test("同じソースとキーで defineEach を 2 つ宣言すれば、同じ一覧を 2 か所に描け、どちらも変化に追従し、行の要素はそれぞれの一覧の行を返す", () => {
   type Handle = ElementHandle | undefined;
   const control: { set(items: Item[]): void; elements(key: string): [Handle, Handle] } = {
     set: () => { throw new Error("まだ描かれていません"); },
@@ -833,7 +833,7 @@ test("同じ元とキーで defineEach を 2 つ宣言すれば、同じ一覧�
   assert.equal(lis(ul)[0], ulB);
   assert.equal(lis(ol)[0], olB);
   const [te, pe] = control.elements("c");
-  // 行の要素の取っ手は、それぞれ自分の一覧の行を指す
+  // 行の要素ハンドルは、それぞれ自分の一覧の行を指す
   const [ulC, olC] = [lis(ul)[1]!, lis(ol)[1]!];
   assert.ok(te!.contains(ulC) && !te!.contains(olC));
   assert.ok(pe!.contains(olC) && !pe!.contains(ulC));

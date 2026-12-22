@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("状態が変わった後の use(defineDerived).get() は、購読していなくても今の値を返す", () => {
   let get!: () => { double: number };

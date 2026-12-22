@@ -1,4 +1,4 @@
-// 対象:style={{ "--x": … }}(要素ごとのカスタムプロパティの束縛)。render.ts の検査、bind.ts の書き込み、行・起動の段取り。
+// 対象:style={{ "--x": … }}(要素ごとのカスタムプロパティのバインディング)。render.ts の検査、bind.ts の書き込み、行・初期化のプラン。
 // testing/dom.ts を最初に import する。
 
 import { assertDev, devStats, flush, host, track } from "../testing/dom.ts";
@@ -16,7 +16,7 @@ const prop = (el: Element, name: string) => (el as HTMLElement).style.getPropert
 const nameOf = (el: Element, label: string) => [...(el.getAttribute("style") ?? "").matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]!).find(n => n.startsWith(`${label}-`));
 const styleOf = (el: Element, label: string) => { const name = nameOf(el, label); return name === undefined ? "" : prop(el, name); };
 
-test("束縛は変わったときだけ style.setProperty で書き、null と undefined は removeProperty で外す", () => {
+test("バインディングは変わったときだけ style.setProperty で書き、null と undefined は removeProperty で外す", () => {
   const writes: string[] = [];
   const control = { set: (_v: number | null | undefined) => {} };
   const S = (): Blueprint => {
@@ -48,7 +48,7 @@ test("束縛は変わったときだけ style.setProperty で書き、null と u
   assert.equal(prop(el, name), "");
 });
 
-test("有限の数値以外(文字列・NaN・Infinity)の束縛は、書かずに例外にする", () => {
+test("有限の数値以外(文字列・NaN・Infinity)のバインディングは、書かずに例外にする", () => {
   const make = (initial: unknown) => (): Blueprint => {
     const v = defineName("v");
     const [state] = defineState({ v: initial }, {});
@@ -60,7 +60,7 @@ test("有限の数値以外(文字列・NaN・Infinity)の束縛は、書かず�
   }
 });
 
-test("行の中の束縛:行ごとに書き、変わった行だけ当て直す(行の段取りで 2 行目以降も効く)", () => {
+test("行の中のバインディング:行ごとに書き、変わった行だけ更新する(行のプランで 2 行目以降も効く)", () => {
   type Item = { id: string; x: number };
   const control = { set: (_i: Item[]) => {} };
   const S = (): Blueprint => {
@@ -82,7 +82,7 @@ test("行の中の束縛:行ごとに書き、変わった行だけ当て直す(
   assert.deepEqual(lis().map(read), [["1", "1"], ["20", "20"], ["3", "3"], ["4", "4"]]);
 });
 
-test("起動の段取り:同じスタンザを 2 つ置いても、2 つ目の束縛が(探さずに)効く", () => {
+test("初期化のプラン:同じスタンザを 2 つ配置しても、2 つ目のバインディングが(探さずに)効く", () => {
   const controls: ((v: number) => void)[] = [];
   const Cell = (): Blueprint => {
     const [state, actions] = defineState({ v: 0 }, { set: (_s, v: number) => ({ v }) });
@@ -115,7 +115,7 @@ test("-- で始まらないキー、文字列やオブジェクト以外の styl
   assert.throws(() => renderStanza(defOf((): Blueprint => ({ view: html(jsx("p", { STYLE: { "--x": 1 } })) }))), /style 属性は書けません/);
 });
 
-test("束縛した変数が inherits: false の @property で登録されていなければ、描画時の例外", () => {
+test("バインドした変数が inherits: false の @property で登録されていなければ、描画時の例外", () => {
   const S = (style?: ReturnType<typeof css>) => (): Blueprint => {
     const x = defineName("x");
     return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), ...(style ? { style } : {}) };
@@ -131,9 +131,9 @@ test("束縛した変数が inherits: false の @property で登録されてい�
     return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css`@property --${x} { syntax: "<number>"; initial-value: 0; inherits: false; }` };
   };
   assert.doesNotThrow(() => renderStanza(defOf(U)));
-  // 登録のない直書きの名前は、そもそも @property に書けない(defineName の名前だけ)ので、束縛もできない
+  // 登録のない直書きの名前は、そもそも @property に書けない(defineName の名前だけ)ので、バインディングもできない
   const V = (): Blueprint => ({ view: html(jsx("p", { style: { "--raw": 1 } })), style: css`@property --raw { syntax: "<number>"; inherits: false; initial-value: 0; }` });
-  assert.throws(() => renderStanza(defOf(V)), /大域/);
+  assert.throws(() => renderStanza(defOf(V)), /グローバル/);
 });
 
 test("@property の検査(描画時):@property と inherits: false があること(大文字でも通る)。syntax と initial-value は見ない(開発時にブラウザが確かめる)", () => {
@@ -160,7 +160,7 @@ test("css.island の中の @property は登録されないので、検査は理�
   })), /css\.island の中の @property は登録されません/);
 });
 
-test("行の中の一覧(row.each)と、present で出し入れする要素の中でも束縛が効く", async () => {
+test("行の中の一覧(row.each)と、present で出し入れする要素の中でもバインディングが効く", async () => {
   type Leaf = { id: string; n: number };
   type Group = { id: string; items: Leaf[] };
   const control = { set: (_g: Group[]) => {}, toggle: (_v: boolean) => {} };
@@ -194,7 +194,7 @@ test("行の中の一覧(row.each)と、present で出し入れする要素の�
   assert.deepEqual(devStats().violations, {});
 });
 
-test("ランタイムの style の書き込みは、開発時の見張りに違反として数えられない", async () => {
+test("ランタイムの style の書き込みは、開発時の DOM 変更検査に違反として数えられない", async () => {
   const control = { set: (_v: number) => {} };
   const S = (): Blueprint => {
     const v = defineName("v");

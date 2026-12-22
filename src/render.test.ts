@@ -5,14 +5,14 @@ import { jsx } from "./jsx-runtime.ts";
 import { renderStanza, toHTML, type Rendered } from "./render.ts";
 import { renderChildren } from "./testing/render.ts";
 
-/** テストの置き場所になるスタンザの根 */
+/** テストの配置箇所になるスタンザのルート要素 */
 const doc = (...children: unknown[]) => jsx("div", { children });
-/** 置き場所に描いたマークアップ */
+/** 配置箇所に描いたマークアップ */
 const markup = (rendered: Rendered) => rendered.mounts.map(m => toHTML(m.nodes)).join("");
-/** スタンザを 1 つ置いたページを描く */
+/** スタンザを 1 つ配置したページを描く */
 const place = (S: unknown) => markup(renderChildren((): Blueprint => ({ view: html(doc(jsx(S, {}))) })));
 
-test("定義関数は { view, style, connect } を返す。ほかの欄や view の欠けはエラーにする", () => {
+test("スタンザは { view, style, connect } を返す。ほかのフィールドや view の欠けはエラーにする", () => {
   const ok = (): Blueprint => {
     return { view: html(jsx("p", {})), style: css`p { margin: 0; }`, connect: () => {} };
   };
@@ -26,7 +26,7 @@ test("定義関数は { view, style, connect } を返す。ほかの欄や view 
   assert.throws(() => defOf((): Blueprint => ({ view: html(jsx("p", {})), style: 1 }) as never), /style には css`…`/);
 });
 
-test("根の直下の子は、書いた順に根の末尾に足す。ルートが持つ要素も置ける", () => {
+test("ルート要素の直下の子は、書いた順にルート要素の末尾に足す。ルートが持つ要素も配置できる", () => {
   const A = (): Blueprint => {
     return { view: html(jsx("aside", {})) };
   };
@@ -44,7 +44,7 @@ test("根の直下の子は、書いた順に根の末尾に足す。ルート�
   ]);
 });
 
-test("mount のテンプレート:置き場所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
+test("mount のテンプレート:配置箇所の値なしで 1 回だけ描き、ID は既にあるものに続ける", () => {
   const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     const [state] = defineState({ n: 3 }, {});
     return { view: html(jsx("h1", { children: [jsx("b", { children: props.bind.text }), jsx("i", { children: state.bind.n })] })), style: css`b { color: red; }` };
@@ -57,7 +57,7 @@ test("mount のテンプレート:置き場所の値なしで 1 回だけ描き�
   assert.match(r.css, /@scope \(\[data-stanza="1"\]\)/);
 });
 
-test("ID はルートから辿った順に振る。同じスタンザは何度置いても 1 つ", () => {
+test("ID はルートから辿った順に振る。同じスタンザは何度配置しても 1 つ", () => {
   const Leaf = (): Blueprint => {
     return { view: html(jsx("i", {})) };
   };
@@ -78,7 +78,7 @@ test("ID はルートから辿った順に振る。同じスタンザは何度�
   assert.match(markup(renderChildren(App)), /^<div data-stanza="1">/);
 });
 
-test("view は定義の時点で確定する。自分自身や後ろで定義したスタンザも置ける", () => {
+test("view はスタンザの実行時に確定する。自分自身や後ろで定義したスタンザも配置できる", () => {
   const Tree = (): Blueprint => {
     return { view: html(jsx("li", { children: jsx("ul", { children: [jsx(Tree, {}), jsx(Later, {})] }) })) };
   };
@@ -100,7 +100,7 @@ test("ref の名前は宣言の順に振る", () => {
   assert.deepEqual(Object.keys(defOf(Two).refs), ["0", "1"]);
 });
 
-test("present:束縛なら出し入れするテンプレートを書き、真偽値ならその場で決める", () => {
+test("present:バインディングなら出し入れするテンプレートを書き、真偽値ならその場で決める", () => {
   const Card = (): Blueprint => {
     return { view: html(jsx("aside", {})) };
   };
@@ -122,10 +122,10 @@ test("present:束縛なら出し入れするテンプレートを書き、真偽
   assert.doesNotMatch(out, /never/);
   assert.match(out, /<p class="always">/);
 
-  assert.throws(() => jsx("p", { present: "yes" }), /present には真偽値の束縛/);
+  assert.throws(() => jsx("p", { present: "yes" }), /present には真偽値のバインディング/);
 });
 
-test("props を受け取るスタンザは、置き場所で受け取った値を描く", () => {
+test("props を受け取るスタンザは、配置箇所で受け取った値を描く", () => {
   const Title = (props: PropsHandle<{ text: string }>): Blueprint => {
     return { view: html(jsx("h1", { children: props.bind.text })) };
   };
@@ -144,7 +144,7 @@ test("view は html(…) で包む(包み忘れは型エラー)", () => {
   assert.ok(defOf(Bare).tree);
 });
 
-test("defineName は衝突しない名前を返し、スタンザの大域の at-rule は defineName の名前に限る", () => {
+test("defineName は衝突しない名前を返し、スタンザのグローバルな at-rule は defineName の名前に限る", () => {
   const A = (): Blueprint => {
     const spin = defineName("spin");
     const prop = defineName("angle");
@@ -170,17 +170,17 @@ test("defineName は衝突しない名前を返し、スタンザの大域の at
   assert.match(out, /@property --angle-\d+/);
 
   const literal = (style: string) => (): Blueprint => ({ view: html(doc(jsx((): Blueprint => ({ view: html(jsx("p", {})), style: style as never }), {}))) });
-  assert.throws(() => renderChildren(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」は大域です.*defineName/);
+  assert.throws(() => renderChildren(literal("@keyframes spin { to { rotate: 1turn } }")), /@keyframes の名前「spin」はグローバルです.*defineName/);
   assert.throws(() => renderChildren(literal("@-webkit-keyframes spin { to { rotate: 1turn } }")), /@keyframes/);
   assert.throws(() => renderChildren(literal("@property --x { syntax: '<length>'; inherits: false; initial-value: 0px; }")), /@property の名前「x」/);
   assert.throws(() => renderChildren(literal('@font-face { font-family: "Brand"; src: local(Arial); }')), /@font-face の名前「Brand」/);
   // コメントの中は見ない
   assert.doesNotThrow(() => renderChildren(literal("/* @keyframes spin */ :scope { margin: 0; }")));
-  // defineName の引数と、定義関数のあとの呼び出し
+  // defineName の引数と、スタンザのあとの呼び出し
   assert.throws(() => defOf((): Blueprint => { defineName("1x"); return { view: html(jsx("p", {})) }; }), /defineName には英数字/);
   let late!: (label: string) => string;
   defOf((): Blueprint => { late = defineName; return { view: html(jsx("p", {})) }; });
-  assert.throws(() => late("x"), /defineName は定義関数の中で/);
+  assert.throws(() => late("x"), /defineName はスタンザの中で/);
 });
 
 test("<style> と <script> の中身は書けない(style 属性と同じ安全策)。中身のない <script src> は書ける", () => {
@@ -194,7 +194,7 @@ test("<style> と <script> の中身は書けない(style 属性と同じ安全�
   assert.match(place(inside(jsx("script", { type: "module", src: "/x.js" }))), /<script type="module" src="\/x.js"><\/script>/);
 });
 
-test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-on に書き出す", () => {
+test("名前付きの引数:.with({ … }) はバインディングと定数を混ぜて data-on に書き出す", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ id: "a", mode: "pin" as "pin" | "preview" }, {
       open: (st, arg: { id: string; mode: "pin" | "preview"; count?: number }) => ({ ...st, id: arg.id, mode: arg.mode }),
@@ -209,13 +209,13 @@ test("名前付きの引数:.with({ … }) は束縛と定数を混ぜて data-o
   assert.throws(() => defOf((): Blueprint => {
     const [, actions] = defineState({}, { go: (st, _: { x: object }) => st });
     return { view: html(jsx("button", { onclick: actions.go.with({ x: {} as never }) })) };
-  }), /書けるのは、束縛か、文字列・数値・真偽値・null/);
+  }), /書けるのは、バインディングか、文字列・数値・真偽値・null/);
 
   const CheckActionFields = (): Blueprint => {
     const [, actions] = defineState({ n: 1 }, { go: (st, _: { id: string }) => st });
-    // @ts-expect-error 欄の型が違う
+    // @ts-expect-error フィールドの型が違う
     void actions.go.with({ id: 1 });
-    // @ts-expect-error ない欄
+    // @ts-expect-error ないフィールド
     void actions.go.with({ id: "a", extra: 1 });
     return { view: html(jsx("p", {})) };
   };
@@ -233,7 +233,7 @@ test("defineState を複数書いて同じ名前のアクションがあって�
   assert.match(out, /data-on="click:1\.toggle"/);
 });
 
-test("defineTask は操作と状態(pending、error)を宣言し、マークアップに書ける", () => {
+test("defineTask はアクションと状態(pending、error)を宣言し、マークアップに書ける", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ body: "", id: "a" }, { loaded: (st, body: string) => ({ ...st, body }) });
     const load = defineTask(async (id: string) => `body of ${id}`, { mode: "replace", done: actions.loaded });
@@ -262,7 +262,7 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
     // @ts-expect-error done の引数の型が結果と違う
     defineTask(async () => "x", { done: actions.set });
     const t = defineTask(async (id: string) => id);
-    // @ts-expect-error 引数の要る操作は、そのままでは引数なしの操作にならない(.with が要る)
+    // @ts-expect-error 引数の要るアクション参照は、そのままでは引数なしのアクション参照にならない(.with が要る)
     const bare: ActionRef<[]> = t.run;
     void bare;
     return { view: html(jsx("p", {})) };
@@ -270,7 +270,7 @@ test("defineTask は操作と状態(pending、error)を宣言し、マークア�
   void CheckTaskActions;
 });
 
-test("ストア:どの深さのスタンザも defineStore で束縛と操作を書く", () => {
+test("ストア:どの深さのスタンザも defineStore でバインディングとアクションを書く", () => {
   const editor = createStore({
     initial: { title: "a", dirty: false, items: [] as { id: string; text: string }[] },
     actions: {
@@ -309,7 +309,7 @@ test("ストア:どの深さのスタンザも defineStore で束縛と操作を
 
   const CheckStoreRead = (): Blueprint => {
     const ed = defineStore(editor);
-    // @ts-expect-error ない欄
+    // @ts-expect-error ないフィールド
     void ed.bind.nope;
     // @ts-expect-error 引数の型が違う
     void ed.actions.open.with({ id: 1 } as never as Binding<number>);

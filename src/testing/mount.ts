@@ -39,7 +39,7 @@ export function collectErrors(): { error: unknown; info: ErrorInfo }[] {
   return errors;
 }
 
-/** ルートを省いてスタンザを置く。暗黙のルートはテスト終了時に止める。 */
+/** ルートを省いてスタンザをマウントする。暗黙のルートはテスト終了時に止める。 */
 export function mount<S extends Stanza>(stanza: S, element: Element, ...options: MountArgs<StanzaProps<S>>): Mounted {
   if (!current) {
     const onError = pendingOnError;

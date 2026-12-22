@@ -1,4 +1,4 @@
-// 対象:src/runtime/observe.ts。明示的セレクタ購読 watch。
+// 対象:src/runtime/observe.ts。セレクターによる購読 watch。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, live, track } from "../testing/dom.ts";
@@ -137,7 +137,7 @@ test("watch の immediate effect が同期的に状態を変えても、その�
   off();
 });
 
-test("watch の immediate effect が投げると購読を外して例外を投げ直す", () => {
+test("watch の immediate effect が投げると購読を解除して例外を投げ直す", () => {
   const store = createStore({
     initial: { n: 0 },
     actions: { inc: st => ({ n: st.n + 1 }) },

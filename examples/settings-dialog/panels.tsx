@@ -31,7 +31,7 @@ export const GeneralPanel = (props: Props<{
   };
 };
 
-/** 見た目のパネル。操作は静的コンテキストから受け取り、フォーム欄は差分プロパティ同期で揃える。 */
+/** 見た目のパネル。アクションはコンテキストから受け取り、フォームコントロールはプロパティのバインディングで揃える。 */
 export const AppearancePanel = (props: Props<model.Appearance>): Blueprint => {
   const appearance = defineContext(appearanceContext);
   const size = defineRef("input");
@@ -59,7 +59,7 @@ export const AppearancePanel = (props: Props<model.Appearance>): Blueprint => {
 };
 
 /**
- * 文字のプレビュー。<FontPreview present={…} /> で置かれ、見た目のタブを開いている間だけ DOM ごとある。
+ * 文字のプレビュー。<FontPreview present={…} /> で配置され、見た目のタブを開いている間だけ DOM ごとある。
  * 外すと状態も捨てるので、開き直すと最初の文に戻る。
  */
 export const FontPreview = (): Blueprint => {
@@ -133,7 +133,7 @@ export const ShortcutRow = (props: Props<ShortcutRowProps>): Blueprint => {
 };
 
 /**
- * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を置くので、行ごとにインスタンスができる(attach)。
+ * ショートカットのパネル。一覧の行にスタンザ(ShortcutRow)を配置するので、行ごとにインスタンスができる。
  */
 export const ShortcutsPanel = (props: Props<{
   shortcuts: model.Shortcut[];

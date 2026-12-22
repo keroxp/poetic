@@ -23,7 +23,7 @@ test("ルートの mount で props を渡せ、片方だけ停止できる", () 
   });
 });
 
-test("スタンザが管理する要素への mount は拒否され、島の要素には置ける", () => {
+test("スタンザが管理する要素への mount は拒否され、Island の要素にはマウントできる", () => {
   let island!: IslandElement;
   const App = (): Blueprint => {
     const ref = defineRef(Island);

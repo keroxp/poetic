@@ -4,7 +4,7 @@ import * as model from "./reader.model.ts";
 interface Opened { id: string; pin: boolean; body: string }
 
 /**
- * 非同期の操作(defineTask)と、名前付きの引数(.with({ … }))。
+ * タスク(defineTask)と、名前付きの引数(.with({ … }))。
  * - 読み込み(replace):別の文書を開いたら、前の読み込みを取り消して結果を捨てる
  * - 保存(queue):続けて押しても、前の保存が終わってから順に行う
  * - 送信(drop):実行中の二度押しを捨てる
@@ -45,7 +45,7 @@ export const Reader = (): Blueprint => {
     saves: `保存した回数:${st.saves}`,
     sends: `送信した回数:${st.sends}`,
   }));
-  const failSave = defineInitial(state, st => st.failSave);   // チェックの初期値。後はクリックで欄と状態が一緒に変わる
+  const failSave = defineInitial(state, st => st.failSave);   // チェックの初期値。後はクリックでフォームコントロールと状態が一緒に変わる
 
   return {
     view: html(

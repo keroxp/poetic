@@ -56,7 +56,7 @@ test("css.island の CSS は、同じシートでレイヤー poetic の後ろ�
   assert.match(text, /^@layer poetic \{\n@scope [^\n]*\{\n:scope \{ color: red; \}\n\}\n\}\n@scope [^\n]*\{\n\[data-island\] \{\n\.cm-line \{ color: blue; \}\n\}\n\}$/);
 });
 
-test("起動し直しても、同じスタンザの CSS は重ねて入らない", () => {
+test("初期化し直しても、同じスタンザの CSS は重ねて入らない", () => {
   const App = (): Blueprint => {
     return { view: html(body()), style: css`:scope { padding: 0; }` };
   };
@@ -66,11 +66,11 @@ test("起動し直しても、同じスタンザの CSS は重ねて入らない
   assert.equal(document.adoptedStyleSheets.length, count);
 });
 
-// ---- 開発時:束縛したカスタムプロパティの @property を、ブラウザが受け付けたか(happy-dom は @property を残さないので、シートを差し替えて確かめる)
+// ---- 開発時:バインドしたカスタムプロパティの @property を、ブラウザが受け付けたか(happy-dom は @property を残さないので、シートを差し替えて確かめる)
 const property = (name: string, inherits = false) => ({ name, syntax: '"<number>"', inherits });
 const nested = (...rules: unknown[]) => ({ cssRules: [{ cssRules: [{ cssRules: rules }] }] });   // @layer > @scope > 入れ子
 
-test("@property が捨てられていれば、スタンザの名前と変数の名前を書いて違反として知らせる(例外にはしない)", () => {
+test("@property が捨てられていれば、スタンザの名前と変数の名前を書いて違反として通知する(例外にはしない)", () => {
   const errors = captureErrors();
   try {
     checkRegistered(nested(), "Pane", ["--x-1"], () => true);   // 規則が残っていない
@@ -82,7 +82,7 @@ test("@property が捨てられていれば、スタンザの名前と変数の�
   assert.equal(devStats().violations.Pane, 2);
 });
 
-test("@property が残っていれば(@layer・@scope・入れ子の中でも)知らせない。残らない環境では確かめない", () => {
+test("@property が残っていれば(@layer・@scope・入れ子の中でも)通知しない。残らない環境では確かめない", () => {
   const errors = captureErrors();
   try {
     checkRegistered(nested(property("--x-1"), property("--z-3")), "Pane", ["--x-1", "--z-3"], () => true);
@@ -92,7 +92,7 @@ test("@property が残っていれば(@layer・@scope・入れ子の中でも)�
   assert.equal(devStats().violations.Pane ?? 0, 0);
 });
 
-test("この環境(happy-dom)は @property を残さないので、束縛したスタンザを置いても確認は飛ばされる", () => {
+test("この環境(happy-dom)は @property を残さないので、バインドしたスタンザを配置しても確認は飛ばされる", () => {
   const S = (): Blueprint => {
     const x = defineName("x");
     return { view: html(jsx("p", { style: { [`--${x}`]: 1 } })), style: css`@property --${x} { syntax: "<number>"; inherits: false; }` };

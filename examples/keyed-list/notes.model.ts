@@ -1,4 +1,4 @@
-// メモの一覧の状態と遷移。DOM を知らない純粋な関数だけを置く。
+// メモの一覧の状態と状態遷移関数。DOM を知らない純粋な関数だけを置く。
 
 export interface Note {
   id: string;
@@ -18,7 +18,7 @@ export interface ListState {
   nextId: number;
 }
 
-/** 一覧の 1 行に写す値。行のマークアップは row.bind.xxx でこれを読む。 */
+/** 一覧の 1 行に反映する値。行のマークアップは row.bind.xxx でこれを読む。 */
 export interface Row {
   id: string;
   title: string;
@@ -117,5 +117,5 @@ export const finishRename = (st: ListState, title: string | null, now: number): 
   };
 };
 
-/** 状態の遷移。スタンザは defineState(initial, actions) で使う。 */
+/** 状態遷移関数。スタンザは defineState(initial, actions) で使う。 */
 export const actions = { add, remove, select, toggleStar, setSort, touch, startRename, finishRename };

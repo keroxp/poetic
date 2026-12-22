@@ -1,4 +1,4 @@
-// リッチテキストの欄の状態。本文の HTML は、確定(保存)したものだけを持つ。入力中の中身は島(contenteditable)が持つ。
+// リッチテキストの欄の状態。本文の HTML は、確定(保存)したものだけを持つ。入力中の中身は Island(contenteditable)が持つ。
 
 export interface NoteState {
   /** 保存した本文(HTML) */
@@ -8,7 +8,7 @@ export interface NoteState {
 }
 
 export const initial: NoteState = {
-  body: "<p>ここに書きます。<b>太字</b>や<i>斜体</i>、箇条書きが使えます。</p><ul><li>中身は島(contenteditable)が持つ</li><li>保存すると状態に入る</li></ul>",
+  body: "<p>ここに書きます。<b>太字</b>や<i>斜体</i>、箇条書きが使えます。</p><ul><li>中身は Island(contenteditable)が持つ</li><li>保存すると状態に入る</li></ul>",
   open: true,
 };
 
@@ -19,7 +19,7 @@ export const actions = {
   restore: (st: NoteState, saved: unknown): NoteState => (typeof saved === "string" && saved !== st.body ? { ...st, body: saved } : st),
 };
 
-/** 編集欄の状態。書式は選択範囲から、文字数は入力のたびに、島から読んだ結果だけを入れる */
+/** 編集欄の状態。書式は選択範囲から、文字数は入力のたびに、Island から読んだ結果だけを入れる */
 export interface EditorState {
   bold: boolean;
   italic: boolean;

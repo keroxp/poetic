@@ -6,8 +6,8 @@ export const App = (): Blueprint => {
     view: html(
       <div>
         <header class="sample-header">
-          <h1>リッチテキストの欄:島(Island)</h1>
-          <p>本文は contenteditable の島に置き、構造はブラウザが作る。ランタイムは島の中を描かず、見張りもしない。<a href="/index.html">一覧へ</a></p>
+          <h1>リッチテキストの欄:Island</h1>
+          <p>本文は contenteditable の Island の中にあり、構造はブラウザが作る。ランタイムは Island の中を描かず、DOM 変更検査もしない。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Note />

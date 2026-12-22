@@ -1,4 +1,4 @@
-// 対象:src/runtime/update.ts。描き直しの最中に何度状態が変わっても subscribe は 1 回(領域をまたぐ抜けの補い)。
+// 対象:src/runtime/update.ts。再描画の最中に何度状態が変わっても subscribe は 1 回(領域をまたぐ抜けの補い)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -10,13 +10,13 @@ import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
-test("描き直しの最中に状態が何度変わっても、subscribe は 1 回だけ、最後の値で呼ばれる", () => {
+test("再描画の最中に状態が何度変わっても、subscribe は 1 回だけ、最後の値で呼ばれる", () => {
   const Child = (props: Props<{ bump: () => void }>): Blueprint => {
     return {
       view: html(jsx("i", {})),
-      // 親の描き直しの最中(子を置いた時)に、親の操作を 2 回呼ぶ
+      // 親の再描画の最中(子を配置した時)に、親のアクションを 2 回呼ぶ
       connect: ({ use }) => { const p = use(props); p.bump(); p.bump(); },
     };
   };

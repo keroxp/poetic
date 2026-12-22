@@ -1,4 +1,4 @@
-// 対象:src/runtime/root.ts。親スタンザの connect と style、mount の起動失敗の巻き戻し。
+// 対象:src/runtime/root.ts。親スタンザの connect と style、mount の起動失敗のロールバック。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { host, sheetText, track } from "../testing/dom.ts";
@@ -8,7 +8,7 @@ import { createRoot, mountApp } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-/** body に置き場所(#app)を 1 つだけ置く */
+/** body にマウント先(#app)を 1 つだけ置く */
 const withApp = () => document.body.replaceChildren();
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
@@ -17,7 +17,7 @@ const Clicker = () => (): Blueprint => {
   return { view: html(jsx("p", { children: [jsx("button", { class: "clicker", onclick: actions.inc, children: "+" }), jsx("output", { class: "clicks", children: state.bind.n })] })) };
 };
 
-test("親スタンザの connect は、置いた子(根の直下と、その要素の中)の connect の後に呼ばれる", () => {
+test("親スタンザの connect は、配置した子(ルート要素の直下と、その要素の中)の connect の後に呼ばれる", () => {
   withApp();
   const order: string[] = [];
   const Child = (name: string) => (): Blueprint => ({ view: html(jsx("p", { children: name })), connect: () => { order.push(name); } });
@@ -35,7 +35,7 @@ test("親スタンザの connect は、置いた子(根の直下と、その要�
   assert.deepEqual([...order].sort(), ["direct", "nested", "parent"]);
 });
 
-test("親スタンザの connect で、use(state) が読め、use(ref) が根の直下の要素の取っ手を返す", () => {
+test("親スタンザの connect で、use(state) が読め、use(ref) がルート要素の直下の要素ハンドルを返す", () => {
   withApp();
   let seen: { n?: number; tag?: string; raw?: Element } = {};
   const App = (): Blueprint => {
@@ -55,7 +55,7 @@ test("親スタンザの connect で、use(state) が読め、use(ref) が根の
   assert.equal(seen.raw, document.querySelector(".badge"));
 });
 
-test("親スタンザの use(actions) で状態を変えると、根の直下の束縛が同期で変わる", () => {
+test("親スタンザの use(actions) で状態を変えると、ルート要素の直下のバインディングが同期で変わる", () => {
   withApp();
   let inc!: () => void;
   const App = (): Blueprint => {
@@ -71,7 +71,7 @@ test("親スタンザの use(actions) で状態を変えると、根の直下の
   assert.equal(text(document.body, "output"), "3");
 });
 
-test("親スタンザの style は @scope で、スタンザの根の data-stanza を起点に包まれる", () => {
+test("親スタンザの style は @scope で、スタンザのルート要素の data-stanza を起点に包まれる", () => {
   withApp();
   const before = document.adoptedStyleSheets.length;
   const App = (): Blueprint => {

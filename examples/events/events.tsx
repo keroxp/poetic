@@ -2,8 +2,8 @@ import { type Blueprint, html, css, defineState, defineDerived, defineEach, defi
 
 /**
  * イベントの扱いを固定する .on({ prevent, bubble })。
- * - prevent:操作やハンドラの前に preventDefault する(フォームの送信やリンクの遷移を止める)
- * - bubble:同じ種類のイベントを入れ子で宣言したとき、外側の宣言にも配る(既定は内側だけ)
+ * - prevent:アクションやハンドラの前に preventDefault する(フォームの送信やリンクの遷移を止める)
+ * - bubble:同じ種類のイベントを入れ子で宣言したとき、外側の宣言にもディスパッチする(既定は内側だけ)
  */
 export const Events = (): Blueprint => {
   const [state, actions] = defineState(
@@ -32,7 +32,7 @@ export const Events = (): Blueprint => {
     empty: st.memos.length === 0,
   }));
 
-  // 送信は preventDefault してから受ける。入力の値は handler で読んで操作に渡す(値は状態に写さない)
+  // 送信は preventDefault してから受ける。入力の値は handler で読んでアクションに渡す(値は状態に反映しない)
   const submit = defineHandler<SubmitEvent>(({ use }) => {
     const input = use(field);
     const text = input.value.trim();
@@ -58,7 +58,7 @@ export const Events = (): Blueprint => {
           <p><a href="#blocked" onclick={actions.block.on({ prevent: true })}>遷移しないリンク</a> <span class="count">{view.bind.blocked}</span></p>
         </section>
         <section>
-          <h2>bubble:入れ子の同じ宣言に配る</h2>
+          <h2>bubble:入れ子の同じ宣言にディスパッチする</h2>
           <div class="pair">
             <div class="box" onclick={actions.plainOuter}>
               <strong>既定</strong>
@@ -71,7 +71,7 @@ export const Events = (): Blueprint => {
               <span class="count">{view.bind.bubbling}</span>
             </div>
           </div>
-          <p class="hint">内側のボタンを押すと、既定では内側の操作だけが動き、bubble を付けた側は外側の操作も動きます。外側の箱の余白を押すと、どちらも外側だけ動きます。</p>
+          <p class="hint">内側のボタンを押すと、既定では内側のアクションだけが動き、bubble を付けた側は外側のアクションも動きます。外側の箱の余白を押すと、どちらも外側だけ動きます。</p>
         </section>
       </div>
     ),

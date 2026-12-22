@@ -8,7 +8,7 @@ export const App = (): Blueprint => {
       <div>
         <header class="sample-header">
           <h1>アニメーションの名前:defineName</h1>
-          <p>@keyframes と @property は @scope の中でも大域。名前は defineName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
+          <p>@keyframes と @property は @scope の中でもグローバル。名前は defineName で得て、スタンザどうしで衝突させない。<a href="/index.html">一覧へ</a></p>
         </header>
         <main>
           <Spinner />

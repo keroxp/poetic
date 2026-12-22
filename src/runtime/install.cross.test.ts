@@ -8,7 +8,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("同じ定義の CSS は、別の経路で mount し直しても同じシートのまま(増えず、書き換わらない)", () => {
   const Frame = (): Blueprint => {
@@ -29,7 +29,7 @@ test("同じ定義の CSS は、別の経路で mount し直しても同じシ�
   const sheet = document.adoptedStyleSheets.at(-1)!;
   const rules = () => sheetText(sheet);
   const first = rules();
-  assert.ok(first.includes("[data-slot-owner="), first);   // 差し込み口の持ち主は、差し込み口の中にもスコープする
+  assert.ok(first.includes("[data-slot-owner="), first);   // スロットの所有者は、スロットの中にもスコープする
   track(mount(Owner, host()));
   assert.equal(document.adoptedStyleSheets.length, before + 1);
   assert.equal(document.adoptedStyleSheets.at(-1), sheet);

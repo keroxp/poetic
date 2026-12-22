@@ -1,4 +1,4 @@
-// 対象:src/runtime/operation.ts。足りない関数の props は「操作 @go がありません」と知らされる。
+// 対象:src/runtime/operation.ts。足りない関数の props は「アクション参照 @go がありません」と通知される。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { captureErrors, click, host, track } from "../testing/dom.ts";
@@ -8,7 +8,7 @@ import { mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-/** fn の実行中と後に知らされた例外(throw、window の error、console.error)のメッセージを集める */
+/** fn の実行中と後に通知された例外(throw、window の error、console.error)のメッセージを集める */
 function reported(fn: () => void): string[] {
   const errors: unknown[] = [];
   const onError = (event: Event) => { errors.push((event as ErrorEvent).error ?? (event as ErrorEvent).message); event.preventDefault(); };
@@ -27,9 +27,9 @@ const Labeled = (props: Props<{ label: string; go: () => void }>): Blueprint => 
   };
 };
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
-test("足りない関数の props は、mount かイベントのどちらかで「操作 @go がありません」と知らされる", () => {
+test("足りない関数の props は、mount かイベントのどちらかで「アクション参照 @go がありません」と通知される", () => {
   const place = host();
   const messages = reported(() => {
     // @ts-expect-error go が足りない
@@ -37,5 +37,5 @@ test("足りない関数の props は、mount かイベントのどちらかで�
     const button = place.querySelector("button");
     if (button) click(button);
   });
-  assert.ok(messages.some(m => /操作 @go がありません/.test(m)), `例外が知らされない: ${JSON.stringify(messages)}`);
+  assert.ok(messages.some(m => /アクション参照 @go がありません/.test(m)), `例外が通知されない: ${JSON.stringify(messages)}`);
 });

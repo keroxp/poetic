@@ -1,5 +1,5 @@
 // 対象:src/runtime/table.ts
-// 一覧の描き直しの計測(W34 の基準)。1000 件の一覧で、カーソルだけが変わる更新を 1 回描く時間を見る。
+// 一覧の再描画の計測(W34 の基準)。1000 件の一覧で、カーソルだけが変わる更新を 1 回描く時間を見る。
 // testing/dom.ts を最初に import する
 
 import { host, track } from "../testing/dom.ts";
@@ -48,7 +48,7 @@ function median(run: () => void, times: number): number {
   return samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]!;
 }
 
-// ---- 行と状態を比べる束縛(選択) ----
+// ---- 行と状態を比べるバインディング(選択) ----
 
 function selectable(n: number) {
   const control = {
@@ -102,7 +102,7 @@ test("計測:1000 件の一覧で、カーソルを 1 回動かす", () => {
   console.log(`  1 行の編集(1000 件): 中央値 ${editMs.toFixed(2)} ms`);
 });
 
-test("選択:状態の値と行のキーを比べる束縛が、前と後の 2 行だけ変わる", () => {
+test("選択:状態の値と行のキーを比べるバインディングが、前と後の 2 行だけ変わる", () => {
   const { List, control } = selectable(1000);
   const el = host();
   track(mount(List, el));
@@ -152,7 +152,7 @@ test("選択:項目の中身が変わった行の文字は、選択と別に変�
   assert.equal(el.querySelectorAll("li")[1]!.textContent, "見出し 1");
 });
 
-test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がいくつあっても 1 回", () => {
+test("派生は 1 回の再描画で 1 回だけ計算する。バインディングがいくつあっても 1 回", () => {
   let calls = 0;
   const control = { bump() {}, other() {} };
   const View = (): Blueprint => {
@@ -173,7 +173,7 @@ test("派生は 1 回の描き直しで 1 回だけ計算する。束縛がい�
   assert.equal(el.querySelector("i")!.textContent, "4");
 });
 
-test("一覧の関数は、出どころが変わらなければ呼ばない。項目が同じ行は当て直さない", () => {
+test("一覧の関数は、ソースが変わらなければ呼ばない。項目が同じ行は更新しない", () => {
   let calls = 0;
   const control = { other() {}, replace(_id: string) {} };
   const List = (): Blueprint => {
@@ -195,12 +195,12 @@ test("一覧の関数は、出どころが変わらなければ呼ばない。�
   assert.equal(calls, first + 1);   // 状態が変わったので 1 回(items の配列は同じ)
   assert.equal(el.querySelector("p")!.textContent, "1");
   control.replace("l1");
-  assert.deepEqual([...el.querySelectorAll("li")], lis);   // 同じ行の要素を使い回す
+  assert.deepEqual([...el.querySelectorAll("li")], lis);   // 同じ行の要素を再利用する
 });
 
 // ---- 例外と派生の古い値(レビューの指摘) ----
 
-test("描き直しの途中で子の connect が投げても、閉じ込めて知らせ、同じ描き直しの残りの条件は置かれる", () => {
+test("再描画の途中で子の connect が投げても、閉じ込めて通知し、同じ再描画の残りの条件は配置される", () => {
   let fail = true;
   const control = { open() {}, bump() {} };
   const Boom = (): Blueprint => {
@@ -221,13 +221,13 @@ test("描き直しの途中で子の connect が投げても、閉じ込めて�
   assert.match(String(errors[0]!.error), /boom/);
   assert.equal(errors[0]!.info.phase, "start");
   assert.ok(el.querySelector("p"));
-  // 起動に失敗した子は置いたまま、親の描き直しで起動し直さない
+  // 初期化に失敗した子は配置したまま、親の再描画で初期化し直さない
   control.bump();
   assert.equal(errors.length, 1);
   assert.ok(el.querySelector("section > i"));
 });
 
-test("同じ描き直しの中で親の状態が変わったら、あとから起動する兄弟の子は新しい派生の値を読む", () => {
+test("同じ再描画の中で親の状態が変わったら、あとから初期化する兄弟の子は新しい派生の値を読む", () => {
   const seen: number[] = [];
   const control = { open() {} };
   const Inc = (props: Props<{ inc: () => void }>): Blueprint => {

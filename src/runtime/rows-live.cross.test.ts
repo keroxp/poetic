@@ -26,7 +26,7 @@ function hiddenList(open: boolean, items: string[]) {
   return { S, box };
 }
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
 test("use(rows).element は、一覧が空でも存在しないキーでも undefined を返す", () => {
   const empty = hiddenList(true, []);

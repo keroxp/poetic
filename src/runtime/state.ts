@@ -1,4 +1,4 @@
-// 状態(defineState)の実体。set するとその場で描き直し、描き終えてから subscribe の関数を呼ぶ。
+// 状態(defineState)の値。set するとその場で再描画し、描き終えてから subscribe の関数を呼ぶ。
 
 import type { StateView } from "../define.ts";
 import { batch } from "./batch.ts";
@@ -7,7 +7,7 @@ import { registerLiveObserver } from "./live.ts";
 import { userCode } from "./watch.ts";
 import { guard } from "./error.ts";
 
-/** 状態。set するとその場で描き直し(update)、描き終えてから subscribe の関数を呼ぶ。 */
+/** 状態。set するとその場で再描画(update)、描き終えてから subscribe の関数を呼ぶ。 */
 export function createState<S extends object>(owner: string, initial: S, onchange: () => void, ownerSignal?: AbortSignal): StateCell<S> {
   let value = structuredClone(initial);
   const listeners = new Set<(state: S) => void>();

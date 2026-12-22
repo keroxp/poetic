@@ -1,5 +1,5 @@
 /// <reference path="../trusted-types.d.ts" />
-// 島への HTML の書き込み。ブラウザの Sanitizer API(Element.setHTML)があればそれに任せ、なければ同じ方針の最小の消し方に落とす。
+// Island への HTML の書き込み。ブラウザの Sanitizer API(Element.setHTML)があればそれに任せ、なければ同じ方針の最小の消し方に落とす。
 // 方針:ブラウザが必ず消す「XSS になりうるもの」(script、on* 属性、javascript: の URL など)に、下の要素の一覧を足したものだけを消す。
 // Sanitizer には「消す要素の一覧だけ」の設定を渡す(許可の一覧は渡さない)ので、class や img など安全なものは、ブラウザでも落ちに落ちずに残る。
 
@@ -42,7 +42,7 @@ function sanitizeNode(parent: ParentNode): void {
   }
 }
 
-/** 要素にもともとある Element.setHTML(ブラウザの Sanitizer API)。島の setHTML で上書きする前に控える */
+/** 要素にもともとある Element.setHTML(ブラウザの Sanitizer API)。Island の setHTML で上書きする前に控える */
 export function nativeSetHTML(el: Element): NativeSetHTML | undefined {
   const native = (el as Element & { setHTML?: NativeSetHTML }).setHTML;
   return typeof native === "function" ? native : undefined;
@@ -58,7 +58,7 @@ function nativeSanitizer(): unknown {
   return value;
 }
 
-/** HTML の文字列を、Sanitizer 既定の方針で消してから島の中身にする。native があればそれに任せる */
+/** HTML の文字列を、Sanitizer 既定の方針で消してから Island の中身にする。native があればそれに任せる */
 export function setSanitizedHTML(el: Element, html: string, native: NativeSetHTML | undefined): void {
   if (native) {
     const configured = nativeSanitizer();

@@ -1,11 +1,11 @@
-// 外の値(Feed)の購読を、signal の中断と解除関数のどちらでも 1 回だけ外れる形に包む。
+// フィード(Feed)の購読を、signal の中断と解除関数のどちらでも 1 回だけ解除される形に包む。
 
 import type { Feed } from "../define.ts";
 
 type ChangeObserver = (listener: () => void, options?: { signal?: AbortSignal }) => () => void;
 const changeObservers = new WeakMap<object, ChangeObserver>();
 
-/** Poetic の値は公開の購読通知より先に、描画のための変更を知らせる。 */
+/** Poetic の値は公開の購読通知より先に、描画のための変更を通知する。 */
 export function registerLiveObserver<T extends object>(source: T, observe: ChangeObserver): T {
   changeObservers.set(source, observe);
   return source;

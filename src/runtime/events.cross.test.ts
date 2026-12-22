@@ -1,4 +1,4 @@
-// 対象:src/runtime/events.ts。泡立たないイベントの委譲(領域をまたぐ抜けの補い)。
+// 対象:src/runtime/events.ts。バブリングしないイベントの委譲(領域をまたぐ抜けの補い)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { fire, host, track } from "../testing/dom.ts";
@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-// ---- 単位が起動や描き直しの途中で止まる場合(レビューの指摘) ----
+// ---- インスタンスが初期化や再描画の途中で止まる場合(レビューの指摘) ----
 
-test("泡立たないイベント(mouseenter、pointerenter、toggle、invalid)も、その要素の操作で受けられる", () => {
+test("バブリングしないイベント(mouseenter、pointerenter、toggle、invalid)も、その要素のアクションで受けられる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ log: "" }, {
       seen: (st, v: { name: string }) => ({ log: st.log + v.name + "," }),

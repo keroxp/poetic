@@ -1,13 +1,13 @@
 /// <reference path="../trusted-types.d.ts" />
-// 島(Island)の生の要素と、要素の取っ手(見た目を作らない操作だけを持つ)。
+// Island の DOM 要素と、要素ハンドル(見た目を作らない操作だけを持つ)。
 
 import { FIXED_VALUE_TYPES } from "../dom-names.ts";
 import type { ElementHandle } from "../define.ts";
 import { nativeSetHTML, setSanitizedHTML } from "./island-html.ts";
 
-// ---- 島 ----
+// ---- Island ----
 
-/** 島の生の要素に setHTML と setTrustedHTML を足して返す。型(IslandElement)は innerHTML などの書き込みを禁じ、書き込みをここに集める。 */
+/** Island の DOM 要素に setHTML と setTrustedHTML を足して返す。型(IslandElement)は innerHTML などの書き込みを禁じ、書き込みをここに集める。 */
 export function islandOf(el: Element): Element {
   if (!Object.hasOwn(el, "setTrustedHTML")) {
     const native = nativeSetHTML(el);
@@ -26,7 +26,7 @@ export function islandOf(el: Element): Element {
   return el;
 }
 
-// ---- 要素の取っ手 ----
+// ---- 要素ハンドル ----
 
 const RAW = Symbol("poetic.stanza.raw");
 const handles = new WeakMap<Element, ElementHandle>();
@@ -34,11 +34,11 @@ const handles = new WeakMap<Element, ElementHandle>();
 export function rawOf(value: unknown): Node | null {
   if (value instanceof Node) return value;
   const raw = (value as { [RAW]?: Element } | null)?.[RAW];
-  if (!raw) throw new TypeError("要素の取っ手ではありません");
+  if (!raw) throw new TypeError("要素ハンドルではありません");
   return raw;
 }
 
-/** 見た目を作らない操作だけを持つ取っ手。属性・テキスト・構造・スタイルには触れない。 */
+/** 見た目を作らない操作だけを持つ要素ハンドル。属性・テキスト・構造・スタイルには触れない。 */
 export function handleOf(el: Element): ElementHandle {
   const cached = handles.get(el);
   if (cached) return cached;
@@ -63,17 +63,17 @@ export function handleOf(el: Element): ElementHandle {
     get: () => (el as unknown as Record<string, unknown>)[name],
     set: writable ? (value: unknown) => { check?.(value); (el as unknown as Record<string, unknown>)[name] = value; } : undefined,
   });
-  // 束縛で type が変わることがあるので、書くたびに調べる。
+  // バインディングで type が変わることがあるので、書くたびに調べる。
   const editable = (value: unknown) => {
     const type = (el.getAttribute("type") ?? "").toLowerCase();
     if (!FIXED_VALUE_TYPES.has(type)) return;
     if (type === "file") {
       if (value === "") return;
-      throw new Error(`<input type="file"> の value は、取っ手では書けません。選択を外すときだけ value = "" を使えます`);
+      throw new Error(`<input type="file"> の value は、要素ハンドルでは書けません。選択を外すときだけ value = "" を使えます`);
     }
-    const hint = type === "checkbox" || type === "radio" ? "チェックの状態は取っ手の checked で動かします"
+    const hint = type === "checkbox" || type === "radio" ? "チェックの状態は要素ハンドルの checked で動かします"
       : "";
-    throw new Error(`<input type="${type}"> の value は、取っ手では書けません(利用者が編集する値ではありません)。value は JSX の属性に書き、変わる値は状態から束縛します(value={state.bind.x})${hint && `。${hint}`}`);
+    throw new Error(`<input type="${type}"> の value は、要素ハンドルでは書けません(ユーザーが編集する値ではありません)。value は JSX の属性に書き、変わる値は状態からバインドします(value={state.bind.x})${hint && `。${hint}`}`);
   };
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     property("value", true, el instanceof HTMLInputElement ? editable : undefined);

@@ -1,5 +1,5 @@
 // 対象:src/runtime/each.ts
-// 行の中の一覧(row.each)。同じスタンザの中で一覧を入れ子にし、内側の行から外側の行と状態を束縛する。
+// 行の中の一覧(row.each)。同じスタンザの中で一覧を入れ子にし、内側の行から外側の行と状態をバインドする。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)
 
 import { click, flush, host, track } from "../testing/dom.ts";
@@ -74,7 +74,7 @@ test("行の中の一覧が、外側の行ごとに自分の項目で描かれ�
   const { Sections } = sections([group("a", [leaf("x"), leaf("y")]), group("b", [leaf("z")])]);
   const m = track(mount(Sections, host()));
   assert.deepEqual(labels(m.element), [["A", "X", "Y"], ["B", "Z"]]);
-  // 内側の行から、外側の行の欄を束縛できる
+  // 内側の行から、外側の行のフィールドをバインドできる
   assert.deepEqual([...m.element.querySelectorAll("small")].map(s => s.textContent), ["A", "A", "B"]);
 });
 
@@ -119,13 +119,13 @@ test("外側の行を並べ替えても、内側の行は同じ要素のまま�
   assert.equal(li("Z"), z);
 });
 
-test("外側の行の欄が変わると、それを読む内側の行の束縛も書き直される", () => {
+test("外側の行のフィールドが変わると、それを読む内側の行のバインディングも書き直される", () => {
   const { Sections, control } = sections([group("a", [leaf("x"), leaf("y")])]);
   const m = track(mount(Sections, host()));
   const items = [leaf("x"), leaf("y")];
   control.set([{ id: "a", title: "甲", items }]);
   assert.deepEqual([...m.element.querySelectorAll("small")].map(s => s.textContent), ["甲", "甲"]);
-  // 内側の項目の配列が同じでも、外側の行の欄を読む束縛は追従する
+  // 内側の項目の配列が同じでも、外側の行のフィールドを読むバインディングは追従する
   control.set([{ id: "a", title: "乙", items }]);
   assert.deepEqual([...m.element.querySelectorAll("small")].map(s => s.textContent), ["乙", "乙"]);
   assert.equal(m.element.querySelector("h2")!.textContent, "乙");
@@ -181,7 +181,7 @@ test("use(内側の一覧) は外側からのキーの列で行を引き、keyOf
   assert.deepEqual(seen, [["b", "x"], "b"]);
 });
 
-test("3 段の入れ子:いちばん内側の行が、2 つ外の行まで束縛できる", () => {
+test("3 段の入れ子:いちばん内側の行が、2 つ外の行までバインドできる", () => {
   interface Leaf3 { id: string; name: string }
   interface Mid { id: string; name: string; leaves: Leaf3[] }
   interface Top { id: string; name: string; mids: Mid[] }
@@ -264,7 +264,7 @@ test("内側の行の present と、内側の一覧の defineInitial", () => {
   assert.equal(control.init!.get(["a", "x"]), true);
   assert.equal(control.init!.get(["a", "q"]), undefined);
   control.set([group("a", [leaf("x"), leaf("y", "Y", true), leaf("z", "Z", true)])]);
-  // 初期値は置いたときに 1 回だけ(x と y は触らない)。present は追従する
+  // 初期値は配置したときに 1 回だけ(x と y は触らない)。present は追従する
   assert.deepEqual(boxes(), [true, false, true]);
   assert.deepEqual(marks(), ["", "済", "済"]);
 });
@@ -296,7 +296,7 @@ test("外側の行の中の present の中にある内側の一覧は、開い�
   assert.equal(m.element.querySelectorAll("li").length, 0);
 });
 
-test("外側の行の中で内側のキーが重複すると、onError に知らされる。外した外側の行の記録は残らない", async () => {
+test("外側の行の中で内側のキーが重複すると、onError に通知される。外した外側の行のレコードは残らない", async () => {
   const errors = collectErrors();
   const { Sections, control } = sections([group("a", [leaf("x")]), group("b", [leaf("y")])]);
   const m = track(mount(Sections, host()));
@@ -309,7 +309,7 @@ test("外側の行の中で内側のキーが重複すると、onError に知ら
   assert.equal(m.element.querySelector("li")!.getAttribute("data-active"), "true");
 });
 
-test("内側の行の項目で開く present の中にある、さらに内側の一覧は、開いたその描き直しで描かれる", () => {
+test("内側の行の項目で開く present の中にある、さらに内側の一覧は、開いたその再描画で描かれる", () => {
   interface L { id: string; name: string }
   interface M { id: string; open: boolean; leaves: L[] }
   interface T { id: string; mids: M[] }
@@ -332,7 +332,7 @@ test("内側の行の項目で開く present の中にある、さらに内側�
   assert.deepEqual([...m.element.querySelectorAll("li")].map(l => l.textContent), ["A", "B"]);
 });
 
-test("内側のキーの重複は、直すまで描き直しのたびに知らされる", async () => {
+test("内側のキーの重複は、直すまで再描画のたびに通知される", async () => {
   const errors = collectErrors();
   const { Sections, control } = sections([group("a", [leaf("x")])]);
   track(mount(Sections, host()));
@@ -390,7 +390,7 @@ test("内側の行をスタンザにすると、外側の行と内側の行の�
   assert.equal(m.element.querySelectorAll("li")[0], two);
 });
 
-test("外側の一覧から、内側の行の中の ref は引けない(例外で内側の一覧から引くよう知らせる)", () => {
+test("外側の一覧から、内側の行の中の ref は引けない(例外で内側の一覧から引くよう通知する)", () => {
   const control = { outer: undefined as any, inner: undefined as any };
   const S = (): Blueprint => {
     const [state] = defineState({ groups: [group("a", [leaf("x"), leaf("y")])] }, {});
@@ -413,7 +413,7 @@ test("外側の一覧から、内側の行の中の ref は引けない(例外�
   assert.ok(control.inner.ref(["a", "y"], pick).contains(m.element.querySelectorAll("button")[1]));
 });
 
-test("段取りで置く行:初期値・present・状態との比較が混ざっても、2 行目以降も 1 行目と同じに描かれる", () => {
+test("プランで配置する行:初期値・present・状態との比較が混ざっても、2 行目以降も 1 行目と同じに描かれる", () => {
   const control = { set(_g: Group[]) {}, select(_id: string) {} };
   const S = (): Blueprint => {
     const [state, actions] = defineState({ groups: [] as Group[], current: "" }, { set: (s, groups: Group[]) => ({ ...s, groups }), select: (s, current: string) => ({ ...s, current }) });

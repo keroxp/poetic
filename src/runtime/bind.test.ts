@@ -1,4 +1,4 @@
-// 対象:src/runtime/bind.ts / values.ts。テキスト・属性・真偽値の束縛と、.is() / .not() の比べる束縛。
+// 対象:src/runtime/bind.ts / values.ts。テキスト・属性・真偽値のバインディングと、.is() / .not() の比べるバインディング。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { click, host, track } from "../testing/dom.ts";
@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 
 const text = (root: ParentNode, selector: string) => root.querySelector(selector)?.textContent;
 
-test("アクションが新しい状態を返すと、テキストの束縛が同期で変わる", () => {
+test("アクションが新しい状態を返すと、テキストのバインディングが同期で変わる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
     return { view: html(jsx("div", { children: [
@@ -25,7 +25,7 @@ test("アクションが新しい状態を返すと、テキストの束縛が�
   assert.equal(text(place, "output"), "1");
 });
 
-test("文字列・数値・真偽値の束縛が、テキストに文字列として出る", () => {
+test("文字列・数値・真偽値のバインディングが、テキストに文字列として出る", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ s: "a", n: 0, b: false }, { go: () => ({ s: "文字", n: 42, b: true }) });
     return { view: html(jsx("div", { children: [
@@ -42,7 +42,7 @@ test("文字列・数値・真偽値の束縛が、テキストに文字列と�
   assert.deepEqual([text(place, "i"), text(place, "b"), text(place, "u")], ["文字", "42", "true"]);
 });
 
-test("null / undefined をテキストに束縛すると空になる", () => {
+test("null / undefined をテキストにバインドすると空になる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ v: "x" as string | null | undefined }, {
       none: () => ({ v: null }), undef: () => ({ v: undefined }), set: () => ({ v: "y" }),
@@ -65,7 +65,7 @@ test("null / undefined をテキストに束縛すると空になる", () => {
   assert.equal(text(place, "output"), "");
 });
 
-test("属性の束縛:値が変わると属性が書き換わる", () => {
+test("属性のバインディング:値が変わると属性が書き換わる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ title: "one", tab: 1 }, { next: () => ({ title: "two", tab: 2 }) });
     return { view: html(jsx("div", { children: jsx("button", { title: state.bind.title, tabindex: state.bind.tab, onclick: actions.next, children: "x" }) })) };
@@ -98,7 +98,7 @@ test("真偽値属性:true で空の属性が付き、false で外れる", () =>
   assert.equal(el.hasAttribute("disabled"), false);
 });
 
-test("null / undefined を属性に束縛すると、属性が外れる", () => {
+test("null / undefined を属性にバインドすると、属性が削除される", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ v: "a" as string | null | undefined }, {
       none: () => ({ v: null }), undef: () => ({ v: undefined }), set: () => ({ v: "b" }),
@@ -158,7 +158,7 @@ test("数値の 0 は属性に \"0\" と出る(偽値として外れない)", ()
   assert.equal(place.querySelector("p")!.getAttribute("data-n"), "0");
 });
 
-test("href の束縛は、許可されない URL だと属性が外れる", () => {
+test("href のバインディングは、許可されない URL だと属性が削除される", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ url: "/ok" }, { bad: () => ({ url: "javascript:alert(1)" }), good: () => ({ url: "https://example.com/" }) });
     return { view: html(jsx("div", { children: [
@@ -177,7 +177,7 @@ test("href の束縛は、許可されない URL だと属性が外れる", () =
   assert.equal(a.getAttribute("href"), "https://example.com/");
 });
 
-test("引数つきのアクションは .with(束縛) で値を渡せる", () => {
+test("引数つきのアクションは .with(バインディング) で値を渡せる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 1, total: 0 }, { add: (st, by: number) => ({ ...st, total: st.total + by }) });
     return { view: html(jsx("div", { children: [
@@ -192,7 +192,7 @@ test("引数つきのアクションは .with(束縛) で値を渡せる", () =>
   assert.equal(text(place, "output"), "2");
 });
 
-test(".is(値) の束縛は、一致で true になり、真偽値属性とテキストに使える", () => {
+test(".is(値) のバインディングは、一致で true になり、真偽値属性とテキストに使える", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ kind: "doc" as "doc" | "image" }, { toImage: () => ({ kind: "image" as const }), toDoc: () => ({ kind: "doc" as const }) });
     return { view: html(jsx("div", { children: [
@@ -213,7 +213,7 @@ test(".is(値) の束縛は、一致で true になり、真偽値属性とテ�
   assert.equal(p.hasAttribute("hidden"), false);
 });
 
-test(".not() の束縛は真偽を反転し、.not().not() は元に戻る", () => {
+test(".not() のバインディングは真偽を反転し、.not().not() は元に戻る", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ open: false }, { toggle: st => ({ open: !st.open }) });
     return { view: html(jsx("div", { children: [
@@ -231,15 +231,15 @@ test(".not() の束縛は真偽を反転し、.not().not() は元に戻る", () 
   assert.equal(place.querySelector("#again")!.hasAttribute("hidden"), true);
 });
 
-test(".is() の比べた束縛に .is() を重ねると例外になる", () => {
+test(".is() の比べたバインディングに .is() を重ねると例外になる", () => {
   const Bad = (): Blueprint => {
     const [state] = defineState({ kind: "a" }, { x: st => st });
     return { view: html(jsx("div", { hidden: (state.bind.kind.is("a") as never as { is(v: boolean): never }).is(true), children: "x" })) };
   };
-  assert.throws(() => mount(Bad, host()), /is\(…\) は束縛そのものに付けます/);
+  assert.throws(() => mount(Bad, host()), /is\(…\) はバインディングそのものに付けます/);
 });
 
-test("入れ子のキー:state.bind.a.bind.b で入れ子の値に束縛できる", () => {
+test("入れ子のキー:state.bind.a.bind.b で入れ子の値にバインドできる", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ doc: { title: "t0", meta: { pages: 1 } } }, {
       rename: st => ({ doc: { ...st.doc, title: "t1" } }),
@@ -262,7 +262,7 @@ test("入れ子のキー:state.bind.a.bind.b で入れ子の値に束縛でき�
   assert.equal(text(place, "output"), "2");
 });
 
-test("状態にないキーの束縛は、定義のときに例外になる", () => {
+test("状態にないキーのバインディングは、定義のときに例外になる", () => {
   const Bad = (): Blueprint => {
     const [state] = defineState({ n: 0 }, { x: st => st });
     return { view: html(jsx("div", { children: (state.bind as never as Record<string, never>).nope })) };
@@ -270,7 +270,7 @@ test("状態にないキーの束縛は、定義のときに例外になる", ()
   assert.throws(() => mount(Bad, host()), /状態にキー nope はありません/);
 });
 
-test("カスタム要素の focus 属性を束縛してもフォーカスは移動しない", () => {
+test("カスタム要素の focus 属性をバインドしてもフォーカスは移動しない", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState({ value: "off" }, { activate: () => ({ value: "on" }) });
     return { view: html(jsx("div", { children: [
@@ -303,7 +303,7 @@ test("aria-* / data-* の真偽値が、実行時に true から false に戻る
   assert.equal(p.getAttribute("data-open"), "false");
 });
 
-test("入れ子の束縛が null / undefined になると属性を外し、0 と空文字は残す", () => {
+test("入れ子のバインディングが null / undefined になると属性を削除し、0 と空文字は残す", () => {
   const S = (): Blueprint => {
     type Doc = { min?: number; title: string | null };
     const [state, actions] = defineState({ doc: null as Doc | null }, {
@@ -324,7 +324,7 @@ test("入れ子の束縛が null / undefined になると属性を外し、0 と
   assert.deepEqual(attrs(), [null, null]);
 });
 
-test("フォーム要素の差分プロパティ同期:input value / checked は現在値と違うときだけ代入する", () => {
+test("フォーム要素のプロパティのバインディング:input value / checked は現在値と違うときだけ代入する", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState(
       { text: "abc" as string | null | undefined, on: false, n: 10 },
@@ -411,7 +411,7 @@ test("checkbox の value は固定属性として同期し、file の value は�
   assert.throws(() => mount(BadFile, host()), /<input type="file"> の value には空文字/);
 });
 
-test("select の value と textarea の中身 / value は差分プロパティ同期で、option 動的追加にも追従する", () => {
+test("select の value と textarea の中身 / value はプロパティのバインディングで、option 動的追加にも追従する", () => {
   const S = (): Blueprint => {
     const [state, actions] = defineState(
       {
@@ -461,14 +461,14 @@ test("select の value と textarea の中身 / value は差分プロパティ�
   assert.equal(ta1.value, "本文2");
   assert.equal(ta2.value, "本文2");
 
-  assert.throws(() => mount((): Blueprint => ({ view: html(jsx("select", { value: "a" })) }), host()), /select.*value には束縛/);
+  assert.throws(() => mount((): Blueprint => ({ view: html(jsx("select", { value: "a" })) }), host()), /select.*value にはバインディング/);
   assert.throws(() => mount((): Blueprint => {
     const [state] = defineState({ body: "x" }, {});
     return { view: html(jsx("textarea", { value: state.bind.body, children: "x" })) };
-  }, host()), /value 束縛と子要素は同時に書けません/);
+  }, host()), /value バインディングと子要素は同時に書けません/);
 });
 
-test("Binding.map / when は属性・テキスト・present・子 props・行の束縛で使える", () => {
+test("Binding.map / when は属性・テキスト・present・子 props・行のバインディングで使える", () => {
   let childRenders = 0;
   const Badge = (props: Props<{ on: boolean }>): Blueprint => {
     return {

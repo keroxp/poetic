@@ -5,7 +5,7 @@ import type { Instance } from "./context.ts";
 import { operation } from "./operation.ts";
 
 /**
- * defineTask の実行。状態(TaskStatus)を書き、終わったら done / fail の操作を呼ぶ。
+ * defineTask の実行。状態(TaskStatus)を書き、終わったら done / fail のアクションを呼ぶ。
  * replace は前の実行を中断して結果を捨て、queue は前が終わるのを待ち、drop は実行中なら呼び出しを捨てる。
  */
 export function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: unknown) => Promise<void> {
@@ -19,7 +19,7 @@ export function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: u
     if (prev.pending !== next.pending || prev.error !== next.error) cell.set(next);
   };
   const once = async (arg: unknown, id: number) => {
-    if (inst.signal.aborted) { running--; return; }   // queue で待っている間にスタンザが止まった
+    if (inst.signal.aborted) { running--; return; }   // queue で待っている間にインスタンスが止まった
     const controller = new AbortController();
     if (task.mode === "replace") { current?.abort(); current = controller; }
     const signal = AbortSignal.any([inst.signal, controller.signal]);
@@ -45,7 +45,7 @@ export function createTask(inst: Instance, task: Def["tasks"][number]): (arg?: u
     set({ pending: true, error: (cell.get() as { error: string | null }).error });
     if (task.mode === "queue") {
       const run = tail.then(() => once(arg, id));
-      tail = run.catch(() => {});   // done / fail の操作が投げても、待っている次の実行は続ける(投げた分は run の呼び出し元に返る)
+      tail = run.catch(() => {});   // done / fail のアクションが投げても、待っている次の実行は続ける(投げた分は run の呼び出し元に返る)
       return run;
     }
     return once(arg, id);

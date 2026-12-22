@@ -1,4 +1,4 @@
-// 対象:src/runtime/initial.ts。defineInitial:フォームの欄の初期値を、置いたときに 1 回だけ入れる(W18)。
+// 対象:src/runtime/initial.ts。defineInitial:フォームコントロールの初期値を、配置したときに 1 回だけ入れる(W18)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
@@ -24,15 +24,15 @@ test("props から計算した初期値を input の value と checked に入れ
   assert.equal(t.getAttribute("value"), "はじめ");   // フォームの reset で戻る値
   assert.equal(d.checked, true);
   assert.equal(d.hasAttribute("checked"), true);
-  input(t, "利用者が書いた");
+  input(t, "ユーザーが書いた");
   title.set("後から");
   done.set(false);
-  assert.equal(t.value, "利用者が書いた");
+  assert.equal(t.value, "ユーザーが書いた");
   assert.equal(d.checked, true);
   assert.equal(t.getAttribute("value"), "はじめ");
   await flush();
   assertDev();
-  assert.deepEqual(devStats().violations, {});   // 初期値の書き込みはランタイムのもの(見張りに数えない)
+  assert.deepEqual(devStats().violations, {});   // 初期値の書き込みはランタイムのもの(DOM 変更検査に数えない)
 });
 
 test("状態から計算した初期値を textarea の中身に入れ、状態が変わっても書き直さない", () => {
@@ -64,7 +64,7 @@ test("ストアから計算した初期値を option の selected に入れる",
   assert.equal(place.querySelector("select")!.value, "b");
 });
 
-test("行ごとの初期値は行を足したときに入れ、項目や並びが変わっても、利用者が書いた値を残す", () => {
+test("行ごとの初期値は行を足したときに入れ、項目や並びが変わっても、ユーザーが書いた値を残す", () => {
   let api!: { add(text: string): void; rename(id: string, text: string): void; reverse(): void };
   const List = (): Blueprint => {
     const [state, actions] = defineState({ items: [{ id: "1", text: "一" }] }, {
@@ -83,16 +83,16 @@ test("行ごとの初期値は行を足したときに入れ、項目や並び�
   track(mount(List, place));
   const first = () => place.querySelector<HTMLInputElement>('[data-key="1"] input')!;
   assert.equal(first().value, "一");
-  input(first(), "利用者");
+  input(first(), "ユーザー");
   api.add("二");
   assert.equal(place.querySelector<HTMLInputElement>('[data-key="2"] input')!.value, "二");
   api.rename("1", "名前を変えた");
   api.reverse();
-  assert.equal(first().value, "利用者");
+  assert.equal(first().value, "ユーザー");
   assert.equal([...place.querySelectorAll("li")].map(li => li.getAttribute("data-key")).join(), "2,1");
 });
 
-test("present で後から置いた欄には、置いたときの元の値を入れる", () => {
+test("present で後から配置したフォームコントロールには、配置したときのソースの値を入れる", () => {
   let api!: { open(): void; close(): void; set(text: string): void };
   const Editor = (): Blueprint => {
     const [state, actions] = defineState({ editing: false, title: "最初" }, {
@@ -118,7 +118,7 @@ test("present で後から置いた欄には、置いたときの元の値を入
   assert.equal(place.querySelector("input")!.value, "もう一度");
 });
 
-test("use(init).get() は、いまの元から初期値を計算し直した値。行ごとならキーで引く", () => {
+test("use(init).get() は、いまのソースから初期値を計算し直した値。行ごとならキーで引く", () => {
   let got!: { one(): unknown; row(key: string): unknown };
   let api!: { set(text: string): void };
   const S = (): Blueprint => {
@@ -142,12 +142,12 @@ test("use(init).get() は、いまの元から初期値を計算し直した値�
   assert.equal(got.row("ない"), undefined);
 });
 
-test("option の selected の束縛と、置けない場所の初期値は、置くときに例外になる", () => {
+test("option の selected のバインディングと、書けない場所の初期値は、配置するときに例外になる", () => {
   const cases: [string, () => Blueprint, RegExp][] = [
-    ["selected の束縛", () => {
+    ["selected のバインディング", () => {
       const [state] = defineState({ on: true }, {});
       return { view: html(jsx("select", { children: jsx("option", { selected: state.bind.on, children: "a" }) })) };
-    }, /<option> の selected は束縛できません/],
+    }, /<option> の selected はバインドできません/],
     ["ほかの属性の初期値", () => {
       const [state] = defineState({ text: "a" }, {});
       const init = defineInitial(state, st => st.text);
@@ -170,7 +170,7 @@ test("option の selected の束縛と、置けない場所の初期値は、置
   }
 });
 
-test("button の文字や meter の値は初期値ではないので、今までどおり束縛できる", () => {
+test("button の文字や meter の値は初期値ではないので、今までどおりバインドできる", () => {
   let api!: { inc(): void };
   const S = (): Blueprint => {
     const [state, actions] = defineState({ n: 1 }, { inc: st => ({ n: st.n + 1 }) });

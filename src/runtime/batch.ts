@@ -57,7 +57,7 @@ function flushIfReady() {
       }
       for (const inst of [...renders.keys()]) renderPending(inst);
 
-      // 描画中に生まれた更新を先に終え、購読者には DOM が揃ってから知らせる。
+      // 描画中に生まれた更新を先に終え、購読者には DOM が揃ってから通知する。
       if (channels.size || renders.size) continue;
       if (!notifications.size) return;
       const prepare = [...notifications.values()];

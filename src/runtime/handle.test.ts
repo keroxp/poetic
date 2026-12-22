@@ -1,4 +1,4 @@
-// 対象:src/runtime/handle.ts。要素の取っ手(focus、value、checked、dialog、addEventListener の signal)。
+// 対象:src/runtime/handle.ts。要素ハンドル(focus、value、checked、dialog、addEventListener の signal)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, captureErrors, click, devStats, flush, host, track } from "../testing/dom.ts";
@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 
 const totalViolations = (): number => Object.values(devStats().violations).reduce((a, b) => a + b, 0);
 
-// ---- 取っ手で value を書けない input(RULES.md 8 章) ----
+// ---- 要素ハンドルで value を書けない input(RULES.md 8 章) ----
 
-/** <input type=…> を 1 つ持ち、connect で取っ手を取り出すスタンザ。value 属性は attrs で渡す */
+/** <input type=…> を 1 つ持ち、connect で要素ハンドルを取り出すスタンザ。value 属性は attrs で渡す */
 function field(type: string | undefined, attrs: Record<string, unknown> = {}) {
   const probe: { handle?: InputHandle } = {};
   const S = (): Blueprint => {
@@ -25,7 +25,7 @@ function field(type: string | undefined, attrs: Record<string, unknown> = {}) {
   return { S, probe };
 }
 
-test("取っ手の addEventListener はリスナーを付け、signal を中断すると外れる", () => {
+test("要素ハンドルの addEventListener はリスナーを付け、signal を中断すると外れる", () => {
   const abort = new AbortController();
   let count = 0;
   const S = (): Blueprint => {
@@ -62,7 +62,7 @@ test("connect の signal で付けたリスナーは、stop の後は動かな�
   assert.equal(count, 1);
 });
 
-test("取っ手の addEventListener は、signal がないと例外にする(options 自体がない場合も)", () => {
+test("要素ハンドルの addEventListener は、signal がないと例外にする(options 自体がない場合も)", () => {
   const S = (): Blueprint => {
     const b = defineRef("button");
     return {
@@ -81,7 +81,7 @@ test("取っ手の addEventListener は、signal がないと例外にする(opt
   assert.throws(() => mount(T, host()), /addEventListener には connect の signal を渡します/);
 });
 
-test("取っ手は見た目を書く口(textContent、setAttribute、classList、querySelector、parentElement)を持たない", () => {
+test("要素ハンドルは見た目を書く口(textContent、setAttribute、classList、querySelector、parentElement)を持たない", () => {
   let handle: Record<string, unknown> | undefined;
   const S = (): Blueprint => {
     const b = defineRef("button");
@@ -99,7 +99,7 @@ test("取っ手は見た目を書く口(textContent、setAttribute、classList�
   }
 });
 
-test("同じ ref を何度 use しても、同じ取っ手が返る", () => {
+test("同じ ref を何度 use しても、同じ要素ハンドルが返る", () => {
   const seen: unknown[] = [];
   const S = (): Blueprint => {
     const b = defineRef("button");
@@ -112,7 +112,7 @@ test("同じ ref を何度 use しても、同じ取っ手が返る", () => {
   assert.equal(seen[0], seen[1]);
 });
 
-test("取っ手の focus と blur は、要素のフォーカスを動かす", () => {
+test("要素ハンドルの focus と blur は、要素のフォーカスを動かす", () => {
   let handle: ElementHandle | undefined;
   const S = (): Blueprint => {
     const b = defineRef("button");
@@ -128,7 +128,7 @@ test("取っ手の focus と blur は、要素のフォーカスを動かす", (
   assert.notEqual(document.activeElement, mounted.element);
 });
 
-test("取っ手の contains は、要素・取っ手・イベントの target の包含を判定し、null は false", () => {
+test("要素ハンドルの contains は、要素・要素ハンドル・イベントの target の包含を判定し、null は false", () => {
   let outer: ElementHandle | undefined;
   let inner: ElementHandle | undefined;
   let rawInner: HTMLElement | undefined;
@@ -154,10 +154,10 @@ test("取っ手の contains は、要素・取っ手・イベントの target �
   assert.equal(inner!.contains(mounted.element.querySelector("p")), false);
   assert.equal(outer!.contains(outer!), true, "自分自身を含む");
   assert.equal(nullResult, false);
-  assert.throws(() => outer!.contains({} as never), /要素の取っ手ではありません/);
+  assert.throws(() => outer!.contains({} as never), /要素ハンドルではありません/);
 });
 
-test("input の取っ手は value を読み書きでき、書いた値は要素に出る", () => {
+test("input の要素ハンドルは value を読み書きでき、書いた値は要素に出る", () => {
   let handle: InputHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("input");
@@ -174,7 +174,7 @@ test("input の取っ手は value を読み書きでき、書いた値は要素�
   assert.equal(handle!.value, "xyz");
 });
 
-test("input の取っ手は checked を読み書きできる", () => {
+test("input の要素ハンドルは checked を読み書きできる", () => {
   let handle: InputHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("input");
@@ -192,7 +192,7 @@ test("input の取っ手は checked を読み書きできる", () => {
   assert.equal(handle!.checked, false);
 });
 
-test("input の取っ手は select() と setSelectionRange() を持ち、selectionStart / End は読むだけ", () => {
+test("input の要素ハンドルは select() と setSelectionRange() を持ち、selectionStart / End は読むだけ", () => {
   let handle: InputHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("input");
@@ -212,7 +212,7 @@ test("input の取っ手は select() と setSelectionRange() を持ち、selecti
   assert.throws(() => { (handle as unknown as { selectionEnd: number }).selectionEnd = 2; }, TypeError);
 });
 
-test("textarea の取っ手は value を読み書きでき、checked は持たない", () => {
+test("textarea の要素ハンドルは value を読み書きでき、checked は持たない", () => {
   let handle: TextFieldHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("textarea");
@@ -230,7 +230,7 @@ test("textarea の取っ手は value を読み書きでき、checked は持た�
   assert.equal(typeof handle!.select, "function");
 });
 
-test("div の取っ手は value を持たない", () => {
+test("div の要素ハンドルは value を持たない", () => {
   let handle: Record<string, unknown> | undefined;
   const S = (): Blueprint => {
     const f = defineRef("div");
@@ -243,7 +243,7 @@ test("div の取っ手は value を持たない", () => {
   for (const name of ["value", "checked", "select", "setSelectionRange", "showModal", "open"]) assert.equal(name in handle!, false, name);
 });
 
-test("select の取っ手は value を読み書きできる", () => {
+test("select の要素ハンドルは value を読み書きできる", () => {
   let handle: SelectHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("select");
@@ -260,7 +260,7 @@ test("select の取っ手は value を読み書きできる", () => {
   assert.equal("selectionStart" in handle!, false);
 });
 
-test("dialog の取っ手は showModal / close ができ、open は読むだけ", () => {
+test("dialog の要素ハンドルは showModal / close ができ、open は読むだけ", () => {
   let handle: DialogHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("dialog");
@@ -295,7 +295,7 @@ test("dialog の close(returnValue) は returnValue を要素に残す", () => {
   assert.equal((mounted.element as HTMLDialogElement).returnValue, "done");
 });
 
-test("取っ手の getBoundingClientRect は、要素の矩形を返す(レイアウトがないので値は検証しない)", () => {
+test("要素ハンドルの getBoundingClientRect は、要素の矩形を返す(レイアウトがないので値は検証しない)", () => {
   let handle: ElementHandle | undefined;
   const S = (): Blueprint => {
     const f = defineRef("div");
@@ -310,7 +310,7 @@ test("取っ手の getBoundingClientRect は、要素の矩形を返す(レイ�
   assert.equal(typeof rect.height, "number");
 });
 
-test("取っ手の scrollIntoView と pointer capture 系は、要素の同じ名前の操作に引数と戻り値をそのまま渡す", () => {
+test("要素ハンドルの scrollIntoView と pointer capture 系は、要素の同じ名前の操作に引数と戻り値をそのまま渡す", () => {
   const calls: Array<[string, unknown[]]> = [];
   let handle: ElementHandle | undefined;
   const S = (): Blueprint => {
@@ -340,9 +340,9 @@ test("取っ手の scrollIntoView と pointer capture 系は、要素の同じ�
   ]);
 });
 
-test("見張り:checkbox の value を connect で取っ手に書くと例外になり、見張りは鳴らない", async () => {
+test("DOM 変更検査:checkbox の value を connect で要素ハンドルに書くと例外になり、DOM 変更検査は反応しない", async () => {
   captureErrors();
-  // 見張りを先に動かしておく(下の mount は例外で終わる)
+  // DOM 変更検査を先に動かしておく(下の mount は例外で終わる)
   track(mount(field("text").S, host()));
   assertDev();
   const S = (): Blueprint => {
@@ -353,21 +353,21 @@ test("見張り:checkbox の value を connect で取っ手に書くと例外に
     };
   };
   const place = host();
-  assert.throws(() => mount(S, place), /<input type="checkbox"> の value は、取っ手では書けません.*JSX の属性.*checked/);
+  assert.throws(() => mount(S, place), /<input type="checkbox"> の value は、要素ハンドルでは書けません.*JSX の属性.*checked/);
   assert.equal(place.children.length, 0);
   await flush();
   assert.equal(totalViolations(), 0);
 });
 
 for (const type of ["checkbox", "radio", "hidden", "button", "submit", "reset", "image", "file"]) {
-  test(`input type=${type} の value は、取っ手で空でない文字列を書くと例外になり、値も属性も変わらない(読むことはできる)`, async () => {
+  test(`input type=${type} の value は、要素ハンドルで空でない文字列を書くと例外になり、値も属性も変わらない(読むことはできる)`, async () => {
     captureErrors();
     const { S, probe } = field(type, type === "file" ? {} : { value: "first" });
     const mounted = track(mount(S, host()));
     assertDev();
     const el = mounted.element.querySelector("input")!;
     const before = el.getAttribute("value");
-    assert.throws(() => { probe.handle!.value = "abc"; }, new RegExp(`<input type="${type}"> の value は、取っ手では書けません`));
+    assert.throws(() => { probe.handle!.value = "abc"; }, new RegExp(`<input type="${type}"> の value は、要素ハンドルでは書けません`));
     assert.equal(el.getAttribute("value"), before);
     if (type !== "file") assert.equal(probe.handle!.value, "first");
     await flush();
@@ -375,20 +375,20 @@ for (const type of ["checkbox", "radio", "hidden", "button", "submit", "reset", 
   });
 }
 
-test("type を大文字で書いた checkbox でも、value は取っ手で書けず、値も属性も変わらない(見張りは鳴らない)", async () => {
+test("type を大文字で書いた checkbox でも、value は要素ハンドルで書けず、値も属性も変わらない(DOM 変更検査は反応しない)", async () => {
   captureErrors();
   const { S, probe } = field("CHECKBOX", { value: "first" });
   const mounted = track(mount(S, host()));
   assertDev();
   const el = mounted.element.querySelector("input")!;
-  assert.throws(() => { probe.handle!.value = "abc"; }, /<input type="checkbox"> の value は、取っ手では書けません/);
+  assert.throws(() => { probe.handle!.value = "abc"; }, /<input type="checkbox"> の value は、要素ハンドルでは書けません/);
   assert.equal(el.getAttribute("value"), "first");
   assert.equal(probe.handle!.value, "first");
   await flush();
   assert.equal(totalViolations(), 0);
 });
 
-test("type を状態から束縛した欄は、書くたびにいまの type で判定する(text のときは書け、checkbox に変わった後は例外になる)", async () => {
+test("type を状態からバインドしたフォームコントロールは、書くたびにいまの type で判定する(text のときは書け、checkbox に変わった後は例外になる)", async () => {
   captureErrors();
   const probe: { handle?: InputHandle; toggle?: () => void } = {};
   const S = (): Blueprint => {
@@ -406,7 +406,7 @@ test("type を状態から束縛した欄は、書くたびにいまの type で
   assert.equal(el.value, "abc");
   probe.toggle!();
   assert.equal(el.getAttribute("type"), "checkbox");
-  assert.throws(() => { probe.handle!.value = "xyz"; }, /<input type="checkbox"> の value は、取っ手では書けません/);
+  assert.throws(() => { probe.handle!.value = "xyz"; }, /<input type="checkbox"> の value は、要素ハンドルでは書けません/);
   assert.equal(el.hasAttribute("value"), false);
   probe.toggle!();
   probe.handle!.value = "again";
@@ -415,7 +415,7 @@ test("type を状態から束縛した欄は、書くたびにいまの type で
   assert.equal(totalViolations(), 0);
 });
 
-test("checkbox の checked は、取っ手で書ける(見張りは鳴らない)", async () => {
+test("checkbox の checked は、要素ハンドルで書ける(DOM 変更検査は反応しない)", async () => {
   captureErrors();
   const { S, probe } = field("checkbox", { value: "on" });
   const mounted = track(mount(S, host()));
@@ -427,7 +427,7 @@ test("checkbox の checked は、取っ手で書ける(見張りは鳴らない)
 });
 
 for (const type of [undefined, "text", "search", "email", "number", "password"]) {
-  test(`input${type ? ` type=${type}` : "(type なし)"} の value は、従来どおり取っ手で書ける(見張りは鳴らない)`, async () => {
+  test(`input${type ? ` type=${type}` : "(type なし)"} の value は、従来どおり要素ハンドルで書ける(DOM 変更検査は反応しない)`, async () => {
     captureErrors();
     const { S, probe } = field(type);
     const mounted = track(mount(S, host()));
@@ -441,7 +441,7 @@ for (const type of [undefined, "text", "search", "email", "number", "password"])
   });
 }
 
-test("textarea と select の value は、従来どおり取っ手で書ける(見張りは鳴らない)", async () => {
+test("textarea と select の value は、従来どおり要素ハンドルで書ける(DOM 変更検査は反応しない)", async () => {
   captureErrors();
   const probe: { area?: TextFieldHandle; choice?: SelectHandle } = {};
   const S = (): Blueprint => {
@@ -465,12 +465,12 @@ test("textarea と select の value は、従来どおり取っ手で書ける(�
   assert.equal(totalViolations(), 0);
 });
 
-test("file の取っ手で選択を読み、空文字でリセットできる", async () => {
+test("file の要素ハンドルで選択を読み、空文字でリセットできる", async () => {
   captureErrors();
   const { S, probe } = field("file");
   const mounted = track(mount(S, host()));
   const el = mounted.element.querySelector("input")!;
-  // happy-dom の FileList に利用者の選択を入れる
+  // happy-dom の FileList にユーザーの選択を入れる
   const file = new File(["abc"], "a.txt");
   Array.prototype.push.call(el.files, file);
   const handle = probe.handle!;

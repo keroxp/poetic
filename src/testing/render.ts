@@ -8,6 +8,6 @@ export function renderChildren(stanza: Stanza) {
   collectDefs(def);
   const rendered = renderStanza(def, false);
   const root = rendered.mounts[0]!.nodes[0]!;
-  if (root.kind !== "element") throw new Error("根には要素を渡します");
+  if (root.kind !== "element") throw new Error("ルート要素には要素を渡します");
   return { ...rendered, mounts: root.children.length ? [{ nodes: [...root.children] }] : [] };
 }

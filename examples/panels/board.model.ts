@@ -1,4 +1,4 @@
-// 枠に入れる中身の状態。持ち主は Board(中身を書いた側)。枠(Collapsible、Card)はこの状態を知らない。
+// ラッパーに渡す子要素の状態。所有者は Board(子要素を書いたスタンザ)。ラッパー(Collapsible、Card)はこの状態を知らない。
 
 export interface Note {
   id: string;
@@ -16,8 +16,8 @@ export interface BoardState {
 export const initial: BoardState = {
   count: 0,
   notes: [
-    { id: "n1", text: "枠は中身を知らない", done: true },
-    { id: "n2", text: "中身の持ち主は書いた側", done: false },
+    { id: "n1", text: "ラッパーは子要素を知らない", done: true },
+    { id: "n2", text: "子要素の所有者は書いたスタンザ", done: false },
   ],
   next: 3,
   showTips: false,

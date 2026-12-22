@@ -85,7 +85,7 @@ test("重複・無効な書き込み元・不正な初期値は起動前に拒�
   assert.equal(mode(), null);
 });
 
-test("購読が途中で失敗すると先に設定した購読を外し、既存の値を保つ", () => {
+test("購読が途中で失敗すると先に設定した購読を解除し、既存の値を保つ", () => {
   let offs = 0;
   const source = {
     get: () => ({ mode: "list" as const, gap: 1 }),
@@ -132,7 +132,7 @@ test("更新時の不正な値を onError に送り、同じチャネルの前�
 test("Stanza の戻り値ではチャネルの書き込み元を指定できない", () => {
   const App = (): Blueprint => {
     const [state] = defineState({ mode: "list" as const, gap: 8 }, {});
-    // @ts-expect-error チャネルの元にはインスタンスの状態ハンドルを渡さない
+    // @ts-expect-error チャネルのソースにはインスタンスの状態ハンドルを渡さない
     void layout.from(state, () => ({ mode: "list", gap: 8 }));
     // @ts-expect-error channels を指定できるのは createRoot だけ
     return { view: html(jsx("p", {})), channels: [layout.from(makeStore(), st => st)] };

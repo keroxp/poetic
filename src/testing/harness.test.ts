@@ -1,4 +1,4 @@
-// 対象:src/testing/(dom.ts と mount.ts の小道具)。DOM の要るテストの手本を兼ねる
+// 対象:src/testing/(dom.ts と mount.ts のテストユーティリティ)。DOM の要るテストの手本を兼ねる
 // DOM の要るテストの手本。testing/dom.ts を最初に import する(DOM と DEV を用意する。順序の理由はそのファイルの冒頭)
 
 import { assertDev, captureErrors, click, devStats, flush, host, input, live, track } from "../testing/dom.ts";
@@ -8,7 +8,7 @@ import { mountApp, mount } from "../testing/mount.ts";
 import { jsx } from "../jsx-runtime.ts";
 import assert from "node:assert/strict";
 
-/** カウンタ:ボタンを押すと数が増え、数は <output> に束縛される */
+/** カウンタ:ボタンを押すと数が増え、数は <output> にバインドされる */
 const Counter = (): Blueprint => {
   const [state, actions] = defineState({ n: 0 }, { inc: st => ({ n: st.n + 1 }) });
   return {
@@ -21,7 +21,7 @@ const Counter = (): Blueprint => {
 
 const App = (): Blueprint => ({ view: html(jsx("div", { id: "app", children: jsx(Counter, {}) })) });
 
-test("mount すると、置き場所の中に描かれ、束縛が入る", () => {
+test("mount すると、マウント先の中に描かれ、バインディングが入る", () => {
   const place = host();
   const mounted = track(mount(Counter, place));
   assert.equal(place.querySelector("output")?.textContent, "0");
@@ -46,7 +46,7 @@ test("stop すると DOM から外れ、クリックしても動かない", () =
   assert.equal(place.children.length, 0);
 });
 
-test("mountApp はスタンザを置き、stop で外す", () => {
+test("mountApp はスタンザをマウントし、stop でアンマウントする", () => {
   const root = track(mountApp(App, document.body));
   assert.equal(document.querySelector("#app output")?.textContent, "0");
   assert.equal(document.querySelector("#app")?.hasAttribute("data-stanza"), true);
@@ -67,7 +67,7 @@ test("止め忘れた root は track が afterEach で止める(2/2:前のテス
   assert.equal(document.querySelector("#app output")?.textContent, "0");
 });
 
-test("後片付けの後でも、前のテストの mount が残らず、同じ定義を置き直せる", () => {
+test("クリーンアップの後でも、前のテストの mount が残らず、同じ定義を配置し直せる", () => {
   assert.equal(document.body.children.length, 0);
   const place = host();
   track(mount(Counter, place));
@@ -75,7 +75,7 @@ test("後片付けの後でも、前のテストの mount が残らず、同じ�
   assert.equal(place.querySelector("output")?.textContent, "1");
 });
 
-test("開発時の見張り:connect が DOM を書くと、console.error と violations に出る", async () => {
+test("開発時の DOM 変更検査:connect が DOM を書くと、console.error と violations に出る", async () => {
   const Rogue = (): Blueprint => {
     const p = defineRef("p");
     return {
@@ -88,23 +88,23 @@ test("開発時の見張り:connect が DOM を書くと、console.error と vio
   await flush();
   assertDev();
   assert.equal(errors.calls.length, 1);
-  assert.match(String(errors.calls[0]![0]), /描き直し以外で DOM が変わりました.*属性 data-rogue/);
+  assert.match(String(errors.calls[0]![0]), /再描画以外で DOM が変わりました.*属性 data-rogue/);
   assert.equal(Object.values(devStats().violations).reduce((a, b) => a + b, 0), 1);
   assert.equal(mounted.element.getAttribute("data-rogue"), "1");
 });
 
-test("後片付けの後に、<html> / <body> の属性が消える(1/2:書いて終わる)", () => {
+test("クリーンアップの後に、<html> / <body> の属性が消える(1/2:書いて終わる)", () => {
   document.documentElement.setAttribute("data-theme", "dark");
   document.documentElement.setAttribute("style", "--x: 1");
   document.body.setAttribute("data-leak", "1");
 });
 
-test("後片付けの後に、<html> / <body> の属性が消える(2/2:残っていない)", () => {
+test("クリーンアップの後に、<html> / <body> の属性が消える(2/2:残っていない)", () => {
   assert.deepEqual(document.documentElement.getAttributeNames(), []);
   assert.deepEqual(document.body.getAttributeNames(), []);
 });
 
-test("input は value を変えて input イベントを送る。live は set で購読者に知らせる", () => {
+test("input は value を変えて input イベントを送る。live は set で購読者に通知する", () => {
   const place = host();
   const el = document.createElement("input");
   place.append(el);

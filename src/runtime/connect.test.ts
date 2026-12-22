@@ -1,4 +1,4 @@
-// 対象:src/runtime/connect.ts。connect の起動順と、use(ハンドル)の解決(ref、島、別スタンザのハンドルの拒否)。
+// 対象:src/runtime/connect.ts。connect の初期化の順序と、use(ハンドル)の解決(ref、Island、別スタンザのハンドルの拒否)。
 // testing/dom.ts を最初に import する(DOM と DEV を用意する)。
 
 import { assertDev, click, devStats, host, live, track } from "../testing/dom.ts";
@@ -29,7 +29,7 @@ function recording() {
   return { S, log };
 }
 
-// ---- 取っ手で value を書けない input(RULES.md 8 章) ----
+// ---- 要素ハンドルで value を書けない input(RULES.md 8 章) ----
 
 test("connect は mount の中で 1 回呼ばれ、mount の前には呼ばれない", () => {
   const { S, log } = recording();
@@ -40,7 +40,7 @@ test("connect は mount の中で 1 回呼ばれ、mount の前には呼ばれ�
   assert.equal(log.textAtConnect, "3");
 });
 
-test("connect は最初の描画の後に呼ばれる(テンプレートに焼かれない props の値が、もう束縛されている)", () => {
+test("connect は最初の描画の後に呼ばれる(テンプレートに焼かれない props の値が、もうバインドされている)", () => {
   const seen: { text: string; renders: number | undefined } = { text: "", renders: undefined };
   const S = (props: Props<{ title: string }>): Blueprint => {
     return {
@@ -58,7 +58,7 @@ test("connect は最初の描画の後に呼ばれる(テンプレートに焼�
   assert.equal(seen.renders, 1);
 });
 
-test("connect は 1 回だけ呼ばれ、描き直しでは呼び直されない", () => {
+test("connect は 1 回だけ呼ばれ、再描画では呼び直されない", () => {
   const { S, log } = recording();
   const place = host();
   track(mount(S, place));
@@ -120,7 +120,7 @@ test("親の connect が動く時点で、子の connect はもう終わって�
   assert.equal(parentSawChildConnected, true);
 });
 
-test("条件で置く子は、条件が true になったときに connect され、false で signal が中断される", () => {
+test("条件で配置する子は、条件が true になったときに connect され、false で signal が中断される", () => {
   const log: string[] = [];
   let childSignal: AbortSignal | undefined;
   const Child = (): Blueprint => {
@@ -147,7 +147,7 @@ test("条件で置く子は、条件が true になったときに connect さ�
   assert.equal(place.querySelector("span"), null);
 });
 
-test("connect が投げると mount が同じ例外を投げ、置いた要素は外れ、signal は中断される", () => {
+test("connect が投げると mount が同じ例外を投げ、配置した要素は取り除かれ、signal は中断される", () => {
   let signal: AbortSignal | undefined;
   const Bad = (): Blueprint => {
     return {
@@ -220,7 +220,7 @@ test("子のスタンザの中の要素は、同じ番号の ref があっても
   assert.throws(() => mount(Parent, host()), /ref 0 の要素が見つかりません/);
 });
 
-test("親が同じ番号の ref を自分の要素に付けていれば、子の要素ではなく親の要素の取っ手が返る", () => {
+test("親が同じ番号の ref を自分の要素に付けていれば、子の要素ではなく親の要素ハンドルが返る", () => {
   let childHandle: ElementHandle | undefined;
   let parentHandle: InputHandle | undefined;
   const Child = (): Blueprint => {
@@ -233,7 +233,7 @@ test("親が同じ番号の ref を自分の要素に付けていれば、子の
   const Parent = (): Blueprint => {
     const f = defineRef("input");
     return {
-      // 子を先に置く: 絞り込みがないと、子の span が先に当たる
+      // 子を先に配置する: 絞り込みがないと、子の span が先に当たる
       view: html(jsx("div", { children: [jsx(Child, {}), jsx("input", { ref: f })] })),
       connect: ({ use }) => { parentHandle = use(f) as InputHandle; },
     };
@@ -244,7 +244,7 @@ test("親が同じ番号の ref を自分の要素に付けていれば、子の
   assert.equal(parentHandle!.contains(childHandle!), false);
 })
 
-test("Island の ref は、取っ手ではなく生の要素を返し、中は何を書いてもよい", () => {
+test("Island の ref は、要素ハンドルではなく DOM 要素を返し、中は何を書いてもよい", () => {
   let el: IslandElement | undefined;
   const S = (): Blueprint => {
     const body = defineRef(Island);
@@ -257,7 +257,7 @@ test("Island の ref は、取っ手ではなく生の要素を返し、中は�
   const island = mounted.element.querySelector("[data-island]")!;
   assert.equal(el as unknown, island);
   assert.equal(island.children.length, 0);
-  // 生の要素なので、取っ手にない操作ができる
+  // DOM 要素なので、要素ハンドルにない操作ができる
   el!.appendChild(document.createElement("em"));
   assert.equal(island.querySelector("em") !== null, true);
   assert.equal(typeof el!.setTrustedHTML, "function");
@@ -265,7 +265,7 @@ test("Island の ref は、取っ手ではなく生の要素を返し、中は�
   assert.equal(island.innerHTML, "<b>太字</b>");
 });
 
-test("unsafeElement(島) は島の生の要素を HTMLElement として返す(外のライブラリの parent に渡す)。型の守りはそこで終わる", () => {
+test("unsafeElement(Island) は Island の DOM 要素を HTMLElement として返す(外のライブラリの parent に渡す)。型の守りはそこで終わる", () => {
   let raw: HTMLElement | undefined;
   let typed: IslandElement | undefined;
   const S = (): Blueprint => {
@@ -285,12 +285,12 @@ test("unsafeElement(島) は島の生の要素を HTMLElement として返す(�
   const island = mounted.element.querySelector("[data-island]")!;
   assert.equal(raw, island);
   assert.equal(raw as unknown, typed);
-  // 外のライブラリが中を書いても、見張りは島の中を数えない(watch.test.ts)。ここでは生の要素として書けることだけ見る
+  // 外のライブラリが中を書いても、DOM 変更検査は Island の中を数えない(watch.test.ts)。ここでは DOM 要素として書けることだけ見る
   raw!.innerHTML = "<p>ライブラリが作った中身</p>";
   assert.equal(island.querySelector("p")!.textContent, "ライブラリが作った中身");
 });
 
-test("Island を一覧の行の中に置いて use(island) すると、use(rows).ref を案内する例外になる", () => {
+test("Island を一覧の行の中に配置して use(island) すると、use(rows).ref を案内する例外になる", () => {
   const S = (): Blueprint => {
     const [state] = defineState({ items: [{ id: "a" }] }, {});
     const rows = defineEach(state, st => st.items, item => item.id);
@@ -300,7 +300,7 @@ test("Island を一覧の行の中に置いて use(island) すると、use(rows)
       connect: ({ use }) => { use(body); },
     };
   };
-  assert.throws(() => mount(S, host()), /島 0 は一覧の行の中にあります。use\(rows\)\.ref\(key, 0\) で引きます/);
+  assert.throws(() => mount(S, host()), /Island 0 は一覧の行の中にあります。use\(rows\)\.ref\(key, 0\) で引きます/);
 });
 
 test("Island の要素が view にないと、use で例外になる", () => {
@@ -311,7 +311,7 @@ test("Island の要素が view にないと、use で例外になる", () => {
       connect: ({ use }) => { use(body); },
     };
   };
-  assert.throws(() => mount(S, host()), /島 0 の要素が見つかりません/);
+  assert.throws(() => mount(S, host()), /Island 0 の要素が見つかりません/);
 });
 
 test("別のスタンザのハンドル(ref、状態、アクション)を use すると例外になる", () => {
@@ -350,12 +350,12 @@ test("connect を抜けた後(イベントのリスナーの中)でも use で�
   const mounted = track(mount(S, host()));
   click(mounted.element);
   click(mounted.element);
-  // 取っ手のリスナー(button)は、委譲のハンドラ(置き場所)より先に動く。1 回目は 0、2 回目は前のクリックの結果 1
+  // 要素ハンドルのリスナー(button)は、委譲のハンドラ(マウント先)より先に動く。1 回目は 0、2 回目は前のクリックの結果 1
   assert.deepEqual(seen, [0, 1]);
   assert.equal(mounted.element.textContent, "2");
 });
 
-test("connect を抜けた後の use(ref) は、connect の中と同じ取っ手を返す", () => {
+test("connect を抜けた後の use(ref) は、connect の中と同じ要素ハンドルを返す", () => {
   let inside: unknown;
   let later: (() => unknown) | undefined;
   const S = (): Blueprint => {

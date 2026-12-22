@@ -64,7 +64,7 @@ const idOf = (el: Element) => el.getAttribute("data-stanza")!;
 
 // ---- mount の props(Feed) ----
 
-test("Feed:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で描き直さない", () => {
+test("Feed:signal を無視するアダプタでも、stop で解除関数が 1 回だけ呼ばれ、その後の通知で再描画しない", () => {
   const v = leaky("a");
   const m = mount(Title, host(), { props: { text: v } });
   assertDev();

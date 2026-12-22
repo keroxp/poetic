@@ -61,7 +61,7 @@ test("ストアから作る一覧は通知で更新され、同じキーの要�
   assert.equal(rows[1], a);
 });
 
-test("ストアが同じ状態を返した場合、通知せず描き直さない", () => {
+test("ストアが同じ状態を返した場合、通知せず再描画しない", () => {
   const store = counter();
   const root = track(createRoot());
   const show = root.mount(reader(store), host());
@@ -75,7 +75,7 @@ test("ストアが同じ状態を返した場合、通知せず描き直さな�
   assert.equal(devStats().renders[id], before);
 });
 
-test("connect の use(store) は get / subscribe / actions を持ち、停止で購読も外れる", () => {
+test("connect の use(store) は get / subscribe / actions を持ち、停止で購読も解除される", () => {
   const store = counter();
   const notified: number[] = [];
   const Show = (): Blueprint => {
@@ -99,7 +99,7 @@ test("connect の use(store) は get / subscribe / actions を持ち、停止で
   assert.equal(mounted.element.textContent, "6");
 });
 
-test("use(store) の購読は signal を省いてもスタンザの停止で外れる", () => {
+test("use(store) の購読は signal を省いてもインスタンスの停止で外れる", () => {
   const store = counter();
   const early = new AbortController();
   const later = new AbortController();

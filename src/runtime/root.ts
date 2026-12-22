@@ -9,19 +9,19 @@ import { type RootOptions, setErrorSink } from "./error.ts";
 import { assertSupported } from "./support.ts";
 
 export interface RootHandle {
-  /** 既存の要素にスタンザを置く。ルートを止めると一緒に外れる。 */
+  /** 既存の要素にスタンザをマウントする。ルートを止めると一緒にアンマウントされる。 */
   mount<S extends Stanza>(stanza: S, element: Element | IslandElement, ...options: MountArgs<StanzaProps<S>>): Mounted;
-  /** 置いたスタンザとチャネルの購読を止め、書いたチャネルの値を外す。 */
+  /** マウントしたスタンザとチャネルの購読を止め、書いたチャネルの値を削除する。 */
   stop(): void;
 }
 
 let active = false;
 
 export function createRoot(options: RootOptions = {}): RootHandle {
-  if (!options || typeof options !== "object") throw new TypeError("createRoot には設定を渡します。スタンザは mount で置きます");
+  if (!options || typeof options !== "object") throw new TypeError("createRoot には設定を渡します。スタンザは mount でマウントします");
   if (options.onError !== undefined && typeof options.onError !== "function") throw new TypeError("createRoot の onError には関数を渡します");
   assertSupported();   // 対応ブラウザの下限(W20)。足りなければここで分かる例外にする
-  if (active) throw new Error("ルートは文書に 1 つです。ほかの場所には mount で置きます");
+  if (active) throw new Error("ルートは文書に 1 つです。ほかの場所には mount でマウントします");
 
   const own = new AbortController();
   const { signal } = own;

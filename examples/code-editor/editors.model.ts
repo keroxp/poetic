@@ -1,4 +1,4 @@
-// 分割したコードエディタ(CodeMirror)の状態。本文そのものはエディタ(島)が持ち、ここには確定した本文と、
+// 分割したコードエディタ(CodeMirror)の状態。本文そのものはエディタ(Island)が持ち、ここには確定した本文と、
 // エディタから読んだ結果(文字数、カーソルの位置、見出し)だけを置く。DOM も CodeMirror も知らない。
 
 /** エディタから読んだ結果。本文が変わるか、選択が動くたびに入れ直す */
@@ -34,7 +34,7 @@ export interface EditorsState {
   /** アクティブなエディタ。ステータスバー・アウトライン・書式バーが共有する */
   activeId: string;
   readOnly: boolean;
-  /** 条件(present)で置く下書きのエディタを置いているか */
+  /** 条件(present)で配置する下書きのエディタを配置しているか */
   scratchOpen: boolean;
   nextId: number;
 }
@@ -45,7 +45,7 @@ const pane = (id: string, title: string, saved: string): Pane => ({ id, title, s
 
 export const initial: EditorsState = {
   panes: [
-    pane("a", "notes.md", "# 覚え書き\n\n本文は CodeMirror(島)が持つ。\n状態に入るのは、文字数・位置・見出しと、保存した本文だけ。\n\n## 次にやること\n\n- 分割して並べ替える\n- 書式バーで太字にする\n"),
+    pane("a", "notes.md", "# 覚え書き\n\n本文は CodeMirror(Island)が持つ。\n状態に入るのは、文字数・位置・見出しと、保存した本文だけ。\n\n## 次にやること\n\n- 分割して並べ替える\n- 書式バーで太字にする\n"),
     pane("b", "draft.md", "# 下書き\n\nCtrl/⌘+S で保存、Ctrl/⌘+B で太字。\n\n## 見出し 2\n\n### 見出し 3\n"),
   ],
   activeId: "a",
@@ -81,7 +81,7 @@ export function headingsOf(text: string): Heading[] {
 export const actions = {
   focus: (st: EditorsState, id: string): EditorsState => (st.activeId === id ? st : { ...st, activeId: id }),
 
-  /** エディタから読んだ結果を入れる。見出しが同じなら前の配列を残す(アウトラインの一覧を描き直さない) */
+  /** エディタから読んだ結果を入れる。見出しが同じなら前の配列を残す(アウトラインの一覧を再描画しない) */
   report: (st: EditorsState, { id, stats }: { id: string; stats: Stats }): EditorsState =>
     mapPane(st, id, p => {
       const s = p.stats;
@@ -129,7 +129,7 @@ export const actions = {
   toggleScratch: (st: EditorsState): EditorsState => ({ ...st, scratchOpen: !st.scratchOpen }),
 };
 
-/** 一覧の行の項目。行に写す値をすべて入れる */
+/** 一覧の行の項目。行に反映する値をすべて入れる */
 export const rows = (st: EditorsState) => st.panes.map(p => ({
   id: p.id,
   title: p.title,

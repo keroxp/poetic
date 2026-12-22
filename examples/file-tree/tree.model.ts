@@ -1,4 +1,4 @@
-// ファイルツリーの状態と遷移。DOM を知らない純粋な関数だけ。
+// ファイルツリーの状態と状態遷移関数。DOM を知らない純粋な関数だけ。
 
 export interface Entry {
   name: string;
