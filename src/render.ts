@@ -37,7 +37,8 @@ const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 /**
  * DOM の書き出し先。名前空間は親から引き継ぎ、<svg> と <math> で切り替え、<foreignObject> の中は HTML に戻す。
- * <template> の子は content に入れる(文書の中で動かない入れ物として使う)。
+ * <template> は <svg> や <math> の中でも HTML の要素として作り(content を持つのは HTML の <template> だけ)、
+ * 子は親の名前空間のまま content に入れる(文書の中で動かない入れ物として使う)。
  */
 export function toDOM(nodes: readonly OutNode[], namespace: string | null = null): DocumentFragment {
   const fragment = document.createDocumentFragment();
@@ -47,16 +48,28 @@ export function toDOM(nodes: readonly OutNode[], namespace: string | null = null
 
 function buildNode(node: OutNode, parentNamespace: string | null): Node {
   if (node.kind === "text") return document.createTextNode(node.text);
+  if (node.tag === "template") {
+    const template = document.createElement("template");
+    for (const [name, value] of node.attrs) template.setAttribute(name, value);
+    template.content.append(toDOM(node.children, parentNamespace));
+    return template;
+  }
   const namespace = node.tag === "svg" ? SVG_NS : node.tag === "math" ? MATHML_NS : parentNamespace;
   const el = namespace ? document.createElementNS(namespace, node.tag) : document.createElement(node.tag);
   for (const [name, value] of node.attrs) {
     if (namespace === SVG_NS && name === "xlink:href") el.setAttributeNS(XLINK_NS, name, value);
     else el.setAttribute(name, value);
   }
-  const childNamespace = namespace === SVG_NS && node.tag === "foreignObject" ? null : namespace;
-  const into = node.tag === "template" && !namespace ? (el as HTMLTemplateElement).content : el;
-  for (const child of node.children) into.append(buildNode(child, childNamespace));
+  const childNamespace = namespaceInside(el);
+  for (const child of node.children) el.append(buildNode(child, childNamespace));
   return el;
+}
+
+/** 要素 el の子を作る名前空間(HTML なら null)。<foreignObject> の中は HTML に戻す */
+export function namespaceInside(el: Element): string | null {
+  const ns = el.namespaceURI;
+  if (ns === SVG_NS) return el.localName === "foreignObject" ? null : ns;
+  return ns === MATHML_NS ? ns : null;
 }
 
 /** 一覧の行を描いているときの、行の項目。item が null なら行のテンプレート(値は書かない)。 */

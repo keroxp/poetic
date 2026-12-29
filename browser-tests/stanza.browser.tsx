@@ -2,7 +2,7 @@
 // Vitest のブラウザモードで走らせる(vitest.config.ts)。開発時(DEV)で走るので、@property の確認も動く。
 
 import { beforeAll, expect, test, vi } from "vitest";
-import { createRoot, type RootHandle, type Blueprint, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
+import { createRoot, type RootHandle, type Blueprint, type Props, html, css, defineState, defineEach, defineName, defineRef, Island } from "poetic";
 
 let root: RootHandle;
 let stage: HTMLElement;
@@ -205,4 +205,57 @@ test("Island の setHTML は、実ブラウザでも危険なものだけを消�
   expect(island!.innerHTML).toMatch(/<img src="x">/);
   island!.setTrustedHTML('<b onclick="x()">t</b>' as never, { sanitize: false });
   expect(island!.innerHTML).toBe('<b onclick="x()">t</b>');
+});
+
+test("<svg> の中の一覧:行が SVG の要素として描かれ、追加・並べ替え・行の中のイベントが動く(行がスタンザでも)", () => {
+  type Dot = { id: string; x: number };
+  const picked: string[] = [];
+  let set!: (dots: Dot[]) => void;
+  const Mark = (props: Props<{ x: number }>): Blueprint => ({ view: html(<g><rect class="mark" x={props.bind.x} width="10" height="10" /></g>) });
+  const S = (): Blueprint => {
+    const [state, actions] = defineState({ dots: [{ id: "a", x: 0 }, { id: "b", x: 20 }] as Dot[] }, {
+      set: (_s, dots: Dot[]) => ({ dots }),
+      pick: (s, id: string) => { picked.push(id); return s; },
+    });
+    const dots = defineEach(state, s => s.dots, d => d.id);
+    const marks = defineEach(state, s => s.dots, d => d.id);
+    return {
+      view: html(
+        <svg width="100" height="40">
+          <g class="dots">{dots.map(d => <g><rect class="dot" x={d.bind.x} width="10" height="10" onpointerup={actions.pick.with(d.bind.id)} /></g>)}</g>
+          <g class="marks">{marks.map(d => <Mark x={d.bind.x} />)}</g>
+        </svg>
+      ),
+      connect: ({ use }) => { set = use(actions).set; },
+    };
+  };
+  const place = host();
+  root.mount(S, place);
+  const a = place.querySelector(".dot")!;
+  set([{ id: "c", x: 40 }, { id: "b", x: 20 }, { id: "a", x: 0 }]);
+  for (const selector of [".dot", ".mark"]) {
+    const rects = [...place.querySelectorAll(selector)];
+    expect(rects.map(r => r.getAttribute("x"))).toEqual(["40", "20", "0"]);
+    // SVG の要素として描かれていれば、レイアウトの幅がある
+    for (const r of rects) {
+      expect(r).toBeInstanceOf(SVGRectElement);
+      expect(r.getBoundingClientRect().width).toBe(10);
+    }
+  }
+  expect(place.querySelectorAll(".dot")[2]).toBe(a);
+  place.querySelector(".dot")!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  expect(picked).toEqual(["c"]);
+});
+
+test("<math> の中の一覧:行が MathML の要素として作られる", () => {
+  const S = (): Blueprint => {
+    const [state] = defineState({ items: [{ id: "x" }, { id: "y" }] }, {});
+    const items = defineEach(state, s => s.items, i => i.id);
+    return { view: html(<math><mrow>{items.map(i => <mi>{i.bind.id}</mi>)}</mrow></math>) };
+  };
+  const place = host();
+  root.mount(S, place);
+  const cells = [...place.querySelectorAll("mi")];
+  expect(cells.map(c => c.textContent)).toEqual(["x", "y"]);
+  for (const c of cells) expect(c.namespaceURI).toBe("http://www.w3.org/1998/Math/MathML");
 });

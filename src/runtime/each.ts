@@ -1,7 +1,8 @@
 // 一覧:キーから項目への表、行のインデックス、行のクローン・並べ替え・削除。
 
 import type { EachSite, Instance } from "./context.ts";
-import { stanzaTemplate } from "./install.ts";
+import { namespaceInside } from "../render.ts";
+import { stanzaContent } from "./install.ts";
 import { startChild } from "./start.ts";
 import { islandInside, owned, ownerElement } from "./ownership.ts";
 import { type UnitNode, dropUnit, ensureUnit, markRow, registerRow, trackChild } from "./table.ts";
@@ -281,9 +282,9 @@ function collectInner(inst: Instance, site: EachSite, from: object) {
 function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>, keys: string[]) {
   const { template, container, byKey: existing } = site;
   if (site.applied !== keys) {
-    // 行がスタンザなら、そのスタンザのテンプレート(<body> の最後)をクローンする
+    // 行がスタンザなら、そのスタンザのテンプレート(<head> の中)をクローンする。<svg> や <math> の中なら、その名前空間で作ったもの
     const rowStanza = template.getAttribute("data-row-stanza");
-    const source = rowStanza === null ? template : stanzaTemplate(rowStanza);
+    const source = rowStanza === null ? template.content : stanzaContent(rowStanza, namespaceInside(container));
     const needs = template.getAttribute("data-stanza-needs");
     // なくなったキーの行を先に外す。残る行が、外す行を基準に動かないように
     for (const [key, el] of existing) {
@@ -300,7 +301,7 @@ function reconcileSite(inst: Instance, site: EachSite, rows: Map<string, object>
       const key = keys[i]!;
       let el = existing.get(key);
       if (!el) {
-        el = (source.content.firstElementChild!.cloneNode(true)) as Element;
+        el = (source.firstElementChild!.cloneNode(true)) as Element;
         el.setAttribute("data-key", key);
         if (needs !== null) el.setAttribute("data-stanza-needs", needs);
         container.insertBefore(el, cursor.nextSibling);

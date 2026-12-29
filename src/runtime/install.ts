@@ -1,7 +1,7 @@
 // スタンザごとのテンプレートと CSS を文書に入れる(スタンザごとに 1 回)。
 
 import { DEV } from "../env.ts";
-import { type Rendered, toDOM } from "../render.ts";
+import { type OutNode, type Rendered, toDOM } from "../render.ts";
 import { listenFor } from "./events.ts";
 import { keepsAtProperty } from "./support.ts";
 import { reportViolation } from "./watch.ts";
@@ -20,6 +20,7 @@ const LAYER = "poetic";
 /** 描いた結果の、テンプレートと CSS を文書に入れる(スタンザごとに 1 回) */
 export function install(rendered: Rendered) {
   for (const [id, node] of rendered.templates) {
+    if (!stanzaNodes.has(id)) stanzaNodes.set(id, node);
     if (stanzaTemplates.has(id) || document.querySelector(`template[data-stanza-template="${CSS.escape(id)}"]`)) continue;
     const template = document.createElement("template");
     template.setAttribute("data-stanza-template", id);
@@ -69,7 +70,29 @@ export function checkRegistered(sheet: { cssRules: ArrayLike<unknown> }, id: str
 
 const stanzaTemplates = new Map<string, HTMLTemplateElement>();
 
-export function stanzaTemplate(id: string): HTMLTemplateElement {
+/** 行に配置するスタンザの、描いた結果の木(ID → ルート要素)。<svg> や <math> の中の一覧で使う分を、後から作るために覚える */
+const stanzaNodes = new Map<string, OutNode>();
+/** <svg> や <math> の中に配置する行の中身(名前空間 → ID → 中身)。初めて使うときに 1 回だけ作る */
+const foreignTemplates = new Map<string, Map<string, DocumentFragment>>();
+
+/** 行に配置するスタンザの中身を、親の名前空間(HTML なら null)で作ったもの。クローンして使う */
+export function stanzaContent(id: string, namespace: string | null): DocumentFragment {
+  if (namespace === null) return stanzaTemplate(id).content;
+  let byId = foreignTemplates.get(namespace);
+  if (!byId) foreignTemplates.set(namespace, byId = new Map());
+  let content = byId.get(id);
+  if (!content) {
+    const node = stanzaNodes.get(id);
+    if (!node) throw new Error(`スタンザ ${id} のテンプレートが見つかりません`);
+    // 文書の <template> と同じく、中身は動かない文書に置く。イベントの種類は install のときに覚えている
+    const template = document.createElement("template");
+    template.content.append(toDOM([node], namespace));
+    byId.set(id, content = template.content);
+  }
+  return content;
+}
+
+function stanzaTemplate(id: string): HTMLTemplateElement {
   let template = stanzaTemplates.get(id);
   if (!template) {
     template = [...document.querySelectorAll("template[data-stanza-template]")].find(t => t.getAttribute("data-stanza-template") === id) as HTMLTemplateElement | undefined;
